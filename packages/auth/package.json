@@ -1,0 +1,95 @@
+{
+  "name": "@platform-modules/auth",
+  "version": "0.11.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/auth"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./api-keys": {
+      "types": "./dist/api-keys/index.d.ts",
+      "import": "./dist/api-keys/index.js"
+    },
+    "./oauth-provider": {
+      "types": "./dist/oauth-provider/index.d.ts",
+      "import": "./dist/oauth-provider/index.js"
+    },
+    "./engine-custom": {
+      "types": "./dist/engine-custom/index.d.ts",
+      "import": "./dist/engine-custom/index.js"
+    },
+    "./engine-better-auth": {
+      "types": "./dist/engine-better-auth.d.ts",
+      "import": "./dist/engine-better-auth.js"
+    },
+    "./otp-email": {
+      "types": "./dist/otp-email.d.ts",
+      "import": "./dist/otp-email.js"
+    },
+    "./oidc-client": {
+      "types": "./dist/oidc-client.d.ts",
+      "import": "./dist/oidc-client.js"
+    },
+    "./oidc-provider-better-auth": {
+      "types": "./dist/oidc-provider-better-auth.d.ts",
+      "import": "./dist/oidc-provider-better-auth.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^",
+    "@platform-modules/mail": "workspace:^",
+    "@platform-modules/util": "workspace:^"
+  },
+  "peerDependencies": {
+    "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
+    "openid-client": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "better-auth": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    },
+    "@better-auth/oauth-provider": {
+      "optional": true
+    },
+    "openid-client": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@platform-modules/db": "workspace:*",
+    "@platform-modules/mail": "workspace:*",
+    "@platform-modules/util": "workspace:*",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
+    "openid-client": "catalog:"
+  }
+}

@@ -1,0 +1,248 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { Miniflare } from 'miniflare'
+import { sql } from 'drizzle-orm'
+import { getTransactionIdentity, type TransactionIdentity } from '@platform-modules/db'
+import { createD1Client, isD1BatchError } from '@platform-modules/db/sqlite/d1'
+import { makePgHarness } from './pg-harness.js'
+import { canonicalFieldGroupHash, type FieldGroup } from './schema.js'
+import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
+import { fieldsRequestHash, FieldsLifecycleError } from './definition-lifecycle.js'
+import {
+  captureFieldsRevision,
+  fieldsRuntimeMigrationSql,
+  isFieldsLifecycleError,
+  prepareCaptureFieldsRevisionD1,
+  getFieldsRevision,
+  listFieldsRevisions,
+  restoreFieldsRevision,
+} from './revisions.js'
+import type { FieldsSchema } from './schema.js'
+import type { FieldsAuthorization, FieldsContext, FieldsPrincipal } from './types.js'
+
+const group: FieldGroup = Object.freeze({
+  key: 'profile',
+  title: 'Profile',
+  active: true,
+  location: Object.freeze([]),
+  fields: Object.freeze([
+    Object.freeze({ key: 'title', name: 'title', label: 'Title', type: 'text', settings: Object.freeze({}) }),
+    Object.freeze({ key: 'secret', name: 'secret', label: 'Secret', type: 'password', settings: Object.freeze({ hasherKey: 'test' }) }),
+  ]),
+})
+const principal: FieldsPrincipal = Object.freeze({ id: 'editor-1', capabilities: new Set(['fields.read', 'fields.write']) })
+const authorization: FieldsAuthorization = Object.freeze({
+  assert: () => undefined,
+  assertDefinitionMigration: () => ({ policyVersion: 'policy-1' }),
+})
+const context: FieldsContext = Object.freeze({ principal, authorization })
+const ref = Object.freeze({ entityType: 'content', entityId: 'entry-1' })
+
+let teardown: (() => Promise<void>) | undefined
+afterEach(async () => { await teardown?.(); teardown = undefined })
+
+async function fixture() {
+  const harness = await makePgHarness()
+  teardown = harness.teardown
+  for (const statement of fieldsMigrationSql().split(';').map((item) => item.trim()).filter(Boolean)) await harness.db.execute(sql.raw(statement))
+  for (const statement of fieldsRecursiveEavForwardMigrationSql('postgres')) await harness.db.execute(sql.raw(statement))
+  for (const statement of fieldsRuntimeMigrationSql('postgres')) await harness.db.execute(sql.raw(statement))
+  const hash = await canonicalFieldGroupHash(group)
+  await harness.db.execute(sql`
+    INSERT INTO field_definition_versions (group_key, revision, canonical_hash, definition, origin, created_at)
+    VALUES (${group.key}, 1, ${hash}, ${JSON.stringify(group)}, 'db', ${new Date('2026-08-22T00:00:00.000Z').toISOString()})
+  `)
+  await writeCurrent(harness.db, 'A', true)
+  return harness
+}
+
+async function writeCurrent(db: Awaited<ReturnType<typeof makePgHarness>>['db'], title: string, configured: boolean) {
+  await db.execute(sql`DELETE FROM field_value_nodes WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}`)
+  await db.execute(sql`
+    INSERT INTO field_value_nodes
+      (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,created_at,updated_at)
+    VALUES
+      (${crypto.randomUUID()},${ref.entityType},${ref.entityId},'profile',1,'title','/f:title',NULL,NULL,NULL,'leaf',0,false,${title},NULL,NULL,NULL,NULL,NULL,NOW(),NOW()),
+      (${crypto.randomUUID()},${ref.entityType},${ref.entityId},'profile',1,'secret','/f:secret',NULL,NULL,NULL,'leaf',1,false,NULL,NULL,NULL,NULL,NULL,${JSON.stringify({ configured })},NOW(),NOW())
+  `)
+}
+
+async function currentVersion(title: string, configured: boolean): Promise<string> {
+  return fieldsRequestHash({
+    definitionVersions: { profile: 1 },
+    values: { profile: { secret: { configured }, title } },
+    blockDocument: null,
+  })
+}
+
+async function transactionIdentity(db: Awaited<ReturnType<typeof makePgHarness>>['db']): Promise<TransactionIdentity> {
+  let identity!: TransactionIdentity
+  await db.transaction(async (tx) => { identity = getTransactionIdentity(tx) })
+  return identity
+}
+
+async function d1RevisionFixture(nodeCount: number, valueBytes = 0) {
+  const miniflare = new Miniflare({
+    modules: true,
+    script: `export default { fetch(){ return new Response('ok') } }`,
+    d1Databases: { DB: '00000000-0000-4000-8000-000000000051' },
+  })
+  teardown = () => miniflare.dispose()
+  const binding = await miniflare.getD1Database('DB')
+  await binding.exec(`
+    CREATE TABLE field_values (id TEXT PRIMARY KEY,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,group_id TEXT NOT NULL,field_key TEXT NOT NULL,ordinal INTEGER NOT NULL,value_text TEXT,value_num REAL,value_bool INTEGER,value_date TEXT,ref_type TEXT,ref_id TEXT,ref_meta TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+    CREATE TABLE field_groups (id TEXT PRIMARY KEY,key TEXT NOT NULL,definition TEXT,created_at TEXT,updated_at TEXT);
+  `)
+  for (const statement of fieldsRecursiveEavForwardMigrationSql('d1')) await binding.prepare(statement).run()
+  for (const statement of fieldsRuntimeMigrationSql('d1')) await binding.prepare(statement).run()
+
+  const fields = Array.from({ length: nodeCount }, (_, index) => Object.freeze({
+    key: `field${index}`,
+    name: `field${index}`,
+    label: `Field ${index}`,
+    type: 'text' as const,
+    settings: Object.freeze({}),
+  }))
+  const definition: FieldGroup = Object.freeze({ key: 'large', title: 'Large', active: true, location: Object.freeze([]), fields: Object.freeze(fields) })
+  const hash = await canonicalFieldGroupHash(definition)
+  const now = '2026-08-23T00:00:00.000Z'
+  await binding.prepare('INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at) VALUES (?,?,?,?,?,?)')
+    .bind(definition.key, 1, hash, JSON.stringify(definition), 'db', now).run()
+  const values: Record<string, string> = {}
+  const inserts: ReturnType<typeof binding.prepare>[] = []
+  for (let index = 0; index < nodeCount; index++) {
+    const key = `field${index}`
+    values[key] = valueBytes > 0 ? 'x'.repeat(valueBytes) : `value-${index}`
+    inserts.push(binding.prepare(`INSERT INTO field_value_nodes
+      (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(`node-${index}`, ref.entityType, ref.entityId, definition.key, 1, key, `/f:${key}`, null, null, null, 'leaf', index, 0, values[key], null, null, null, null, null, now, now))
+  }
+  // Seed the same real D1 rows with bounded batches instead of one RPC per node.
+  for (let offset = 0; offset < inserts.length; offset += 50) {
+    await binding.batch(inserts.slice(offset, offset + 50))
+  }
+  const client = createD1Client<FieldsSchema>(binding as never)
+  const expectedVersion = await fieldsRequestHash({ definitionVersions: { large: 1 }, values: { large: values }, blockDocument: null })
+  return { binding, client, expectedVersion }
+}
+
+describe('fields revisions', () => {
+  it('captures immutable snapshots, redacts password material, and replays the same operation exactly', async () => {
+    const { db } = await fixture()
+    const expectedVersion = await currentVersion('A', true)
+    const first = await db.transaction(async (tx) => captureFieldsRevision(tx, ref, {
+      expectedVersion,
+      operationId: 'revision:1',
+      expectedTransactionIdentity: getTransactionIdentity(tx),
+      parentRevisionId: 'content-revision-1',
+    }, context))
+    const replay = await db.transaction(async (tx) => captureFieldsRevision(tx, ref, {
+      expectedVersion,
+      operationId: 'revision:1',
+      expectedTransactionIdentity: getTransactionIdentity(tx),
+      parentRevisionId: 'content-revision-1',
+    }, context))
+
+    expect(replay.id).toBe(first.id)
+    expect(first.values).toEqual({ profile: { secret: { configured: true }, title: 'A' } })
+    expect(JSON.stringify(first)).not.toContain('password')
+    expect(await getFieldsRevision(db, ref, first.id, context)).toEqual(first)
+  })
+
+  it('rejects an independently minted parent transaction identity before mutation', async () => {
+    const { db } = await fixture()
+    const foreign = await transactionIdentity(db)
+    await expect(db.transaction(async (tx) => captureFieldsRevision(tx, ref, {
+      expectedVersion: await currentVersion('A', true),
+      operationId: 'revision:wrong-tx',
+      expectedTransactionIdentity: foreign,
+      parentRevisionId: 'content-revision-1',
+    }, context))).rejects.toEqual(expect.objectContaining<Partial<FieldsLifecycleError>>({ code: 'transaction-capability' }))
+    const rows = await db.transaction((tx) => tx.execute<{ count: number }>(sql`SELECT COUNT(*)::int AS count FROM field_revisions`))
+    expect(rows[0]?.count).toBe(0)
+  })
+
+  it('restores values under a new immutable revision without restoring password credentials and paginates stably', async () => {
+    const { db } = await fixture()
+    const source = await db.transaction(async (tx) => captureFieldsRevision(tx, ref, {
+      expectedVersion: await currentVersion('A', true),
+      operationId: 'revision:source',
+      expectedTransactionIdentity: getTransactionIdentity(tx),
+      parentRevisionId: 'content-revision-1',
+    }, context))
+
+    await writeCurrent(db, 'B', false)
+    const restored = await db.transaction(async (tx) => restoreFieldsRevision(tx, ref, source.id, {
+      expectedVersion: await currentVersion('B', false),
+      operationId: 'revision:restore',
+      expectedTransactionIdentity: getTransactionIdentity(tx),
+      parentRevisionId: 'content-revision-2',
+    }, context))
+
+    expect(restored.revision.id).not.toBe(source.id)
+    expect(restored.revision.values).toEqual({ profile: { secret: { configured: false }, title: 'A' } })
+    expect((await getFieldsRevision(db, ref, source.id, context))?.values).toEqual({ profile: { secret: { configured: true }, title: 'A' } })
+
+    const firstPage = await listFieldsRevisions(db, ref, { limit: 1 }, context)
+    expect(firstPage.items).toHaveLength(1)
+    expect(firstPage.nextCursor).not.toBeNull()
+    const secondPage = await listFieldsRevisions(db, ref, { limit: 1, cursor: firstPage.nextCursor! }, context)
+    expect(secondPage.items).toHaveLength(1)
+    expect(secondPage.items[0]!.id).not.toBe(firstPage.items[0]!.id)
+  })
+
+  it('keeps the D1 exact-node guard below the bind cap for a large entity', async () => {
+    const { client, expectedVersion } = await d1RevisionFixture(110)
+    const prepared = await prepareCaptureFieldsRevisionD1(client, ref, {
+      expectedVersion,
+      operationId: 'revision:d1-large',
+      parentRevisionId: 'content-revision-large',
+    }, context)
+    await client.batch(prepared.items)
+    expect((await client.execute<{ count: number }>(sql`SELECT COUNT(*) AS count FROM field_revisions`))[0]?.count).toBe(1)
+  }, 30_000)
+
+  it('re-proves the exact committed receipt and referenced revision in the final D1 batch', async () => {
+    const { binding, client, expectedVersion } = await d1RevisionFixture(2)
+    const mutation = { expectedVersion, operationId: 'revision:d1-replay', parentRevisionId: 'content-revision-replay' } as const
+    const first = await prepareCaptureFieldsRevisionD1(client, ref, mutation, context)
+    await client.batch(first.items)
+
+    const receiptRace = await prepareCaptureFieldsRevisionD1(client, ref, mutation, context)
+    await binding.prepare("UPDATE fields_operation_receipts SET result=json_set(result,'$.extra',1) WHERE operation_id=?").bind(mutation.operationId).run()
+    await expect(client.batch(receiptRace.items)).rejects.toSatisfy(isD1BatchError)
+    await binding.prepare('UPDATE fields_operation_receipts SET result=? WHERE operation_id=?').bind(JSON.stringify({ id: first.result.id }), mutation.operationId).run()
+
+    const revisionRace = await prepareCaptureFieldsRevisionD1(client, ref, mutation, context)
+    await binding.prepare('UPDATE field_revisions SET created_by=? WHERE id=?').bind('raced-editor', first.result.id).run()
+    await expect(client.batch(revisionRace.items)).rejects.toSatisfy(isD1BatchError)
+    await binding.prepare('UPDATE field_revisions SET created_by=? WHERE id=?').bind(principal.id, first.result.id).run()
+
+    const hostSessionRace = await prepareCaptureFieldsRevisionD1(client, ref, mutation, context)
+    await binding.prepare('UPDATE field_revisions SET host_session_id=? WHERE id=?').bind('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', first.result.id).run()
+    await expect(client.batch(hostSessionRace.items)).rejects.toSatisfy(isD1BatchError)
+    await binding.prepare('UPDATE field_revisions SET host_session_id=NULL WHERE id=?').bind(first.result.id).run()
+
+    await binding.prepare('UPDATE field_value_nodes SET value_text=? WHERE entity_type=? AND entity_id=? AND node_id=(SELECT node_id FROM field_value_nodes WHERE entity_type=? AND entity_id=? LIMIT 1)').bind('current-state-drift',ref.entityType,ref.entityId,ref.entityType,ref.entityId).run()
+    const exactReplay = await prepareCaptureFieldsRevisionD1(client, ref, mutation, context)
+    await expect(client.batch(exactReplay.items)).resolves.toHaveLength(1)
+  }, 30_000)
+
+  it('rejects an oversized D1 exact-node guard before preparing a batch', async () => {
+    const { client, expectedVersion } = await d1RevisionFixture(10, 110_000)
+    await expect(prepareCaptureFieldsRevisionD1(client, ref, { expectedVersion, operationId:'revision:d1-oversized', parentRevisionId:'content-revision-oversized' }, context)).rejects.toMatchObject({ code:'validation', field:'d1BoundValueBytes' })
+  }, 30_000)
+
+  it('recognizes lifecycle errors structurally across duplicate installs', () => {
+    const duplicateInstallError = Object.freeze({
+      name: 'FieldsLifecycleError',
+      code: 'stale-version',
+      detail: 'current fields version changed',
+      message: 'fields lifecycle stale-version: current fields version changed',
+    })
+    expect(duplicateInstallError).not.toBeInstanceOf(FieldsLifecycleError)
+    expect(isFieldsLifecycleError(duplicateInstallError)).toBe(true)
+    expect(isFieldsLifecycleError({ ...duplicateInstallError, code: 'invented' })).toBe(false)
+    expect(isFieldsLifecycleError({ ...duplicateInstallError, detail: 42 })).toBe(false)
+  })
+})

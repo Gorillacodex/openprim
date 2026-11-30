@@ -1,0 +1,43 @@
+import { sql } from 'drizzle-orm'
+import { getTransactionIdentity, type Transaction } from '@platform-modules/db'
+import { InventoryValidationError } from './errors.js'
+import type { InventorySchema } from './schema.js'
+import { setInventory } from './set-inventory.js'
+import { assertUuid } from './types.js'
+
+export interface OwnedInventoryInput {
+  skuId: string
+  vendorId: string
+  quantityTotal: number | null
+}
+
+/** Preserve the declared owner even when another transaction creates the missing row. */
+export async function setOwnedInventory<S extends InventorySchema>(
+  tx: Transaction<S>, input: OwnedInventoryInput,
+): Promise<void> {
+  getTransactionIdentity(tx)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new InventoryValidationError('input')
+  const { skuId: rawSkuId, vendorId, quantityTotal } = input
+  if (typeof rawSkuId !== 'string') throw new InventoryValidationError('skuId')
+  assertUuid(rawSkuId, 'skuId')
+  const skuId = rawSkuId.toLowerCase()
+  if (typeof vendorId !== 'string' || vendorId.length < 1 || vendorId.length > 512
+    || vendorId !== vendorId.trim() || /[\u0000\uD800-\uDFFF]/u.test(vendorId)) {
+    throw new InventoryValidationError('vendorId')
+  }
+  if (quantityTotal !== null && (typeof quantityTotal !== 'number' || !Number.isSafeInteger(quantityTotal)
+    || quantityTotal < 0 || quantityTotal > 2_147_483_647)) throw new InventoryValidationError('quantityTotal')
+
+  // Ensure first: a plain SELECT cannot lock a row which a competing creator has not committed.
+  await tx.execute(sql`
+    INSERT INTO inventory_item (sku_id, vendor_id, quantity_total, quantity_sold)
+    VALUES (${skuId}::uuid, ${vendorId}, ${quantityTotal}, 0)
+    ON CONFLICT (sku_id) DO NOTHING
+  `)
+  const rows = await tx.execute<{ vendor_id: string | null }>(sql`
+    SELECT vendor_id FROM inventory_item WHERE sku_id=${skuId}::uuid FOR UPDATE
+  `)
+  if (!rows[0] || rows[0].vendor_id !== vendorId) throw new InventoryValidationError('vendorId')
+  // Existing reservation-aware accounting remains the only stock mutation algorithm.
+  await setInventory(tx, { skuId, vendorId, quantityTotal })
+}

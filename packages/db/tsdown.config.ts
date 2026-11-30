@@ -1,0 +1,33 @@
+import { defineConfig } from 'tsdown'
+import { tsdownBase } from '@tooling/tsdown-config'
+
+export default defineConfig(
+  tsdownBase({
+    entry: [
+      'src/index.ts',
+      'src/health.ts',
+      'src/locking.ts',
+      'src/postgres/neon-http.ts',
+      'src/postgres/neon-serverless.ts',
+      'src/postgres/postgres-js.ts',
+      'src/postgres/pglite.ts',
+      'src/postgres/node-pg.ts',
+      'src/sqlite/d1.ts',
+    ],
+    neverBundle: [
+      '@platform-modules/util',
+      '@platform-modules/util/health',
+      'drizzle-orm',
+      'drizzle-orm/neon-http',
+      'drizzle-orm/neon-serverless',
+      'drizzle-orm/postgres-js',
+      'drizzle-orm/pglite',
+      'drizzle-orm/node-postgres',
+      'pg',
+      'drizzle-orm/d1',
+      '@neondatabase/serverless',
+      'postgres',
+      '@electric-sql/pglite',
+    ],
+  }),
+)

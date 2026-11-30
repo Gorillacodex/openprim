@@ -1,0 +1,2380 @@
+{
+  "_meta": {
+    "description": "Module and adapter catalog."
+  },
+  "statusLegend": {
+    "shipped": "Built and verified",
+    "built": "Implemented",
+    "designed": "Designed",
+    "pilot": "Selected for initial implementation",
+    "candidate": "Under consideration",
+    "WATCH": "Exploratory"
+  },
+  "decoupling": {
+    "rule": "Modules communicate through function calls or the transactional jobs outbox."
+  },
+  "layers": {
+    "L0": "FOUNDATION — zero/near-zero runtime dep",
+    "L1": "CORE INFRA — depends on L0",
+    "L2": "DOMAIN PRIMITIVES — depends on L0/L1, acyclic",
+    "L3": "COMPOSITE / BOLT-ON — composes L2",
+    "—": "pre-classification (i18n family) or sibling package"
+  },
+  "modules": {
+    "@platform-modules/util": {
+      "layer": "L0",
+      "tier": "infra",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "subpaths": [
+        {
+          "name": "crypto",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "crypto/timing-safe-equal",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "crypto/hmac-sha256",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "tokens",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "password",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "rate-limit",
+          "kind": "capability",
+          "build": "now",
+          "backends": [
+            "memory",
+            "kv",
+            "neon",
+            "cf-native"
+          ]
+        },
+        {
+          "name": "idempotency",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "idempotency/testing",
+          "kind": "testing",
+          "build": "built",
+          "note": "In-memory CAS store for consumer tests; never a production distributed store."
+        },
+        {
+          "name": "csrf",
+          "kind": "capability",
+          "build": "built",
+          "composes": [
+            "tokens",
+            "crypto/timing-safe-equal"
+          ]
+        },
+        {
+          "name": "health",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "maintenance",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": ". (root) errorCopy",
+          "kind": "root-export",
+          "build": "built"
+        },
+        {
+          "name": "ssrf-guard",
+          "kind": "capability",
+          "build": "verify"
+        },
+        {
+          "name": "config",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "logger",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "error-reporter",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "error-reporter/testing",
+          "kind": "testing",
+          "build": "built",
+          "note": "Capturing in-memory transport for consumer tests."
+        },
+        {
+          "name": "id",
+          "kind": "capability",
+          "build": "rejected"
+        },
+        {
+          "name": "datetime",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "timezone",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "cron",
+          "kind": "capability",
+          "build": "now"
+        },
+        {
+          "name": "http-cache-headers",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "fts/sanitize-tsquery",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "fts/safe-headline",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "fts/rank",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "result",
+          "kind": "capability",
+          "build": "candidate"
+        },
+        {
+          "name": "validation",
+          "kind": "capability",
+          "build": "candidate",
+          "peer": [
+            "zod"
+          ]
+        },
+        {
+          "name": "sanitize-html",
+          "kind": "capability",
+          "build": "WATCH"
+        },
+        {
+          "name": "preload",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "preload/browser",
+          "kind": "capability",
+          "build": "built",
+          "note": "Native intent, idle warmup and optional browser environment policy; no React/router/query imports or import-time globals. Same §6.2 contract."
+        },
+        {
+          "name": "relative-url",
+          "kind": "capability",
+          "build": "built"
+        }
+      ]
+    },
+    "@platform-modules/db": {
+      "layer": "L0",
+      "tier": "infra",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/util"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "health",
+          "kind": "capability",
+          "build": "built",
+          "note": "healthCheck(db) → SELECT 1 probe; HealthCheck from util/health; never throws, generic detail (info-disclosure floor)"
+        },
+        {
+          "name": "neon-http",
+          "kind": "adapter",
+          "peer": [
+            "@neondatabase/serverless"
+          ]
+        },
+        {
+          "name": "neon-serverless",
+          "kind": "adapter",
+          "peer": [
+            "@neondatabase/serverless"
+          ],
+          "note": "Optional owned operation signal/remainingMs deadline guard composes existing close/terminate lifecycle. Source candidate; operation deadline qualification pending. See packages/db/RC1-OPERATION-DEADLINE-CONTRACT.md."
+        },
+        {
+          "name": "postgres-js",
+          "kind": "adapter",
+          "peer": [
+            "postgres"
+          ]
+        },
+        {
+          "name": "pglite",
+          "kind": "adapter",
+          "peer": [
+            "@electric-sql/pglite"
+          ]
+        },
+        {
+          "name": "sqlite/d1",
+          "kind": "adapter",
+          "build": "shipped",
+          "note": "Web-standard D1 query/prepare/batch adapter. Exports D1PreparedContribution for host-owned one-batch composition and d1AssertPreviousChanges for in-batch optimistic-write guards; package contributors never execute a nested batch."
+        },
+        {
+          "name": "migration-gate",
+          "kind": "capability",
+          "build": "designed"
+        },
+        {
+          "name": "postgres/node-pg",
+          "kind": "adapter",
+          "build": "built",
+          "peer": [
+            "pg"
+          ]
+        }
+      ],
+      "peer": [
+        "drizzle-orm"
+      ]
+    },
+    "@platform-modules/record-store": {
+      "layer": "L0",
+      "tier": "infra",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "frozen": false,
+      "freeze_criterion": "RecordStore<T> is PROVISIONAL 0.x — freeze to 1.0 ONLY when a real adopter confirms the append/list shape (north-star build-now-freeze-later)",
+      "contract": "RecordStore<T> = append(record) + keyset-paginated list(filter); sort/cursor on NUMERIC (createdAtMs, seq) NEVER text id (collation-invariant across Neon ICU / D1 BINARY / JS — the blocking faithfulness fix). RecordStoreAdmin<T> (get/delete) DEFINED as a type but DEFERRED to the first consumer — not built in these waves (YAGNI)",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "querier",
+          "kind": "adapter",
+          "layer": "L1",
+          "deps": [
+            "@platform-modules/db"
+          ]
+        },
+        {
+          "name": "d1",
+          "kind": "adapter",
+          "layer": "L1",
+          "peer": [
+            "cloudflare:d1-binding"
+          ]
+        }
+      ],
+      "floor": "cross-backend faithfulness — EVERY adapter (incl. in-memory) implements keyset/cursor/order/payload-snapshot IDENTICALLY; one conformance suite vs all 3; a one-backend no-op = silent-data-loss defect (the listSuppressed→[] class). Silent-divergence axes swept: ordering(#1 numeric key) · createdAt(A derive-from-ms) · cursor-scope(B items-not-cursor-bytes) · payload(C in-memory JSON-snapshots to match jsonb/text-json backends). T is JSON-serializable (precondition); in-memory snapshots via JSON.parse(JSON.stringify) NOT structuredClone; cross-backend compares deep-equal",
+      "non_members": "audit (compliance SUPERSET — do NOT refactor shipped code onto this) · jobs.outbox (work-queue, different verbs)",
+      "consumers": [
+        "@platform-modules/mail (capture + testing)"
+      ]
+    },
+    "@platform-modules/jobs": {
+      "layer": "L1",
+      "tier": "infra",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "cf-queues",
+          "kind": "adapter",
+          "peer": [
+            "cloudflare:queue-binding"
+          ]
+        },
+        {
+          "name": "db-poll",
+          "kind": "adapter",
+          "deps": [
+            "@platform-modules/db"
+          ]
+        },
+        {
+          "name": "do-runner",
+          "kind": "adapter",
+          "peer": [
+            "cloudflare:do-binding"
+          ]
+        },
+        {
+          "name": "outbox",
+          "kind": "adapter",
+          "deps": [
+            "@platform-modules/db"
+          ]
+        },
+        {
+          "name": "db-poll/leases",
+          "kind": "capability",
+          "deps": [
+            "@platform-modules/db"
+          ],
+          "status": "built"
+        }
+      ],
+      "note": "Optional database-poll leases wrap unchanged claim/completion/backoff with renewable worker ownership and bounded crash recovery. Verified native four-worker proof and original import isolation; host handler idempotency and renewal remain required."
+    },
+    "@platform-modules/mail": {
+      "layer": "L1",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "resend",
+          "kind": "adapter",
+          "peer": [
+            "resend"
+          ]
+        },
+        {
+          "name": "ses",
+          "kind": "adapter",
+          "peer": [
+            "@aws-sdk/client-sesv2"
+          ]
+        },
+        {
+          "name": "postmark",
+          "kind": "adapter",
+          "peer": [
+            "postmark"
+          ]
+        },
+        {
+          "name": "brevo",
+          "kind": "adapter"
+        },
+        {
+          "name": "capture",
+          "kind": "capability",
+          "peer": [
+            "@platform-modules/record-store (OPTIONAL — peerDependenciesMeta.optional, NOT a hard dep; a resend-only adopter never installs it)"
+          ]
+        },
+        {
+          "name": "testing",
+          "kind": "test-double",
+          "peer": [
+            "@platform-modules/record-store (optional; devDependency for mail's own tests)"
+          ]
+        },
+        {
+          "name": "list-unsubscribe",
+          "kind": "capability",
+          "build": "WATCH"
+        },
+        {
+          "name": "suppression",
+          "kind": "capability",
+          "build": "WATCH"
+        }
+      ]
+    },
+    "@platform-modules/auth": {
+      "layer": "L1",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/util",
+        "@platform-modules/mail",
+        "@platform-modules/db"
+      ],
+      "emits": [
+        "user.registered",
+        "session.revoked"
+      ],
+      "emit_mechanism": "direct call / jobs.outbox — NOT events bus",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "engine-custom",
+          "kind": "adapter"
+        },
+        {
+          "name": "engine-better-auth",
+          "kind": "adapter",
+          "note": "BetterAuthEngineConfig.disableImplicitLinking opts into maintained authenticated-only provider linking. Omitted/false preserves the verified same-email default; provider subject associations remain immutable.",
+          "peer": [
+            "better-auth"
+          ]
+        },
+        {
+          "name": "oauth",
+          "kind": "capability"
+        },
+        {
+          "name": "oauth-provider",
+          "kind": "capability"
+        },
+        {
+          "name": "passkey",
+          "kind": "capability",
+          "peer": [
+            "@simplewebauthn/server"
+          ]
+        },
+        {
+          "name": "otp-email",
+          "kind": "capability",
+          "deps": [
+            "@platform-modules/mail"
+          ]
+        },
+        {
+          "name": "otp-sms-firebase",
+          "kind": "adapter"
+        },
+        {
+          "name": "totp",
+          "kind": "capability"
+        },
+        {
+          "name": "admin-sessions",
+          "kind": "capability"
+        },
+        {
+          "name": "portal-sessions",
+          "kind": "capability"
+        },
+        {
+          "name": "invites",
+          "kind": "capability"
+        },
+        {
+          "name": "entitlements",
+          "kind": "capability",
+          "build": "on-consumer-2"
+        },
+        {
+          "name": "api-keys",
+          "kind": "capability",
+          "build": "designed"
+        },
+        {
+          "name": "oidc-client",
+          "kind": "adapter",
+          "peer": [
+            "openid-client"
+          ],
+          "build": "designed"
+        },
+        {
+          "name": "oidc-provider-better-auth",
+          "kind": "adapter",
+          "peer": [
+            "better-auth",
+            "@better-auth/oauth-provider"
+          ],
+          "build": "designed"
+        }
+      ]
+    },
+    "@platform-modules/tenancy": {
+      "layer": "L1",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/auth"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "rbac-triad",
+          "kind": "adapter"
+        },
+        {
+          "name": "rbac-flat",
+          "kind": "adapter"
+        },
+        {
+          "name": "isolation-rls",
+          "kind": "adapter"
+        },
+        {
+          "name": "isolation-fk",
+          "kind": "adapter"
+        },
+        {
+          "name": "isolation-connection",
+          "kind": "adapter",
+          "build": "WATCH"
+        },
+        {
+          "name": "domains",
+          "kind": "capability",
+          "build": "on-demand"
+        },
+        {
+          "name": "usage-limits",
+          "kind": "capability",
+          "build": "on-demand"
+        }
+      ]
+    },
+    "@platform-modules/ledger": {
+      "layer": "L2",
+      "tier": "—",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "consumed_by": [
+        "billing",
+        "affiliate",
+        "virtual-currency"
+      ],
+      "pattern": "B (above consumers)",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "vesting",
+          "kind": "capability",
+          "build": "opt-in"
+        },
+        {
+          "name": "lifetime",
+          "kind": "capability",
+          "build": "opt-in"
+        },
+        {
+          "name": "balance-after",
+          "kind": "capability",
+          "build": "opt-in"
+        },
+        {
+          "name": "accounts",
+          "kind": "capability",
+          "build": "opt-in",
+          "status": "pilot"
+        }
+      ]
+    },
+    "@platform-modules/tax": {
+      "layer": "L2",
+      "tier": "—",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "consumed_by": [
+        "billing",
+        "invoicing"
+      ],
+      "pattern": "B/C",
+      "subpaths": [
+        {
+          "name": "rates-table",
+          "kind": "capability",
+          "build": "built"
+        },
+        {
+          "name": "stripe",
+          "kind": "adapter",
+          "build": "forward",
+          "peer": [
+            "stripe"
+          ]
+        },
+        {
+          "name": "vat-id",
+          "kind": "capability",
+          "build": "forward"
+        },
+        {
+          "name": "line-pricing",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/notifications": {
+      "layer": "L2",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/util",
+        "@platform-modules/db",
+        "@platform-modules/mail"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "email",
+          "kind": "adapter",
+          "deps": [
+            "@platform-modules/mail"
+          ]
+        },
+        {
+          "name": "webpush",
+          "kind": "adapter"
+        },
+        {
+          "name": "telegram",
+          "kind": "adapter",
+          "build": "backlog"
+        },
+        {
+          "name": "sms",
+          "kind": "adapter",
+          "build": "backlog"
+        },
+        {
+          "name": "inbox",
+          "kind": "capability",
+          "build": "shipped",
+          "deps": [
+            "@platform-modules/db",
+            "drizzle-orm"
+          ]
+        }
+      ]
+    },
+    "@platform-modules/uploads": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/util",
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": "magic-bytes",
+          "kind": "capability"
+        },
+        {
+          "name": "magic-bytes/audio",
+          "kind": "capability",
+          "build": "WATCH"
+        },
+        {
+          "name": "image-dimensions",
+          "kind": "capability"
+        },
+        {
+          "name": "size-limit",
+          "kind": "capability"
+        },
+        {
+          "name": "quota",
+          "kind": "capability"
+        },
+        {
+          "name": "presign-s3compat",
+          "kind": "adapter",
+          "peer": [
+            "aws4fetch"
+          ]
+        },
+        {
+          "name": "r2-binding",
+          "kind": "adapter",
+          "note": "Native put preserves optional backend-issued per-write version; malformed supplied generation metadata fails with safe StorageError backend.",
+          "peer": [
+            "cloudflare:r2-binding"
+          ]
+        },
+        {
+          "name": "multipart-storage",
+          "kind": "capability",
+          "build": "now",
+          "note": "Experimental0.x provider-neutral multipart reference/part/port and structural operation errors. Flow, authz, quota, actual byte validation, persistence and adoption remain host-owned. SpecSept23 amendment."
+        },
+        {
+          "name": "multipart-r2",
+          "kind": "adapter",
+          "build": "now",
+          "note": "Thin native R2 create/resume-part/complete/abort adapter; validates exact keys/receipts and streams unchanged. No retries, hidden reads or automatic abort after uncertain completion. Completion preserves optional native per-write version; malformed supplied generations fail with safe MultipartStorageError backend."
+        },
+        {
+          "name": "multipart-memory",
+          "kind": "adapter",
+          "build": "now",
+          "note": "Explicitly bounded single-process testing double using the same MultipartStorageAdapter and the existing supplied StorageAdapter for completed objects. Not persistent or production session state."
+        },
+        {
+          "name": "storage-postgres",
+          "kind": "capability",
+          "build": "pilot"
+        }
+      ],
+      "note": "Existing storage metadata and PutResult support optional opaque backend-issued per-write version. R2 put/get/head/list forward the same-operation generation, with body identity preserved and absent support unchanged. Not ETag/hash/time, historical reads or conditional writes; generation-required consumers reject absence and compare the body result."
+    },
+    "@platform-modules/search": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/util"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/seo": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "subpaths": [
+        {
+          "name": "jsonld",
+          "kind": "capability"
+        },
+        {
+          "name": "sitemap",
+          "kind": "capability"
+        },
+        {
+          "name": "gate",
+          "kind": "capability"
+        },
+        {
+          "name": "canonical",
+          "kind": "capability"
+        },
+        {
+          "name": "hreflang",
+          "kind": "capability"
+        },
+        {
+          "name": "robots",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/ai": {
+      "layer": "L1",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "openai-compat",
+          "kind": "adapter"
+        },
+        {
+          "name": "anthropic",
+          "kind": "adapter",
+          "peer": [
+            "@anthropic-ai/sdk"
+          ]
+        },
+        {
+          "name": "google",
+          "kind": "adapter",
+          "peer": [
+            "@google/generative-ai"
+          ]
+        },
+        {
+          "name": "mock",
+          "kind": "adapter",
+          "build": "shipped"
+        },
+        {
+          "name": "pricing",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "redact",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "workers-ai",
+          "kind": "adapter",
+          "peer": [
+            "cloudflare:ai-binding"
+          ]
+        },
+        {
+          "name": "usage",
+          "kind": "capability"
+        },
+        {
+          "name": "tool-use",
+          "kind": "capability"
+        },
+        {
+          "name": "model-discovery",
+          "kind": "capability"
+        },
+        {
+          "name": "job-runner",
+          "kind": "capability",
+          "build": "DAG-gated"
+        },
+        {
+          "name": "evaluation",
+          "kind": "capability",
+          "build": "implementation"
+        },
+        {
+          "name": "vercel-evaluation",
+          "kind": "adapter",
+          "build": "implementation"
+        },
+        {
+          "name": "systemone-evaluation",
+          "kind": "adapter",
+          "build": "implementation"
+        }
+      ]
+    },
+    "@platform-modules/realtime": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "peer": [
+        "cloudflare:do-binding",
+        "cloudflare:queue-binding"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "server",
+          "kind": "capability"
+        },
+        {
+          "name": "client",
+          "kind": "capability",
+          "build": "built"
+        }
+      ]
+    },
+    "@platform-modules/billing": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/tax",
+        "@platform-modules/ledger"
+      ],
+      "deps_corrected": "removed @platform-modules/events (dissolved) — prose row still lists it (ledger #2)",
+      "emits": [
+        "payment.succeeded",
+        "subscription.*"
+      ],
+      "emit_mechanism": "direct call / jobs.outbox",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "subscriptions",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "stripe",
+          "kind": "adapter",
+          "peer": [
+            "stripe"
+          ]
+        },
+        {
+          "name": "morning",
+          "kind": "adapter"
+        },
+        {
+          "name": "payplus",
+          "kind": "adapter"
+        },
+        {
+          "name": "cardcom",
+          "kind": "adapter"
+        },
+        {
+          "name": "paypal",
+          "kind": "adapter"
+        },
+        {
+          "name": "payouts",
+          "kind": "capability",
+          "status": "built",
+          "provider_contract": "PayoutProvider; PayPal implemented on existing /paypal adapter"
+        }
+      ]
+    },
+    "@platform-modules/entitlements": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "designed",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/util"
+      ],
+      "optional_deps": [
+        "@platform-modules/tenancy"
+      ],
+      "surface": "can(subject, capability): boolean · quota(subject, key): number · setTier(subject, tier): void"
+    },
+    "@platform-modules/marketing": {
+      "layer": "L3",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/mail"
+      ],
+      "listens": [
+        "domain events -> campaign triggers"
+      ],
+      "listen_mechanism": "host-wired direct call / jobs.outbox — NOT events bus",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "segments",
+          "kind": "capability"
+        },
+        {
+          "name": "scheduling",
+          "kind": "capability"
+        },
+        {
+          "name": "automation",
+          "kind": "capability"
+        },
+        {
+          "name": "self-managed",
+          "kind": "adapter",
+          "deps": [
+            "@platform-modules/mail"
+          ]
+        },
+        {
+          "name": "brevo",
+          "kind": "adapter"
+        },
+        {
+          "name": "loops",
+          "kind": "adapter"
+        }
+      ]
+    },
+    "@platform-modules/invoicing": {
+      "layer": "L2",
+      "tier": "—",
+      "status": "designed",
+      "program": "commerce-adjacent",
+      "graduation_note": "Graduated L3->L2, issuer-agnostic: issueInvoice(provider,credential,documentSpec). NO commerce/order/vendor coupling in contract (donation-site test = acceptance gate). Unifies donor's two contracts into one InvoiceProvider; credential threaded explicitly. Sumit is an INVOICING provider here, never payment.",
+      "deps": [
+        "@platform-modules/util",
+        "@platform-modules/db",
+        "@platform-modules/billing"
+      ],
+      "deps_corrected": "removed @platform-modules/events (dissolved)",
+      "listens": [
+        "called explicitly post-settle (issueInvoice) — NOT event-coupled; donation-site issues with no commerce installed"
+      ],
+      "listen_mechanism": "direct call",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "morning",
+          "kind": "adapter"
+        },
+        {
+          "name": "icount",
+          "kind": "adapter"
+        },
+        {
+          "name": "rivhit",
+          "kind": "adapter"
+        },
+        {
+          "name": "invoice4u",
+          "kind": "adapter"
+        },
+        {
+          "name": "easycount",
+          "kind": "adapter"
+        },
+        {
+          "name": "sumit",
+          "kind": "adapter"
+        },
+        {
+          "name": "mock",
+          "kind": "adapter"
+        },
+        {
+          "name": "issuers",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "documents",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "morning/read",
+          "kind": "adapter",
+          "build": "built"
+        }
+      ]
+    },
+    "@platform-modules/helpdesk": {
+      "layer": "L3",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/affiliate-react": {
+      "program": "commerce",
+      "layer": "sibling",
+      "tier": "react-sibling",
+      "status": "built",
+      "deps": [
+        "@platform-modules/affiliate",
+        "@platform-modules/ledger",
+        "@platform-modules/util"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "note": "Headless owner-scoped native program/link/conversion/welcome/account workspace with copied wire bounds and explicit original-operation recovery. Runtime React and the pure util/relative-url leaf only; no client financial or provider authority. Exact behavior/native/browser verification remains S9.A."
+    },
+    "@platform-modules/affiliate": {
+      "layer": "L3",
+      "tier": "bolt-on",
+      "status": "shipped",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/ledger",
+        "@platform-modules/billing",
+        "@platform-modules/util"
+      ],
+      "deps_corrected": "removed @platform-modules/events (dissolved)",
+      "listens": [
+        "payment.succeeded -> EARN gate"
+      ],
+      "listen_mechanism": "direct call / jobs.outbox",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "schema",
+          "kind": "capability"
+        },
+        {
+          "name": "fraud",
+          "kind": "capability"
+        },
+        {
+          "name": "security",
+          "kind": "capability"
+        },
+        {
+          "name": "payouts",
+          "kind": "capability",
+          "status": "built"
+        },
+        {
+          "name": "programs",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "conversions",
+          "kind": "capability",
+          "status": "built"
+        },
+        {
+          "name": "welcome",
+          "kind": "capability",
+          "status": "designed"
+        }
+      ],
+      "programs_note": "Enrollment/consent, owner-scoped program links and visitor-bound first/last-click receipts. Implementation on PR217 awaits unit/native/public-export verification; purchase rewards and welcome promotions remain required follow-on work."
+    },
+    "@platform-modules/audit": {
+      "layer": "L2",
+      "tier": "infra-adjacent",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "diff",
+          "kind": "capability",
+          "build": "WATCH"
+        },
+        {
+          "name": "redact",
+          "kind": "capability",
+          "build": "WATCH"
+        },
+        {
+          "name": "retention",
+          "kind": "capability",
+          "build": "WATCH",
+          "deps": [
+            "@platform-modules/jobs"
+          ]
+        },
+        {
+          "name": "query",
+          "kind": "capability",
+          "build": "WATCH"
+        }
+      ]
+    },
+    "@platform-modules/cache": {
+      "layer": "L1",
+      "tier": "infra",
+      "status": "shipped",
+      "deps": [
+        "@platform-modules/util"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "build": "shipped"
+        },
+        {
+          "name": "health",
+          "kind": "capability",
+          "build": "built",
+          "note": "healthCheck(backend) → set/get/del probe-key (short TTL, self-expiring); HealthCheck from util/health; never throws, generic detail (info-disclosure floor)"
+        },
+        {
+          "name": "memory",
+          "kind": "adapter",
+          "build": "shipped"
+        },
+        {
+          "name": "kv",
+          "kind": "adapter",
+          "build": "shipped",
+          "peer": [
+            "@cloudflare/workers-types"
+          ]
+        },
+        {
+          "name": "redis",
+          "kind": "adapter",
+          "build": "shipped",
+          "peer": [
+            "ioredis"
+          ]
+        },
+        {
+          "name": "d1",
+          "kind": "adapter",
+          "build": "WATCH"
+        }
+      ]
+    },
+    "@platform-modules/i18n": {
+      "layer": "L0",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "rtl",
+          "kind": "capability"
+        },
+        {
+          "name": "format",
+          "kind": "capability"
+        },
+        {
+          "name": "plural",
+          "kind": "capability"
+        },
+        {
+          "name": "routing",
+          "kind": "capability"
+        },
+        {
+          "name": "loader",
+          "kind": "capability"
+        },
+        {
+          "name": "pick",
+          "kind": "capability"
+        },
+        {
+          "name": "zod",
+          "kind": "capability",
+          "peer": [
+            "zod"
+          ]
+        }
+      ]
+    },
+    "@platform-modules/ui-tokens": {
+      "layer": "L0",
+      "tier": "chassis",
+      "status": "shipped",
+      "deps": [],
+      "peer": [
+        "tailwindcss (optional, >=4)"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "theme-engine",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "ThemePackage validation, WCAG contrast enforcement, token-to-CSS generation, mode resolution, overrides, DOM apply, and system-mode subscription"
+        },
+        {
+          "name": "base.css",
+          "kind": "capability"
+        },
+        {
+          "name": "theme.css",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/ui-primitives": {
+      "layer": "L0",
+      "tier": "chassis",
+      "status": "shipped",
+      "deps": [
+        "@platform-modules/ui-tokens",
+        "@platform-modules/ui-editor (optional)"
+      ],
+      "peer": [
+        "react",
+        "react-dom",
+        "@radix-ui/react-dialog",
+        "@radix-ui/react-tabs",
+        "@radix-ui/react-select",
+        "@radix-ui/react-slot",
+        "@tiptap/react (editor-widget)",
+        "@tiptap/core (editor-widget)",
+        "@tiptap/pm (editor-widget)",
+        "tiptap-text-direction (editor-widget)",
+        "@astryxdesign/core (optional engine peer)"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "radix",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "Explicit engine leaf for the existing platform-authored Radix/native primitive suite; first-party Radix consumers import this leaf."
+        },
+        {
+          "name": "astryx",
+          "kind": "capability",
+          "build": "building",
+          "note": "Explicit engine leaf preserving @astryxdesign/core public exports; demand-pulled by PDF2HTML. No platform wrapper API or theme choice. Also re-exports the astryx/positioning installer."
+        },
+        {
+          "name": "astryx/positioning",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "editor-widget",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "Controlled Tiptap authoring surface with accessible formatting, inert sandboxed preview, typed optional media insertion, RTL support, and structural EditorWidget errors. Canonical persistence is sanitized HTML; host owns storage, media adapter, and product workflow."
+        }
+      ]
+    },
+    "@platform-modules/query-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "shipped",
+      "deps": [
+        "@platform-modules/util"
+      ],
+      "peer": [
+        "react",
+        "react-dom",
+        "@tanstack/react-query",
+        "@tanstack/react-query-persist-client (optional)",
+        "@tanstack/query-sync-storage-persister (optional)"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "build": "shipped",
+          "note": "Headless React Query utilities: persistence-key builder, storage persister helpers, prefetch/ensure wrappers, optimistic mutation helper, and BroadcastChannel invalidation bridge. Imposition ceiling: consumers opt in directly; no core or sibling package may depend on query-react."
+        },
+        {
+          "name": "persist",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "prefetch",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "Scoped usePrefetchOnIntent and createQueryPreloadTask over util/preload; actual QueryClient freshness, retry and cancellation. Supersedes lifetime global Set. Supports DOM and React consumers."
+        },
+        {
+          "name": "optimistic",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "broadcast",
+          "kind": "capability",
+          "build": "shipped"
+        }
+      ]
+    },
+    "@platform-modules/perf-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "shipped",
+      "deps": [],
+      "peer": [
+        "react",
+        "react-dom",
+        "web-vitals (optional)"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "build": "shipped",
+          "note": "Headless web-vitals beacon for React consumers. Registers CLS/FCP/INP/LCP/TTFB reporters exactly once under StrictMode and keeps web-vitals external."
+        }
+      ]
+    },
+    "@platform-modules/i18n-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/i18n"
+      ],
+      "peer": [
+        "react"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "store",
+          "kind": "capability",
+          "build": "shipped"
+        }
+      ]
+    },
+    "@platform-modules/auth-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/auth"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/uploads-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/realtime-react": {
+      "layer": "— (sibling)",
+      "tier": "—",
+      "status": "shipped",
+      "verified": true,
+      "deps": [
+        "@platform-modules/realtime"
+      ],
+      "peer": [
+        "react"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "React binding over @platform-modules/realtime/client; React owns hook subscription lifecycle, not socket ownership/reconnect/fan-out."
+        }
+      ]
+    },
+    "@platform-modules/content": {
+      "layer": "L2",
+      "tier": "infra-adjacent",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "feed",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "settings",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "privacy",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "migrate",
+          "kind": "capability",
+          "build": "shipped"
+        }
+      ]
+    },
+    "@platform-modules/comments": {
+      "layer": "L2",
+      "tier": "infra-adjacent",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/ai"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "moderation",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "moderation/decision",
+          "kind": "capability",
+          "build": "implementation",
+          "composes": [
+            "@platform-modules/ai/evaluation"
+          ]
+        }
+      ]
+    },
+    "@platform-modules/fields": {
+      "layer": "L2",
+      "tier": "domain-primitive",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "description": "Custom-field VALUES bound to arbitrary entities (ACF-style EAV — typed values keyed by (entityType,entityId)); host resolves binding.",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "Typed recursive field definitions and values, Options Pages, Blocks, revisions, and staged import/export. The root exports predictPublishedFieldsImportCorpus plus prepareStartFieldsImportD1, prepareResumeFieldsImportD1, prepareStagedFieldsImportGuardD1, preparePublishFieldsImportD1, prepareRollbackFieldsImportD1, and prepareReversePublishedFieldsImportD1: pure/preflighted builders that let a host compose each import phase into one guarded D1 binding batch without nested execution. It also exports prepareCaptureFieldsRevisionD1, which authorizes and preflights before returning one guarded D1PreparedContribution containing the linked field revision and operation receipt for host-owned atomic batch composition."
+        },
+        {
+          "name": "schema",
+          "kind": "capability",
+          "build": "shipped"
+        },
+        {
+          "name": "migrate",
+          "kind": "capability",
+          "build": "shipped"
+        }
+      ]
+    },
+    "@platform-modules/fields-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/fields"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/menus": {
+      "layer": "L2",
+      "tier": "domain-primitive",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "description": "Blueprint-agnostic navigation menus (opaque url/entity targets; host resolves hrefs).",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/menus-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/menus"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/ui-editor": {
+      "layer": "L0",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [],
+      "peer": [
+        "react",
+        "react-dom",
+        "@tiptap/react",
+        "@tiptap/core"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/i18n-content": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "schema",
+          "kind": "capability"
+        },
+        {
+          "name": "migrate",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/i18n-translator": {
+      "layer": "L2",
+      "tier": "bolt-on",
+      "status": "built",
+      "deps": [
+        "@platform-modules/ai",
+        "@platform-modules/db",
+        "@platform-modules/i18n-content",
+        "@platform-modules/jobs"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "worker",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/inventory": {
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/ledger"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "note": "perpetual stock accounting primitive: immutable stock movements + FIFO cost layers + weighted-average running position; live on-hand + valuation (ex-VAT, unconditional accounting invariant) + COGS by period; multi-location with inter-location transfers. Composes ledger for concurrency-safe on-hand mutation (debitWithRead oversell-safe issue) rather than reinventing balance/locking; reuses tax/rates-table only to derive net-from-gross where an inbound cost arrives gross. Distinct from commerce-inventory (ATP/reservation primitive, incompatible shape — two modules not one, per §3 lookalike rule). Typed OversoldError/InventoryValidationError (structural guards); reverseMovement restores cost layers exactly (round-trip valuation invariant)."
+    },
+    "@platform-modules/content-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/content",
+        "@platform-modules/ui-editor"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ]
+    },
+    "@platform-modules/notifications-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/notifications",
+        "@platform-modules/ui-primitives"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "React binding over the notifications/inbox read-side. Injected NotificationClient (NO userId on any method — IDOR floor; route scopes to session). useNotifications (capture-only query list/unreadCount/loadMore + reload; awaitable optimistic markRead with mandatory rollback; opt-in bounded polling, single interval cleared on unmount; hasMore = next-cursor exists). NotificationBell (count Badge, aria-label carries count, keyboard-reachable). NotificationList (DataList + hasMore-gated cursor 'Load more' — NOT numbered Pagination, inbox read-side is keyset/cursor; aria-live=polite; per-item mark-read aria-label carries title). types-only NotificationRecord from @platform-modules/notifications/inbox. v0.0.0, no changeset. 17 tests."
+        }
+      ]
+    },
+    "@platform-modules/forms-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/forms",
+        "@platform-modules/ui-primitives"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "React binding over forms. TWO separated seams: public SubmitFn (intake — captures fieldErrors + resolves SubmitResult {ok,id}|{ok:false,errors}, rejects on transport throw) vs admin SubmissionClient (formId-scoped — IDOR floor, every method takes formId; no cross-form global read). Trust boundary stays SERVER-side: only `import type` from @platform-modules/forms (0 runtime; no validateSubmission/anti-spam in browser) — honeypot + signed renderToken pass through to the injected submit. FormRenderer covers the FULL 12-member FieldType union (text/email/url/tel/number/date→Input, textarea→Textarea, select→native <select>, multiselect→Checkbox group, checkbox→Checkbox, radio→RadioGroup, hidden) — NO custom ui-primitives Select (incomplete bare re-export, B2-deferred), exhaustive `never` default. a11y: Field-wrapped controls; group controls (radio/multiselect) carry role=group/radiogroup + aria-labelledby (a bare <label htmlFor> can't name a group container); honeypot aria-hidden+off-screen; focusable role=alert error-summary on validation+transport paths. useFormSubmit (pending toggle). useSubmissions (capture-only query; hasMore=next-cursor; optimistic remove with mandatory rollback+capture+reject; includeSpam passthrough — data-loss floor surfaces spam, never drops). SubmissionsTable (Table compose; textual Spam label not color-only; hasMore-gated cursor 'Load more' NOT numbered Pagination). FormsClientError + structural isFormsClientError. v0.0.0, no changeset. 18 tests."
+        }
+      ]
+    },
+    "@platform-modules/billing-react": {
+      "layer": "— (sibling)",
+      "tier": "chassis",
+      "status": "built",
+      "deps": [
+        "@platform-modules/billing"
+      ],
+      "peer": [
+        "react",
+        "react-dom",
+        "@stripe/stripe-js",
+        "@stripe/react-stripe-js"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "Client-confirm half of the Stripe card-payment flow. PSP-NEUTRAL seam (usePaymentElement/useConfirmPayment hooks + neutral PaymentUiContext + PaymentElement) with Stripe as the SINGLE shipped adapter (StripePaymentProvider wraps the OFFICIAL @stripe/react-stripe-js + @stripe/stripe-js — never a hand-rolled mount). ZERO business logic/secrets/authz: type-only `import type` from @platform-modules/billing (no runtime billing in the bundle, proven by no-server-imports purity test scanning src + dist). HARD-FLOOR §5 secret-isolation: assertPublishableKey rejects sk_/rk_ + anything not matching anchored `^pk_(test|live)_[A-Za-z0-9]+$`, assertClientSecretShape anchored, both fail closed BEFORE any Stripe call. Stale-intent wrong-charge PREVENTED by construction: internal `<Elements key={clientSecret}>` auto-remounts the card field on a new PaymentIntent — clientSecret is a normal prop, no adopter `key=` discipline (Tier-2 pass-2; the broken process/NODE_ENV dev-warn was deleted). PaymentConfirmResult 3-kind union (succeeded|requires_redirect|error); succeeded gated on `paymentIntent.status === 'succeeded'`; settlement≠client-success JSDoc on the type seam (succeeded member + useConfirmPayment status) — fulfillment is server-webhook truth, never rendered off the client result. redirect:'if_required'. PaymentProviderError/PaymentConfirmError with structural isPaymentProviderError/isPaymentConfirmError guards (NEVER instanceof — cross-package dedup-safe). double-submit synchronous inFlight ref guard. Gate-4 N/A (presentation) except the §5 secret-isolation deliberate hard-floor add. v0.0.0, no changeset. Tier-2 CLEAN (seam-reviewer + security-guard + advisor, pass-3). NOT yet shipped: embed/verify pending the checkout-template consumer."
+        }
+      ]
+    },
+    "@platform-modules/forms": {
+      "layer": "L2",
+      "tier": "domain-primitive",
+      "status": "built",
+      "description": "Form definitions + input-field rendering/validation",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/util"
+      ],
+      "peer": [
+        "drizzle-orm"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core",
+          "note": "defineForm + validateSubmission — import-light (no db/drizzle pull, tree-shake-proven). Drop-undeclared-keys validation Hard floor (own-property only, anti-prototype-pollution), typed FieldError[], per-field payload-size caps (DEFAULT_MAX_TEXT=100k default + multiselect max ?? options.length); option errors never echo raw input. Structural isFieldError guard, no cross-package instanceof."
+        },
+        {
+          "name": "antispam",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "honeypot + signed-HMAC render-token time-trap (issueRenderToken/verifyRenderToken over @platform-modules/util/crypto) + challenge seam. Fail-closed verify-before-trust (forged/tampered token leaks no ageMs). Stateless = issued-by-us not used-once; single-use replay out of scope (spec §8)."
+        },
+        {
+          "name": "store",
+          "kind": "capability",
+          "build": "shipped",
+          "note": "SubmissionStore (get/list/delete all formId-scoped — IDOR floor) + recordSubmission pipeline (validate→antispam→persist; spam FLAGGED not dropped = data-loss floor; host meta capped META_MAX=2000). createDbSubmissionStore(db: Querier<FormsSchema>) — Querier=Database|Transaction reference adapter over the db type-contract."
+        }
+      ]
+    },
+    "@platform-modules/commerce-catalog": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "./i18n",
+          "kind": "capability"
+        },
+        {
+          "name": "./variants",
+          "kind": "capability"
+        }
+      ]
+    },
+    "@platform-modules/commerce-cart": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "testing",
+          "kind": "capability",
+          "build": "with-module"
+        },
+        {
+          "name": "ownership",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "ownership/adoption",
+          "kind": "capability",
+          "status": "designed"
+        }
+      ],
+      "adapters": [
+        "CartStore (host-injected; in-memory test double at /testing)"
+      ]
+    },
+    "@platform-modules/commerce-inventory": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "./ownership",
+          "kind": "capability"
+        },
+        {
+          "name": "commitments",
+          "kind": "capability"
+        }
+      ],
+      "adapters": [
+        "Transaction/Querier via @platform-modules/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
+      ]
+    },
+    "@platform-modules/metering": {
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "verified": true,
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "adapters": [
+        "Transaction/Querier via @platform-modules/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
+      ],
+      "note": "Host-agnostic metered quota reserve/commit/release/expire + usage against effective-dated policy; Postgres FOR-UPDATE multi-statement position-row atomicity; immutable usage events + rebuildable counters; typed structural errors; rating and ledger remain host-wired ports."
+    },
+    "@platform-modules/commerce-promotions": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "lifecycle",
+          "kind": "capability"
+        }
+      ],
+      "adapters": [
+        "Transaction/Querier via @platform-modules/db (host-injected driver); pglite + embedded-postgres real-PG test doubles"
+      ]
+    },
+    "@platform-modules/commerce-reviews": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db"
+      ],
+      "not_a_dep": [
+        "@platform-modules/commerce-orders",
+        "@platform-modules/ai",
+        "@platform-modules/comments",
+        "@platform-modules/util"
+      ],
+      "not_a_dep_note": "VerifiedPurchasePort + ModerationAdapter are HOST-INJECTED ports — core never imports commerce-orders (the host wires the purchase oracle) nor any AI SDK (the host wires moderation). commerce-orders is the reference VerifiedPurchasePort adapter, wired at the host, not a package dep. comments/util unused. Actual runtime dep = db only (verified vs src imports + bundle-check WORKERS-SAFE externalization of drizzle/db).",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "testing",
+          "kind": "testing",
+          "build": "with-module"
+        }
+      ],
+      "adapters": [
+        "VerifiedPurchasePort + ModerationAdapter (host-injected ports; /testing ships doubles). Querier via @platform-modules/db (host-injected driver); pglite test double."
+      ],
+      "note": "Product reviews. submitReview (verified-purchase gate via VerifiedPurchasePort, rating ∈ {1..5} + body ≤ 5000 boundary-validated, moderation status via ModerationAdapter). getRatingAggregate (live AVG+count). moderateReview approve/reject. replyToReview (vendor reply). listReviews (keyset cursor, public-visibility WHERE status='approved'). Security-hardened: D6 cross-vendor reply IDOR closed via isConcrete both-sides + byte-identical ReviewNotFoundError (no existence/ownership oracle — null vendorId never authorizes); D9 canonical assertReviewId (src/ids.ts REVIEW_ID_RE) funnels every untrusted reviewId/cursor-id before the uuid column (non-uuid → typed ReviewValidationError, never raw PG throw); D7/D10 every untrusted text write bounded at boundary + DB CHECK defense-in-depth (body + vendorReply ≤ 5000). All errors typed with structural isXError guards (C5). 28/28 tests (incl 12 secaudit), WORKERS-SAFE."
+    },
+    "@platform-modules/commerce-orders": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/billing"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "./returns",
+          "kind": "returns/refund"
+        },
+        {
+          "name": "finance",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "contract",
+          "kind": "capability",
+          "status": "built"
+        }
+      ],
+      "adapters": [
+        "Transaction/Querier via @platform-modules/db (host-injected driver); RefundPort/RefundResult via @platform-modules/billing (provider refund call made OUTSIDE the tx); pglite + embedded-postgres real-PG test doubles"
+      ]
+    },
+    "@platform-modules/commerce-fulfillment": {
+      "program": "commerce",
+      "layer": "L2",
+      "tier": "—",
+      "status": "built",
+      "deps": [
+        "@platform-modules/db",
+        "@platform-modules/commerce-orders",
+        "@platform-modules/util"
+      ],
+      "not_a_dep": [
+        "@platform-modules/entitlements",
+        "@platform-modules/jobs",
+        "@platform-modules/mail"
+      ],
+      "not_a_dep_note": "jobs/mail remain host-wired notifications. Optional manual fulfillment uses the existing util opaque-token primitives; core/digital/voucher remain independent of token execution. No carrier SDK or application framework in core.",
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "digital",
+          "kind": "strategy",
+          "build": "with-module"
+        },
+        {
+          "name": "voucher",
+          "kind": "strategy",
+          "build": "with-module"
+        },
+        {
+          "name": "physical",
+          "kind": "strategy",
+          "build": "with-module"
+        },
+        {
+          "name": "testing",
+          "kind": "capability",
+          "build": "with-module"
+        },
+        {
+          "name": "shipping",
+          "kind": "capability",
+          "build": "with-module"
+        },
+        {
+          "name": "manual",
+          "kind": "capability",
+          "build": "with-module"
+        }
+      ],
+      "adapters": [
+        "CarrierAdapter (host-supplied carrier)",
+        "StorageAdapter (CF-R2 first reference)"
+      ]
+    },
+    "@platform-modules/commerce-checkout": {
+      "program": "commerce",
+      "layer": "L3",
+      "tier": "composite",
+      "status": "built",
+      "deps": [
+        "@platform-modules/billing",
+        "@platform-modules/commerce-cart",
+        "@platform-modules/commerce-catalog",
+        "@platform-modules/commerce-fulfillment",
+        "@platform-modules/commerce-orders",
+        "@platform-modules/db",
+        "@platform-modules/tax"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "webhook",
+          "kind": "capability"
+        },
+        {
+          "name": "reconcile",
+          "kind": "capability"
+        },
+        {
+          "name": "testing",
+          "kind": "testing-double"
+        },
+        {
+          "name": "purchase",
+          "kind": "capability",
+          "status": "built"
+        }
+      ]
+    },
+    "@platform-modules/commerce-marketplace": {
+      "program": "commerce",
+      "layer": "L3",
+      "tier": "composite",
+      "status": "built",
+      "deps": [
+        "@platform-modules/commerce-catalog",
+        "@platform-modules/commerce-orders",
+        "@platform-modules/db",
+        "@platform-modules/commerce-inventory",
+        "@platform-modules/commerce-fulfillment"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "./listings",
+          "kind": "capability"
+        },
+        {
+          "name": "fulfillment",
+          "kind": "capability",
+          "build": "with-module"
+        },
+        {
+          "name": "settlement",
+          "kind": "capability",
+          "status": "designed"
+        },
+        {
+          "name": "documents",
+          "kind": "capability",
+          "status": "built"
+        },
+        {
+          "name": "catalog",
+          "kind": "capability",
+          "status": "designed"
+        }
+      ]
+    },
+    "@platform-modules/commerce-cart-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "deps": [
+        "@platform-modules/commerce-cart"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "ownership",
+          "kind": "capability",
+          "status": "designed"
+        }
+      ],
+      "note": "thin headless hooks over injected CartClient (CartProvider context, single-context v1); ZERO business logic/secrets/authz; shape follows auth-react. useCart (itemCount/subtotal-passthrough/byVendor) + useCartActions write hook — CALL-TIME OPTIMISM (spec §3): setQty/removeLine/clear optimistic via pure cartReduce SYNCHRONOUSLY at call time OUTSIDE the persist queue; only client.apply + monotonic-seq-gated reconcile/rollback serialized; addLine PESSIMISTIC (awaits server cart — closes the lineId-convergence hazard, core mints lineId); merge server-authoritative. reviveCart = wire trust boundary: bigint-only (subtotal + lines[].price.amount, NO Date leg), Number.isSafeInteger + ^-?\\d+$ guards, typed CartWireError (structural guard). Error re-exports isCartValidationError/isMixedCurrencyError + sibling-owned CartProviderError/CartWireError (structural is* by name, never instanceof). StrictMode-safe settled-key seed (ref-tag, not a boolean flag). no-server-imports bundle guard (no store-db/applyToCart leak in dist). Composes ui-* primitives (openprim-ui-enforcement). Gate-4 N/A (presentation). Gated GREEN: 6 files/34 tests + Tier-1 cursor audit CLEAN + Tier-2 seam-reviewer CLEAN (both load-bearing tests empirically proven discriminating) + advisor. NOT yet shipped: embed/verify pending a storefront-template consumer."
+    },
+    "@platform-modules/commerce-checkout-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "pr": "feat/commerce-checkout-react (open — owner merges)",
+      "deps": [
+        "@platform-modules/commerce-checkout",
+        "@platform-modules/billing-react",
+        "@platform-modules/util",
+        "@platform-modules/commerce-orders-react"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "purchase",
+          "kind": "capability",
+          "status": "designed",
+          "note": " Safe normalized rooted payment continuation uses the shared URL leaf; absolute HTTP and changed source/funding remain refused."
+        }
+      ]
+    },
+    "@platform-modules/commerce-catalog-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "deps": [
+        "@platform-modules/commerce-catalog"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "note": "thin headless hooks over injected CatalogClient (CatalogProvider context); ZERO business logic/secrets/authz; shape follows auth-react. useProductBySlug/useProductById/useProductList with initialData SSR-seed (useState initializer, NOT useEffect — server HTML carries the seed; §0 SEO-critical, first SEO-grade -react sibling). reviveProduct/reviveProductPage = wire trust boundary: bigint Money + Date revival, safe-integer guard (amount + count) rejects JSON.parse ≥2^53 silent rounding, typed ProductWireError (structural guard). Composes ui-* primitives (openprim-ui-enforcement). Gate-4 N/A (presentation). NOT yet shipped: embed/verify pending a storefront-template consumer."
+    },
+    "@platform-modules/commerce-reviews-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "pr": "feat/commerce-reviews-react PR #14 (open — owner merges)",
+      "deps": [
+        "@platform-modules/commerce-reviews"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "note": "thin headless hooks over injected ReviewsClient; ZERO business logic/secrets/authz. useReviewList/useRatingAggregate SSR-seed; useSubmitReview own-review optimistic (last-write-wins queued path). Trust boundary: audience hard-coded public, userId not client-sendable (§1.2), PublicReview = Omit<Review,'userId'> & {userId?:string} (§1.3 PII-strip). reviveReview: rating 1-5 union + status enum + Date revival. Gate-0 green (38 tests); seam-reviewer + advisor gated. NOT yet shipped: embed/verify pending storefront-template consumer."
+    },
+    "@platform-modules/commerce-orders-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "pr": "feat/commerce-orders-react PR #13 (open — owner merges)",
+      "deps": [
+        "@platform-modules/commerce-orders"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        }
+      ],
+      "note": "thin headless hooks over injected OrdersClient; ZERO business logic/secrets/authz; shape follows auth-react. useOrderList/useOrderById SSR-seed (initialData). Trust boundary: actor re-derived server-side, never client-supplied. reviveOrder: bigint Money + Date revival. Gate-0 green; seam-reviewer + security-guard + advisor gated. NOT yet shipped: embed/verify pending storefront-template consumer."
+    },
+    "@platform-modules/commerce-marketplace-react": {
+      "program": "commerce",
+      "layer": "—",
+      "tier": "react-sibling",
+      "status": "built",
+      "deps": [
+        "@platform-modules/commerce-marketplace",
+        "@platform-modules/commerce-catalog",
+        "@platform-modules/commerce-catalog-react",
+        "@platform-modules/commerce-orders",
+        "@platform-modules/commerce-orders-react"
+      ],
+      "peer": [
+        "react",
+        "react-dom"
+      ],
+      "subpaths": [
+        {
+          "name": ".",
+          "kind": "core"
+        },
+        {
+          "name": "settlement",
+          "kind": "capability",
+          "status": "built"
+        }
+      ]
+    }
+  }
+}

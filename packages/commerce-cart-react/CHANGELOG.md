@@ -1,0 +1,38 @@
+# @platform-modules/commerce-cart-react
+
+## 0.1.0
+
+### Minor Changes
+
+- 76e7b46: Add opt-in owned-cart browser state with exact native revision replay, bounded revival and owner-isolated recovery.
+
+### Patch Changes
+
+- Updated dependencies [a4dc9df]
+- Updated dependencies [b82bab3]
+  - @platform-modules/commerce-cart@0.1.0
+
+## 0.0.4
+
+### Patch Changes
+
+- @platform-modules/commerce-cart@0.0.4
+
+## 0.0.3
+
+### Patch Changes
+
+- @platform-modules/commerce-cart@0.0.3
+
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies [1fd8651]
+  - @platform-modules/commerce-cart@0.0.2
+
+## 0.0.1
+
+### Patch Changes
+
+- @platform-modules/commerce-cart@0.0.1

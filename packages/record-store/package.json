@@ -1,0 +1,62 @@
+{
+  "name": "@platform-modules/record-store",
+  "version": "0.1.7",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/record-store"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./querier": {
+      "types": "./dist/querier/index.d.ts",
+      "import": "./dist/querier/index.js"
+    },
+    "./d1": {
+      "types": "./dist/d1/index.d.ts",
+      "import": "./dist/d1/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": ">=4 <6",
+    "drizzle-orm": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@platform-modules/db": "workspace:*",
+    "@electric-sql/pglite": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "miniflare": "^4.20260730.0",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:"
+  }
+}

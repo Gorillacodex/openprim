@@ -1,0 +1,62 @@
+{
+  "name": "@platform-modules/commerce-checkout-react",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/commerce-checkout-react"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./purchase": {
+      "types": "./dist/purchase.d.ts",
+      "import": "./dist/purchase.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/commerce-checkout": "workspace:^",
+    "@platform-modules/billing-react": "workspace:^",
+    "@platform-modules/commerce-orders-react": "workspace:^",
+    "@platform-modules/util": "workspace:^"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "@types/react": "catalog:",
+    "@types/node": "22.20.1",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

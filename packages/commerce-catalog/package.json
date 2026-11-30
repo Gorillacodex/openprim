@@ -1,0 +1,59 @@
+{
+  "name": "@platform-modules/commerce-catalog",
+  "version": "0.3.2",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/commerce-catalog"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n.d.ts",
+      "import": "./dist/i18n.js"
+    },
+    "./variants": {
+      "types": "./dist/variants.d.ts",
+      "import": "./dist/variants.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "optionalDependencies": {
+    "@platform-modules/i18n-content": "workspace:^",
+    "@platform-modules/i18n-translator": "workspace:^"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "catalog:"
+  },
+  "devDependencies": {
+    "@platform-modules/db": "workspace:*",
+    "@electric-sql/pglite": "catalog:",
+    "@embedded-postgres/linux-x64": "18.4.0-beta.17",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
+    "drizzle-orm": "catalog:",
+    "embedded-postgres": "18.4.0-beta.17",
+    "pg": "^8.23.0",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

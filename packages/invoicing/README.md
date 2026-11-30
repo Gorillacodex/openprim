@@ -1,0 +1,110 @@
+# Invoicing
+
+## Verified issuer credential connections
+
+`@platform-modules/invoicing/issuers` stores encrypted, immutable provider-credential
+versions and exposes only safe connection metadata. The authenticated host derives an
+`InvoiceIssuerScope.ownerRef` for its platform or seller. Do not accept that scope from
+browser JSON as authorization. Exact owner predicates protect all reads and mutations.
+
+Call `connectInvoiceIssuer` with a real database handle, explicit active-key keyring,
+read-only `InvoiceIssuerVerifier`, operation ID, credentials and supported currencies/
+languages. Provider verification runs outside the write transaction. Reusing an operation
+requires the same original request, including its credentials; it does not call the provider
+again or reactivate a disabled connection. A new credential pair requires a new operation.
+
+The caller supplies a canonical Base64-encoded32-byte AES key for every configured key ID.
+Keys remain runtime secrets and never appear in the connection table or public DTO. Keep
+historical keys available while their connections/documents are in use. Rotation changes
+the active key for new versions only; missing historical keys fail explicitly. The existing
+util encryption helper protects a versioned envelope bound to its original issuer, owner,
+provider, request and verification time, preventing a valid ciphertext from being moved to
+another owner/version. There is no public plaintext credential getter.
+
+`getInvoiceIssuer` and `listInvoiceIssuers` return owner-scoped connection facts.
+`setInvoiceIssuerActive` requires an authentic active Platform transaction and changes only
+that connection's availability, not its credential version or verification history.
+Run `pushInvoiceIssuersSchema` with the exported `invoiceIssuersSchema` in the host's normal
+migration process. Repeated setup preserves every original version.
+
+`createMorningIssuerVerifier` from `@platform-modules/invoicing/morning` performs the existing
+Morning token exchange and discards its token. It never creates a test invoice. Its safe
+credential reference identifies the authenticated API user without publishing the user or
+token. This verifies credential access only, not legal business identity, tax registration,
+currency support or country coverage. Configure and validate those responsibilities separately.
+
+Existing `issueInvoice`, payment-evidence and provider behavior are preserved. Issuer
+connections alone do not make arbitrary order data a compliant invoice or credit note.
+Document-source mapping, immutable request identity and external reconciliation remain
+separate integration contracts. Handle typed `InvoiceIssuerError` structurally and keep
+credentials, key material and unfiltered provider failures out of logs and API responses.
+
+## Source-bound documents
+
+The optional `@platform-modules/invoicing/documents` entrypoint prepares an immutable
+source document against an exact verified issuer version, then delegates issuance to the
+existing `issueInvoice` protocol. Register `invoiceDocumentsSchema` and apply the issuer
+migration before `pushInvoiceDocumentsSchema`. Existing issued IDs and claims are preserved.
+
+Authenticated order/marketplace composition derives `InvoiceIssuerScope` and validates the
+actual sale/refund source before `prepareInvoiceDocument`. The generic document module does
+not own orders or decide tax jurisdiction. It verifies exact copied document content,
+explicit currency/language, inclusive/exempt/zero-rated line totals, payment evidence and
+credit-note principal limits. A changed issuer or payload cannot reuse the same owner/source
+identity. Amounts remain bigint; provider-specific supported precision is checked before I/O.
+
+`issuePreparedInvoiceDocument` uses the original connection's encrypted credentials and
+single-winner root claim. Credentials never appear in public views. A verified pre-provider
+configuration failure may release an uncalled claim; any exception after invoking the
+provider remains uncertain. Retry cannot create another document merely because the local
+response was lost. Current issuer deactivation blocks new calls but does not erase an
+already-issued document or prevent safe read-only recovery using its original version.
+
+For an uncertain outcome, `reconcilePreparedInvoiceDocument` requires an actual read-only
+provider adapter returning a matching original key, document type, currency, total and
+verified receipt. No configured reader means an explicit reconciliation-unavailable error,
+not a second creation request. A late original response cannot overwrite a recorded recovery
+receipt. Provider messages and unsafe result URLs are not exposed through the modern result.
+
+The supplied Morning adapter supports issuance and credential verification. This capability
+does not invent an undocumented Morning search API or claim live credentials have been
+verified for this example. Native tests use a clearly identified fixture provider that
+stores actual receipt rows and reads them back. Production adapters require their own
+source/identity/legal configuration and tested read-only reconciliation support.
+
+Seller/customer authorization remains in authenticated source composition. Owner-scoped
+get/list return document metadata and a validated HTTPS receipt URL, not customer/bank
+fields, encryption metadata or provider credentials. Credit notes remain reserved against
+the original issued principal even while a provider outcome is unknown. Processing them is
+not proof that an unrelated payment refund occurred. The consuming finance adapter must
+supply and validate that actual source.
+
+## Read an original Morning document after a lost response
+
+Import `createMorningDocumentReader` from `@platform-modules/invoicing/morning/read` and
+supply an explicit HTTPS API base plus the supported currencies' minor-unit digits. Pass it
+as `InvoiceDocumentRuntime.provider.reader`. It authenticates the original issuer, searches
+its bounded original-key description and retrieves the one current matching document before
+returning the existing native reconciliation result. It never issues a document or picks a
+candidate from an incomplete/ambiguous search.
+
+```ts
+const reader = createMorningDocumentReader({
+  baseUrl: 'https://sandbox.d.greeninvoice.co.il/api/v1',
+  minorUnitDigits: { USD: 2, EUR: 2 },
+  pageSize: 50,
+  maxPages: 4,
+})
+```
+
+The current create adapter also includes its original key as searchable description; remarks
+still contain the same exact key. A historical document without that searchable marker may
+remain `unknown`, which the native protocol keeps reconciliation-required instead of issuing
+again. Numeric provider amounts are checked from their original JSON lexemes through native
+parse-with-source and the existing exact decimal parser. Missing runtime support is an error,
+not a rounding fallback. This leaf declares its decimal dependency separately from the original
+issuance entry. Error codes are available through the structural `isMorningDocumentReadError`.
+
+This is provider observation, not external sandbox acceptance, legal tax validation or evidence
+that the provider supports a document language chosen by the storefront. Declare actual issuer
+capabilities independently; the referenced Morning schema currently documents Hebrew/English.

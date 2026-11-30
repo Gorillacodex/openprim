@@ -1,0 +1,52 @@
+{
+  "name": "@platform-modules/ui-tokens",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/ui-tokens"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./theme-engine": {
+      "types": "./dist/theme-engine/index.d.ts",
+      "import": "./dist/theme-engine/index.js"
+    },
+    "./base.css": "./src/base.css",
+    "./theme.css": "./src/theme.css"
+  },
+  "files": [
+    "dist",
+    "src/base.css",
+    "src/theme.css"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "tailwindcss": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "tailwindcss": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@tailwindcss/node": "^4.3.3",
+    "@tooling/tsdown-config": "workspace:*",
+    "jsdom": "catalog:",
+    "tailwindcss": "catalog:",
+    "tsdown": "catalog:",
+    "vitest": "catalog:",
+    "@types/node": "22.20.1",
+    "typescript": "catalog:"
+  }
+}

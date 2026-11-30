@@ -1,0 +1,17 @@
+/**
+ * `@platform-modules/audit` — append-only actor/entity/action audit log.
+ */
+export { decodeCursor, encodeCursor } from './cursor.js'
+export { InvalidCursorError } from './errors.js'
+export { listAudit } from './list-audit.js'
+export { logAudit } from './log-audit.js'
+export { auditLog, auditSchema } from './schema.js'
+export type {
+  AuditCursor,
+  AuditEvent,
+  AuditRecord,
+  ListAuditFilter,
+  ListAuditResult,
+  LogAuditResult,
+} from './types.js'
+export type { AuditSchema } from './schema.js'

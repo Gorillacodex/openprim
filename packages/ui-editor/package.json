@@ -1,0 +1,71 @@
+{
+  "name": "@platform-modules/ui-editor",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/ui-editor"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "@tiptap/react": ">=3 <4",
+    "@tiptap/pm": ">=3 <4",
+    "@tiptap/core": ">=3 <4",
+    "@tiptap/extension-document": ">=3 <4",
+    "@tiptap/extension-paragraph": ">=3 <4",
+    "@tiptap/extension-text": ">=3 <4",
+    "@tiptap/extension-history": ">=3 <4",
+    "@tiptap/extension-bold": ">=3 <4",
+    "@tiptap/extension-italic": ">=3 <4",
+    "@tiptap/extension-heading": ">=3 <4",
+    "@tiptap/extension-bullet-list": ">=3 <4",
+    "@tiptap/extension-list-item": ">=3 <4",
+    "tiptap-text-direction": ">=0"
+  },
+  "devDependencies": {
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "@tiptap/core": "^3.30.2",
+    "@tiptap/extension-bold": "^3.30.2",
+    "@tiptap/extension-bullet-list": "^3.30.2",
+    "@tiptap/extension-document": "^3.30.2",
+    "@tiptap/extension-heading": "^3.30.2",
+    "@tiptap/extension-history": "^3.30.2",
+    "@tiptap/extension-italic": "^3.30.2",
+    "@tiptap/extension-list-item": "^3.30.2",
+    "@tiptap/extension-paragraph": "^3.30.2",
+    "@tiptap/extension-text": "^3.30.2",
+    "@tiptap/pm": "^3.30.2",
+    "@tiptap/react": "^3.30.2",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "@types/node": "22.20.1",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tiptap-text-direction": "^0.5.0",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

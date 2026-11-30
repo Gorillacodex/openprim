@@ -1,0 +1,335 @@
+import { sql } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import { createPgliteClient } from '@platform-modules/db/pglite'
+import { EngineMismatchError, getSession } from './index.js'
+import {
+  betterAuthSchema,
+  createBetterAuthEngine,
+  createBetterAuthRuntime,
+} from './engine-better-auth.js'
+
+const CREATE_PLATFORM_ACCOUNTS = sql`
+  CREATE TABLE platform_accounts (
+    id text PRIMARY KEY,
+    email varchar(255) NOT NULL UNIQUE,
+    name varchar(255),
+    "emailVerified" boolean DEFAULT false,
+    avatar_url text,
+    created_at timestamptz,
+    updated_at timestamptz
+  )
+`
+
+const CREATE_BA_SESSION = sql`
+  CREATE TABLE session (
+    id text PRIMARY KEY,
+    token text NOT NULL UNIQUE,
+    "userId" text NOT NULL,
+    "expiresAt" timestamptz NOT NULL,
+    "createdAt" timestamptz NOT NULL,
+    "updatedAt" timestamptz NOT NULL,
+    "ipAddress" text,
+    "userAgent" text
+  )
+`
+
+const CREATE_BA_ACCOUNT = sql`
+  CREATE TABLE account (
+    id text PRIMARY KEY,
+    "userId" text NOT NULL,
+    "accountId" text NOT NULL,
+    "providerId" text NOT NULL,
+    "accessToken" text,
+    "refreshToken" text,
+    "idToken" text,
+    "expiresAt" timestamptz,
+    password text,
+    "createdAt" timestamptz NOT NULL,
+    "updatedAt" timestamptz NOT NULL,
+    "accessTokenExpiresAt" timestamptz,
+    "refreshTokenExpiresAt" timestamptz,
+    scope text
+  )
+`
+
+const CREATE_BA_VERIFICATION = sql`
+  CREATE TABLE verification (
+    id text PRIMARY KEY,
+    identifier text NOT NULL,
+    value text NOT NULL,
+    "expiresAt" timestamptz NOT NULL,
+    "createdAt" timestamptz,
+    "updatedAt" timestamptz
+  )
+`
+
+const CREATE_BA_JWKS = sql`
+  CREATE TABLE jwks (
+    id text PRIMARY KEY,
+    "publicKey" text NOT NULL,
+    "privateKey" text NOT NULL,
+    "createdAt" timestamptz NOT NULL,
+    "expiresAt" timestamptz,
+    alg text,
+    crv text
+  )
+`
+
+async function createDb() {
+  const db = createPgliteClient({ schema: betterAuthSchema })
+  await db.execute(CREATE_PLATFORM_ACCOUNTS)
+  await db.execute(CREATE_BA_SESSION)
+  await db.execute(CREATE_BA_ACCOUNT)
+  await db.execute(CREATE_BA_VERIFICATION)
+  await db.execute(CREATE_BA_JWKS)
+  return db
+}
+
+async function setupBetterAuth() {
+  const db = await createDb()
+  const engine = createBetterAuthEngine({ db, secret: 'better-auth-test-secret' })
+  return { db, engine }
+}
+
+describe('createBetterAuthEngine', () => {
+  it('throws EngineMismatchError for verifyPassword and setPassword; refresh uses sessionCookieName', async () => {
+    const { engine } = await setupBetterAuth()
+    await expect(engine.verifyPassword('pass', 'hash')).rejects.toBeInstanceOf(EngineMismatchError)
+    await expect(engine.verifyPassword('pass', 'hash')).rejects.toThrow(
+      'verifyPassword not supported by engine-better-auth — route credentials through the better-auth sign-in handler',
+    )
+    await expect(engine.setPassword('user-id', 'new-pass')).rejects.toBeInstanceOf(EngineMismatchError)
+    await expect(engine.setPassword('user-id', 'new-pass')).rejects.toThrow(
+      'setPassword not supported by engine-better-auth — use the better-auth change-password handler',
+    )
+
+    const db = await createDb()
+    const prefixedEngine = createBetterAuthEngine({
+      db,
+      secret: 'better-auth-test-secret',
+      cookiePrefix: 'myapp',
+      baseURL: 'https://club.example',
+    })
+    await prefixedEngine.createUser({ email: 'prefix@example.com', password: 'Password1!' })
+    const signedIn = await prefixedEngine.signIn({ email: 'prefix@example.com', password: 'Password1!' })
+    await expect(prefixedEngine.refresh(signedIn.accessToken)).resolves.toMatchObject({
+      principal: { userId: expect.any(String) },
+      accessToken: signedIn.accessToken,
+    })
+  })
+
+  it('satisfies sign-in → verifySession → getSession (not wire-compatible with engine-custom)', async () => {
+    const { engine } = await setupBetterAuth()
+    await engine.createUser({ email: 'ba@example.com', password: 'Password1!' })
+    const signedIn = await engine.signIn({ email: 'ba@example.com', password: 'Password1!' })
+    const principal = await engine.verifySession(signedIn.accessToken)
+    expect(principal?.userId).toBeTruthy()
+    await expect(
+      getSession(
+        new Headers({ cookie: `platform.session_token=${signedIn.accessToken}` }),
+        engine,
+        { accessCookieName: 'platform.session_token' },
+      ),
+    ).resolves.toMatchObject({ userId: principal!.userId })
+  })
+
+  it('signOut actually revokes the session; createUser rejects roles instead of silently dropping them', async () => {
+    const { engine } = await setupBetterAuth()
+    await engine.createUser({ email: 'so@example.com', password: 'Password1!' })
+    const signIn = await engine.signIn({ email: 'so@example.com', password: 'Password1!' })
+    await expect(engine.verifySession(signIn.accessToken)).resolves.not.toBeNull()
+
+    await engine.signOut(signIn.principal.sessionId)
+    await expect(engine.verifySession(signIn.accessToken)).resolves.toBeNull()
+
+    await expect(
+      engine.createUser({ email: 'roles@example.com', password: 'Password1!', roles: ['admin'] }),
+    ).rejects.toBeInstanceOf(EngineMismatchError)
+  })
+})
+
+describe('createBetterAuthRuntime', () => {
+  it('mounts the standard Better Auth handler while preserving the AuthEngine seam with optional GitHub config', async () => {
+    const db = await createDb()
+    const verificationEmails: Array<{ email: string; url: string; token: string }> = []
+    const runtime = createBetterAuthRuntime({
+      db,
+      secret: 'better-auth-test-secret',
+      baseURL: 'http://localhost',
+      verificationCallbackURL: 'http://localhost/club/',
+      async sendVerificationEmail(input) {
+        verificationEmails.push(input)
+      },
+      github: {
+        clientId: 'github-client-id',
+        clientSecret: 'github-client-secret',
+      },
+    })
+
+    await runtime.engine.createUser({ email: 'runtime@example.com', password: 'Password1!' })
+    expect(verificationEmails).toHaveLength(1)
+    expect(verificationEmails[0]).toMatchObject({ email: 'runtime@example.com' })
+    expect(verificationEmails[0]!.url).toContain('/verify-email?token=')
+    expect(verificationEmails[0]!.url).toContain('callbackURL=http%3A%2F%2Flocalhost%2Fclub%2F')
+    const signedIn = await runtime.engine.signIn({
+      email: 'runtime@example.com',
+      password: 'Password1!',
+    })
+    await expect(runtime.engine.verifySession(signedIn.accessToken)).resolves.toMatchObject({
+      userId: expect.any(String),
+    })
+
+    const response = await runtime.handler(
+      new Request('http://localhost/api/auth/get-session', { method: 'GET' }),
+    )
+    expect(response).toBeInstanceOf(Response)
+    expect(response.status).toBe(200)
+  })
+})
+
+const HTTPS_ORIGIN = 'https://club.example'
+const HTTPS_COOKIE = '__Secure-club.session_token'
+const SYNTHETIC_SECRET = 'synthetic-auth-secret-matching-retained-key-20261007'
+const SYNTHETIC_NEW_SECRET = 'synthetic-auth-secret-incompatible-with-retained-key-20261007'
+const SYNTHETIC_LOGIN = { email: 'jwt-header@example.com', password: 'SyntheticPassword1!' }
+
+function sessionRequest(path: string, token?: string) {
+  return new Request(`${HTTPS_ORIGIN}/api/auth/${path}`, {
+    headers: token ? { cookie: `${HTTPS_COOKIE}=${token}` } : {},
+  })
+}
+
+async function verifySyntheticJwt(token: string, runtime: ReturnType<typeof createBetterAuthRuntime>, userId: string) {
+  const jwksResponse = await runtime.handler(sessionRequest('jwks'))
+  expect(jwksResponse.status).toBe(200)
+  const { keys } = await jwksResponse.json() as { keys: Array<JsonWebKey & { kid: string }> }
+  const parts = token.split('.')
+  expect(parts).toHaveLength(3)
+  const decode = (part: string) => Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+  const header = JSON.parse(new TextDecoder().decode(decode(parts[0]!))) as { alg: string; kid: string }
+  expect(header.alg).toBe('EdDSA')
+  const jwk = keys.find(key => key.kid === header.kid)
+  expect(jwk).toBeDefined()
+  const key = await crypto.subtle.importKey('jwk', jwk!, 'Ed25519', false, ['verify'])
+  expect(await crypto.subtle.verify('Ed25519', key, decode(parts[2]!), new TextEncoder().encode(`${parts[0]}.${parts[1]}`))).toBe(true)
+  const claims = JSON.parse(new TextDecoder().decode(decode(parts[1]!))) as {
+    sub: string; iss: string; aud: string; iat: number; exp: number
+  }
+  expect(claims.sub).toBe(userId)
+  expect(claims.iss).toBe(HTTPS_ORIGIN)
+  expect(claims.aud).toBe(HTTPS_ORIGIN)
+  expect(claims.exp - claims.iat).toBe(30 * 24 * 60 * 60)
+  const now = Math.floor(Date.now() / 1000)
+  expect(claims.iat).toBeLessThanOrEqual(now)
+  expect(claims.iat).toBeGreaterThanOrEqual(now - 30)
+  expect(claims.exp).toBeGreaterThan(now)
+}
+
+describe('automatic session JWT header control — actual Better Auth HTTPS/PGlite', () => {
+  it.each([undefined, false, true])('matching key with disableSettingJwtHeader=%s preserves authenticated cookie flows and explicit JWTs', async disableSettingJwtHeader => {
+    const db = await createDb()
+    const runtime = createBetterAuthRuntime({
+      db, secret: SYNTHETIC_SECRET, baseURL: HTTPS_ORIGIN, cookiePrefix: 'club',
+      ...(disableSettingJwtHeader === undefined ? {} : { disableSettingJwtHeader }),
+    })
+    await runtime.engine.createUser(SYNTHETIC_LOGIN)
+    const login = await runtime.engine.signIn(SYNTHETIC_LOGIN)
+    await expect(runtime.engine.verifySession(login.accessToken)).resolves.toEqual(login.principal)
+    await expect(getSession(new Headers({ cookie: `${HTTPS_COOKIE}=${login.accessToken}` }), runtime.engine, {
+      accessCookieName: HTTPS_COOKIE,
+    })).resolves.toEqual(login.principal)
+    await expect(runtime.engine.refresh(login.accessToken)).resolves.toMatchObject({
+      principal: login.principal, accessToken: login.accessToken,
+    })
+    const session = await runtime.handler(sessionRequest('get-session', login.accessToken))
+    expect(session.status).toBe(200)
+    expect(await session.json()).toMatchObject({ user: { id: login.principal.userId } })
+    const automaticJwt = session.headers.get('set-auth-jwt')
+    if (disableSettingJwtHeader) expect(automaticJwt).toBeNull()
+    else {
+      expect(automaticJwt).toBeTruthy()
+      await verifySyntheticJwt(automaticJwt!, runtime, login.principal.userId)
+    }
+    const explicit = await runtime.handler(sessionRequest('token', login.accessToken))
+    expect(explicit.status).toBe(200)
+    const { token } = await explicit.json() as { token: string }
+    await verifySyntheticJwt(token, runtime, login.principal.userId)
+    await runtime.engine.signOut(login.principal.sessionId)
+    await expect(runtime.engine.verifySession(login.accessToken)).resolves.toBeNull()
+    await expect(runtime.engine.refresh(login.accessToken)).resolves.toBeNull()
+    expect((await runtime.handler(sessionRequest('token', login.accessToken))).status).toBe(401)
+  }, 30_000)
+
+  it('retains old-secret encrypted JWKS: default fails after password/session creation, true restores cookies and explicit token fails closed', async () => {
+    const db = await createDb()
+    const config = { db, secret: SYNTHETIC_SECRET, baseURL: HTTPS_ORIGIN, cookiePrefix: 'club' }
+    const original = createBetterAuthRuntime(config)
+    await original.engine.createUser(SYNTHETIC_LOGIN)
+    const seed = await original.engine.signIn(SYNTHETIC_LOGIN)
+    await original.engine.signOut(seed.principal.sessionId)
+    const identityBefore = await db.select().from(betterAuthSchema.platformAccounts)
+    const credentialsBefore = await db.select().from(betterAuthSchema.baAccount)
+    const keysBefore = await db.select().from(betterAuthSchema.baJwks)
+    expect(keysBefore).toHaveLength(1)
+    expect(keysBefore[0]!.privateKey).not.toBe(keysBefore[0]!.publicKey)
+    const publicJwksBefore = await (await original.handler(sessionRequest('jwks'))).json()
+    const changed = createBetterAuthRuntime({ ...config, secret: SYNTHETIC_NEW_SECRET })
+    const sessionsBefore = await db.select().from(betterAuthSchema.baSession)
+    await expect(changed.engine.signIn(SYNTHETIC_LOGIN)).rejects.toThrow(/Failed to decrypt private key/)
+    expect(await db.select().from(betterAuthSchema.baSession)).toHaveLength(sessionsBefore.length + 1)
+
+    const restored = createBetterAuthRuntime({
+      ...config, secret: SYNTHETIC_NEW_SECRET, disableSettingJwtHeader: true,
+    })
+    const login = await restored.engine.signIn(SYNTHETIC_LOGIN)
+    await expect(restored.engine.verifySession(login.accessToken)).resolves.toEqual(login.principal)
+    await expect(restored.engine.refresh(login.accessToken)).resolves.toMatchObject({ principal: login.principal })
+    const session = await restored.handler(sessionRequest('get-session', login.accessToken))
+    expect(session.status).toBe(200)
+    expect(await session.json()).toMatchObject({ user: { id: login.principal.userId } })
+    expect(session.headers.get('set-auth-jwt')).toBeNull()
+    const explicit = await restored.handler(sessionRequest('token', login.accessToken))
+    expect(explicit.status).toBe(500)
+    expect(await explicit.text()).not.toContain('"token"')
+    expect(await (await restored.handler(sessionRequest('jwks'))).json()).toEqual(publicJwksBefore)
+    await restored.engine.signOut(login.principal.sessionId)
+    await expect(restored.engine.verifySession(login.accessToken)).resolves.toBeNull()
+    await expect(restored.engine.refresh(login.accessToken)).resolves.toBeNull()
+    expect(await db.select().from(betterAuthSchema.platformAccounts)).toEqual(identityBefore)
+    expect(await db.select().from(betterAuthSchema.baAccount)).toEqual(credentialsBefore)
+    expect(await db.select().from(betterAuthSchema.baJwks)).toEqual(keysBefore)
+  }, 30_000)
+
+  it('header suppression keeps wrong passwords, missing users and invalid/expired/revoked cookies denied', async () => {
+    const db = await createDb()
+    const runtime = createBetterAuthRuntime({
+      db, secret: SYNTHETIC_SECRET, baseURL: HTTPS_ORIGIN, cookiePrefix: 'club',
+      disableSettingJwtHeader: true,
+    })
+    await runtime.engine.createUser(SYNTHETIC_LOGIN)
+    const sessionsBeforeDeniedCredentials = await db.select().from(betterAuthSchema.baSession)
+    await expect(runtime.engine.signIn({ ...SYNTHETIC_LOGIN, password: 'WrongPassword1!' })).rejects.toMatchObject({
+      statusCode: 401, body: { code: 'INVALID_EMAIL_OR_PASSWORD' },
+    })
+    await expect(runtime.engine.signIn({ ...SYNTHETIC_LOGIN, email: 'missing@example.com' })).rejects.toMatchObject({
+      statusCode: 401, body: { code: 'INVALID_EMAIL_OR_PASSWORD' },
+    })
+    expect(await db.select().from(betterAuthSchema.baSession)).toEqual(sessionsBeforeDeniedCredentials)
+    const login = await runtime.engine.signIn(SYNTHETIC_LOGIN)
+    const tampered = `${login.accessToken[0] === 'a' ? 'b' : 'a'}${login.accessToken.slice(1)}`
+    for (const cookie of [tampered, 'garbage', '']) {
+      await expect(runtime.engine.verifySession(cookie)).resolves.toBeNull()
+      await expect(runtime.engine.refresh(cookie)).resolves.toBeNull()
+      expect((await runtime.handler(sessionRequest('token', cookie))).status).toBe(401)
+    }
+    await db.execute(sql`UPDATE session SET "expiresAt" = NOW() - INTERVAL '1 day' WHERE id = ${login.principal.sessionId}`)
+    await expect(runtime.engine.verifySession(login.accessToken)).resolves.toBeNull()
+    await expect(runtime.engine.refresh(login.accessToken)).resolves.toBeNull()
+    expect((await runtime.handler(sessionRequest('token', login.accessToken))).status).toBe(401)
+    expect((await runtime.handler(sessionRequest('token'))).status).toBe(401)
+    const fresh = await runtime.engine.signIn(SYNTHETIC_LOGIN)
+    await runtime.engine.signOut(fresh.principal.sessionId)
+    await expect(runtime.engine.verifySession(fresh.accessToken)).resolves.toBeNull()
+    expect((await runtime.handler(sessionRequest('token', fresh.accessToken))).status).toBe(401)
+  }, 30_000)
+})

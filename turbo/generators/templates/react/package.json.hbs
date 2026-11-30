@@ -1,0 +1,29 @@
+{
+  "name": "@platform-modules/{{core}}-react",
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/{{core}}-react"
+  },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsdown", "test": "vitest run" },
+  "peerDependencies": { "react": ">=18" },
+  "dependencies": { "@platform-modules/{{core}}": "workspace:*" },
+  "devDependencies": {
+    "@tooling/tsdown-config": "workspace:*",
+    "tsdown": "catalog:",
+    "vitest": "catalog:",
+    "typescript": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "@types/react": "catalog:",
+    "@testing-library/react": "catalog:",
+    "jsdom": "catalog:"
+  }
+}

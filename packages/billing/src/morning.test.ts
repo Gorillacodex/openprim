@@ -1,0 +1,228 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  InvalidAmountError,
+  InvalidRequestError,
+  isUnsupportedOperation,
+  UnsupportedOperation,
+  WebhookVerificationError,
+} from './errors.js'
+import { getProvider } from './index.js'
+import { morning, type MorningChargeRequest } from './morning.js'
+
+const encoder = new TextEncoder()
+
+async function signature(raw: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(raw)))
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function credentials(fetchImpl: typeof fetch = fetch) {
+  return {
+    apiUser: 'api-user',
+    apiPass: 'api-secret',
+    webhookSecret: 'webhook-secret',
+    baseUrl: 'https://morning.test/api/v1',
+    fetch: fetchImpl,
+  }
+}
+
+describe('Morning billing provider', () => {
+  it('registers with the billing provider factory', () => {
+    expect(getProvider('morning', credentials()).provider).toBe('morning')
+  })
+
+  it('exchanges a token and creates a hosted payment form correlated by chargeKey', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'bearer-token' })))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, url: 'https://pay.morning.test/form' }), {
+          status: 201,
+        }),
+      )
+    const provider = morning(credentials(fetchImpl))
+    const request: MorningChargeRequest = {
+      chargeKey: 'charge-42',
+      amount: 1234,
+      currency: 'ils',
+      morning: {
+        notifyUrl: 'https://host.test/webhooks/morning',
+        successUrl: 'https://host.test/paid',
+        failureUrl: 'https://host.test/failed',
+        pluginId: 'platform-modules-test',
+        client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
+      },
+    }
+
+    await expect(provider.charge(request)).resolves.toEqual({
+      kind: 'requires_redirect',
+      chargeKey: 'charge-42',
+      redirectUrl: 'https://pay.morning.test/form',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://morning.test/api/v1/account/token')
+    const formCall = fetchImpl.mock.calls[1]
+    expect(formCall?.[0]).toBe('https://morning.test/api/v1/payments/form')
+    expect(formCall?.[1]?.headers).toMatchObject({ Authorization: 'Bearer bearer-token' })
+    expect(JSON.parse(String(formCall?.[1]?.body))).toMatchObject({
+      description: 'charge:charge-42',
+      type: 320,
+      lang: 'en',
+      amount: 12.34,
+      currency: 'ILS',
+      vatType: 0,
+      maxPayments: 1,
+      pluginId: 'platform-modules-test',
+      client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
+      income: [{
+        description: 'charge:charge-42',
+        quantity: 1,
+        price: 12.34,
+        currency: 'ILS',
+        vatType: 0,
+      }],
+      successUrl: 'https://host.test/paid',
+      failureUrl: 'https://host.test/failed',
+      custom: 'charge-42',
+      notifyUrl: 'https://host.test/webhooks/morning',
+    })
+  })
+
+  it('includes Morning errorCode and errorMessage in payment-form failures', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'bearer-token' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        success: false,
+        errorCode: 4400,
+        errorMessage: 'income is required',
+      }), { status: 400 }))
+    const provider = morning(credentials(fetchImpl))
+
+    await expect(provider.charge({
+      chargeKey: 'charge-error',
+      amount: 100,
+      currency: 'ILS',
+      morning: {
+        pluginId: 'platform-modules-test',
+        client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
+        successUrl: 'https://host.test/paid',
+        failureUrl: 'https://host.test/failed',
+        notifyUrl: 'https://host.test/webhooks/morning',
+      },
+    } as MorningChargeRequest)).rejects.toThrow(
+      'Morning payment form failed (HTTP 400): 4400 - income is required',
+    )
+  })
+
+  it('rejects an invalid amount before making an HTTP request', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const provider = morning(credentials(fetchImpl))
+    await expect(
+      provider.charge({ chargeKey: 'bad', amount: 1.5, currency: 'ILS' }),
+    ).rejects.toBeInstanceOf(InvalidAmountError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it.each(['pluginId', 'client', 'successUrl', 'failureUrl', 'notifyUrl'] as const)(
+    'rejects missing Morning %s before making an HTTP request',
+    async (field) => {
+      const fetchImpl = vi.fn<typeof fetch>()
+      const provider = morning(credentials(fetchImpl))
+      const morningExtras: Partial<NonNullable<MorningChargeRequest['morning']>> = {
+        pluginId: 'platform-modules-test',
+        client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
+        successUrl: 'https://host.test/paid',
+        failureUrl: 'https://host.test/failed',
+        notifyUrl: 'https://host.test/webhooks/morning',
+      }
+      delete morningExtras[field]
+
+      await expect(provider.charge({
+        chargeKey: `missing-${field}`,
+        amount: 100,
+        currency: 'ILS',
+        morning: morningExtras,
+      } as MorningChargeRequest)).rejects.toMatchObject({
+        name: 'InvalidRequestError',
+        code: 'INVALID_REQUEST',
+        context: { field: `morning.${field}` },
+      } satisfies Partial<InvalidRequestError>)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    },
+  )
+
+  it('verifies payment/received and recovers settlement facts and replay id', async () => {
+    const provider = morning(credentials())
+    const raw = JSON.stringify({
+      id: 'payment-7',
+      custom: { chargeKey: 'charge-7' },
+      total: 1.25,
+      transactions: [{ currency: 'ils' }],
+    })
+    const sig = await signature(raw, 'webhook-secret')
+    const headers = new Headers({
+      'x-webhook-signature': sig,
+      'x-webhook-delivery-id': 'delivery-7',
+      'x-webhook-topic': 'payment/received',
+    })
+
+    const first = await provider.parseWebhook(raw, headers)
+    const replay = await provider.parseWebhook(raw, headers)
+    expect(first).toEqual({
+      eventId: 'delivery-7',
+      kind: 'settlement',
+      chargeKey: 'charge-7',
+      providerRef: 'payment-7',
+      amount: 125,
+      currency: 'ILS',
+    })
+    expect(replay.eventId).toBe(first.eventId)
+  })
+
+  it('rejects a bad webhook signature', async () => {
+    const provider = morning(credentials())
+    await expect(
+      provider.parseWebhook('{}', new Headers({
+        'x-webhook-signature': '0'.repeat(64),
+        'x-webhook-delivery-id': 'delivery-bad',
+        'x-webhook-topic': 'payment/received',
+      })),
+    ).rejects.toBeInstanceOf(WebhookVerificationError)
+  })
+
+  it('maps non-payment topics to other after authentication', async () => {
+    const provider = morning(credentials())
+    const raw = JSON.stringify({ id: 'document-1' })
+    const sig = await signature(raw, 'webhook-secret')
+    await expect(provider.parseWebhook(raw, new Headers({
+      'x-webhook-signature': sig,
+      'x-webhook-delivery-id': 'delivery-other',
+      'x-webhook-topic': 'document/created',
+    }))).resolves.toEqual({ eventId: 'delivery-other', kind: 'other', raw: { id: 'document-1' } })
+  })
+
+  it('reports refunds as a typed unsupported operation', async () => {
+    const provider = morning(credentials())
+    const refund = provider.refund({
+      refundKey: 'refund-1',
+      refundId: 'refund-1',
+      chargeKey: 'charge-1',
+      amount: 100,
+    })
+    await expect(refund).rejects.toMatchObject({
+      name: 'UnsupportedOperation',
+      code: 'UNSUPPORTED_OPERATION',
+      operation: 'refund',
+      provider: 'morning',
+    } satisfies Partial<UnsupportedOperation>)
+    await expect(refund.catch((error: unknown) => isUnsupportedOperation(error))).resolves.toBe(true)
+  })
+})

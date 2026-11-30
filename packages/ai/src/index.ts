@@ -1,0 +1,409 @@
+import type { AIEvaluationAdapter, EvaluationCapabilities } from './evaluation.js'
+
+/** Provider-agnostic content block — normalized across adapters. */
+export type AIContentBlock =
+  | { type: 'text'; text: string }
+  | {
+      type: 'image'
+      image: {
+        mediaType: string
+        data: string
+      }
+    }
+
+export type AIMessage = {
+  role: 'system' | 'user' | 'assistant'
+  content: string | AIContentBlock[]
+}
+
+export type AIRequest = {
+  model: string
+  messages: AIMessage[]
+  maxTokens?: number
+  temperature?: number
+  stop?: string | string[]
+  stream?: boolean
+  /** Opt-in JSON text; the host still validates its schema and meaning. */
+  responseFormat?: 'json'
+  /**
+   * Optional idempotency key. Adapters SHOULD forward it to the provider's
+   * idempotency header (e.g. `Idempotency-Key`) when the provider supports it,
+   * to deduplicate retried calls after a timeout-driven fallback. Adapters that
+   * do not support the header may ignore it.
+   */
+  idempotencyKey?: string
+  /** Client-side cancellation; does not guarantee provider-side cancellation or billing release. */
+  signal?: AbortSignal
+  /** Absolute Unix epoch milliseconds; adapter must reject expired/late results. */
+  deadlineMs?: number
+}
+
+/** Raw token usage only — cost/accounting is host-domain. */
+export type AIUsage = {
+  promptTokens: number
+  completionTokens: number
+}
+
+export type AIResponse = {
+  content: string
+  model: string
+  provider: string
+  usage: AIUsage
+  finishReason?: string
+}
+
+export type AIGenerationMetadata = {
+  candidateCount: number
+  selectedCandidateIndex: number | null
+  finishReason: string | null
+  promptBlockReason: string | null
+  candidateBlocked: boolean | null
+  candidateBlockMetadataStatus: 'absent' | 'reported' | 'malformed'
+  providerModelVersion: string | null
+  responseId: string | null
+  usageStatus: 'reported' | 'unknown'
+  /** Raw provider billing evidence; host pricing completeness is never inferred here. */
+  billingUsage: {
+    completeness: 'unknown'
+    providerTokenCounts: Partial<Record<
+      'promptTokens' | 'completionTokens' | 'thoughtsTokens' | 'totalTokens' | 'cachedContentTokens' | 'toolUsePromptTokens',
+      number
+    >>
+    providerTokenDetails: Partial<Record<
+      'prompt' | 'completion' | 'cachedContent' | 'toolUsePrompt',
+      Array<{ modality: string | null; tokens: number | null }>
+    >>
+  }
+}
+
+/** Opt-in truthful generation result; model remains the configured selector. */
+export type AIGenerationResponse = Omit<AIResponse, 'usage'> & {
+  usage: AIUsage | null
+  metadata: AIGenerationMetadata
+}
+
+export type ModelOption = {
+  id: string
+  label: string
+  /** Missing metadata never authorizes evaluation. */
+  capabilities?: { generate?: boolean; evaluate?: EvaluationCapabilities }
+}
+
+export type AIAdapter = {
+  provider: string
+  call(req: AIRequest): Promise<AIResponse>
+  callWithMetadata?(req: AIRequest): Promise<AIGenerationResponse>
+  supportsCancellation?: boolean
+  supportsDeadline?: boolean
+  supportsJsonOutput?: boolean
+  stream?(req: AIRequest): ReadableStream<string>
+  listModels?(): Promise<ModelOption[]>
+  /**
+   * Capability flag — true when this adapter maps image content blocks
+   * (`AIContentBlock` image variant) to the provider's vision wire shape.
+   * Optional (same family as `stream?`/`listModels?`); additive to the seam,
+   * not a `usage`/cost change. Lets a consumer route image requests safely.
+   */
+  supportsImage?: boolean
+}
+
+export abstract class AIError extends Error {
+  abstract readonly retryable: boolean
+}
+
+export class RateLimitError extends AIError {
+  override readonly name = 'RateLimitError'
+  readonly retryable = true
+
+  constructor(
+    message: string,
+    readonly provider?: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+  }
+}
+
+export class TransientError extends AIError {
+  override readonly name = 'TransientError'
+  readonly retryable = true
+
+  constructor(
+    message: string,
+    readonly provider?: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+  }
+}
+
+export class QuotaExhaustedError extends AIError {
+  override readonly name = 'QuotaExhaustedError'
+  readonly retryable = true
+
+  constructor(
+    message: string,
+    readonly provider?: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+  }
+}
+
+export class AuthError extends AIError {
+  override readonly name = 'AuthError'
+  readonly retryable = false
+
+  constructor(
+    message: string,
+    readonly provider?: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+  }
+}
+
+export class FatalError extends AIError {
+  override readonly name = 'FatalError'
+  readonly retryable = false
+
+  constructor(
+    message: string,
+    readonly provider?: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+  }
+}
+
+export class GenerationControlError extends AIError {
+  readonly retryable = false
+  override readonly name = 'GenerationControlError'
+  constructor(
+    readonly code: 'unsupported_capability' | 'invalid_request' | 'canceled' | 'deadline_exceeded',
+    readonly provider?: string,
+  ) { super('Generation request control failed: ' + code) }
+}
+
+export function isGenerationControlError(value: unknown): value is GenerationControlError {
+  if (!value || typeof value !== 'object') return false
+  try {
+    const error = value as Record<string, unknown>
+    const code = error.code
+    return error.name === 'GenerationControlError' && error.retryable === false &&
+      typeof code === 'string' &&
+      ['unsupported_capability', 'invalid_request', 'canceled', 'deadline_exceeded'].includes(code)
+  } catch { return false }
+}
+
+/** Adapters must invoke admission before any client creation or provider I/O. */
+export function assertGenerationCapabilities(
+  adapter: Pick<AIAdapter, 'provider' | 'supportsCancellation' | 'supportsDeadline' | 'supportsJsonOutput' | 'callWithMetadata'>,
+  req: AIRequest,
+  options?: { requireMetadata?: boolean },
+): void {
+  if (req.responseFormat !== undefined && req.responseFormat !== 'json') {
+    throw new GenerationControlError('invalid_request', adapter.provider)
+  }
+  if (req.responseFormat === 'json' && adapter.supportsJsonOutput !== true) {
+    throw new GenerationControlError('unsupported_capability', adapter.provider)
+  }
+  if (options?.requireMetadata && typeof adapter.callWithMetadata !== 'function') {
+    throw new GenerationControlError('unsupported_capability', adapter.provider)
+  }
+  if (req.signal !== undefined && (!(req.signal instanceof AbortSignal))) {
+    throw new GenerationControlError('invalid_request', adapter.provider)
+  }
+  if (req.deadlineMs !== undefined && (!Number.isSafeInteger(req.deadlineMs) || req.deadlineMs < 0)) {
+    throw new GenerationControlError('invalid_request', adapter.provider)
+  }
+  if ((req.signal !== undefined && adapter.supportsCancellation !== true) ||
+      (req.deadlineMs !== undefined && adapter.supportsDeadline !== true)) {
+    throw new GenerationControlError('unsupported_capability', adapter.provider)
+  }
+  if (req.signal?.aborted) throw new GenerationControlError('canceled', adapter.provider)
+  if (req.deadlineMs !== undefined && req.deadlineMs <= Date.now()) {
+    throw new GenerationControlError('deadline_exceeded', adapter.provider)
+  }
+}
+
+export class GenerationResponseError extends AIError {
+  readonly retryable = false
+  override readonly name = 'GenerationResponseError'
+  readonly code = 'invalid_response'
+  /** Validation failed after a completed provider response, not a submission/cancellation proof. */
+  readonly submissionStatus = 'response_received'
+  constructor(readonly provider?: string) { super('Invalid generation response') }
+}
+
+export function isGenerationResponseError(value: unknown): value is GenerationResponseError {
+  if (!value || typeof value !== 'object') return false
+  try {
+    const error = value as Record<string, unknown>
+    return error.name === 'GenerationResponseError' && error.retryable === false &&
+      error.code === 'invalid_response' && error.submissionStatus === 'response_received'
+  } catch { return false }
+}
+
+export class AllModelsFailedError extends FatalError {
+  constructor(
+    message: string,
+    readonly lastError?: AIError,
+  ) {
+    super(message)
+  }
+}
+
+export type AIProvider = 'anthropic' | 'openai-compat' | 'google' | 'workers-ai'
+
+export type AIAdapterFactory = (creds: unknown) => AIAdapter
+
+export type AIAdapterFactories = Partial<Record<AIProvider, AIAdapterFactory | undefined>>
+
+export type AIEvaluationProvider = 'vercel-evaluation' | 'systemone-evaluation' | 'mock'
+export type AIEvaluationAdapterFactory = (creds: unknown) => AIEvaluationAdapter
+export type AIEvaluationAdapterFactories = Partial<Record<AIEvaluationProvider, AIEvaluationAdapterFactory | undefined>>
+export type AIOperation = 'generate' | 'evaluate'
+
+// One factory registry for both operations. Factories are not credential singletons.
+const adapterFactories = new Map<string, AIAdapterFactory | AIEvaluationAdapterFactory>()
+
+/** Import chosen protocol subpaths at host bootstrap; core never imports their wire code.
+ * Keep the default generation overload last so existing Parameters/ReturnType consumers retain their contract. */
+export function setAdapterFactories(factories: AIEvaluationAdapterFactories, operation: 'evaluate'): void
+export function setAdapterFactories(factories: AIAdapterFactories, operation?: 'generate'): void
+export function setAdapterFactories(factories: AIAdapterFactories | AIEvaluationAdapterFactories, operation: AIOperation = 'generate'): void {
+  if (operation !== 'generate' && operation !== 'evaluate') throw new FatalError('Unsupported AI operation')
+  const entries = Object.entries(factories)
+  for (const [provider, factory] of entries) {
+    if (factory !== undefined && typeof factory !== 'function') throw new FatalError('Invalid AI adapter factory', provider)
+  }
+  for (const [provider, factory] of entries) {
+    const key = `${operation}:${provider}`
+    if (factory === undefined) adapterFactories.delete(key)
+    else adapterFactories.set(key, factory)
+  }
+}
+
+export function getAdapter(provider: AIEvaluationProvider, creds: unknown, operation: 'evaluate'): AIEvaluationAdapter
+export function getAdapter(provider: AIProvider, creds: unknown, operation?: 'generate'): AIAdapter
+export function getAdapter(provider: AIProvider | AIEvaluationProvider, creds: unknown, operation: AIOperation = 'generate'): AIAdapter | AIEvaluationAdapter {
+  if (operation !== 'generate' && operation !== 'evaluate') throw new FatalError('Unsupported AI operation')
+  const factory = adapterFactories.get(`${operation}:${provider}`)
+  if (!factory) {
+    throw new FatalError(
+      `No adapter factory registered for "${provider}" (${operation}). Import the protocol subpath and register its maker via setAdapterFactories.`,
+      provider,
+    )
+  }
+  const adapter = factory(creds)
+  const method = operation === 'generate' ? 'call' : 'evaluate'
+  if (!adapter || typeof adapter.provider !== 'string' || typeof (adapter as unknown as Record<string, unknown>)[method] !== 'function') {
+    throw new FatalError('The registered adapter does not implement the requested operation', provider)
+  }
+  return adapter
+}
+
+export type FallbackChainEntry = {
+  adapter: AIAdapter
+  model?: string
+}
+
+export type ExecuteWithFallbackOpts = {
+  timeoutMs?: number
+  /**
+   * When true, non-retryable AIErrors (AuthError, FatalError) from one provider
+   * also fall through to the next provider in the chain instead of aborting.
+   * Useful in multi-provider fallback scenarios where a misconfigured credential
+   * for one provider should not block other healthy providers.
+   * Default: false (non-retryable errors abort immediately — the safe default for single-provider use).
+   */
+  continueOnNonRetryable?: boolean
+}
+
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new TransientError(`Request timed out after ${ms}ms`))
+    }, ms)
+  })
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId)
+  })
+}
+
+function isRetryableError(err: unknown): err is AIError {
+  return err instanceof AIError && err.retryable
+}
+
+const ALLOWED_USAGE_KEYS = new Set<string>(['promptTokens', 'completionTokens'])
+
+/**
+ * Runtime boundary guard — usage must carry token counts and NOTHING else.
+ * Allowlist (not a denylist): the spec mandates `{ promptTokens, completionTokens }`
+ * exactly, so any extra key — cost/price/credits, a novel currency name, or a nested
+ * accounting object — is a host-domain leak and is rejected. Cost is host-domain.
+ */
+export function assertUsageBoundary(usage: AIUsage): void {
+  const record = usage as AIUsage & Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (!ALLOWED_USAGE_KEYS.has(key)) {
+      throw new FatalError(
+        `AIResponse.usage must carry only promptTokens/completionTokens — found host-domain field "${key}"`,
+      )
+    }
+  }
+  if (typeof usage.promptTokens !== 'number' || typeof usage.completionTokens !== 'number') {
+    throw new FatalError('AIResponse.usage requires promptTokens and completionTokens')
+  }
+  if (
+    !Number.isFinite(usage.promptTokens) ||
+    usage.promptTokens < 0 ||
+    !Number.isFinite(usage.completionTokens) ||
+    usage.completionTokens < 0
+  ) {
+    throw new FatalError(
+      'AIResponse.usage token counts must be finite non-negative numbers',
+    )
+  }
+}
+
+export async function executeWithFallback(
+  req: AIRequest,
+  chain: FallbackChainEntry[],
+  opts?: ExecuteWithFallbackOpts,
+): Promise<AIResponse> {
+  if (chain.length === 0) {
+    throw new AllModelsFailedError('All models failed')
+  }
+
+  const timeoutMs = opts?.timeoutMs ?? 30_000
+  let lastError: AIError | undefined
+
+  for (const entry of chain) {
+    const callReq =
+      entry.model !== undefined && entry.model !== req.model
+        ? { ...req, model: entry.model }
+        : req
+
+    try {
+      assertGenerationCapabilities(entry.adapter, callReq)
+      const response = await withTimeout(entry.adapter.call(callReq), timeoutMs)
+      assertUsageBoundary(response.usage)
+      return response
+    } catch (err) {
+      if (isRetryableError(err) || (opts?.continueOnNonRetryable === true && err instanceof AIError)) {
+        lastError = err
+        continue
+      }
+      throw err
+    }
+  }
+
+  throw new AllModelsFailedError(
+    `All models failed${lastError ? `: ${lastError.message}` : ''}`,
+    lastError,
+  )
+}

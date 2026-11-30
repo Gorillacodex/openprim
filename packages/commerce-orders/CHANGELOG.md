@@ -1,0 +1,147 @@
+# @platform-modules/commerce-orders
+
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [44d1826]
+  - @platform-modules/db@0.8.0
+  - @platform-modules/billing@0.6.2
+
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [0f39d07]
+- Updated dependencies [9dd4758]
+  - @platform-modules/db@0.7.0
+  - @platform-modules/billing@0.6.1
+
+## 0.3.3
+
+### Patch Changes
+
+- 867edd1: Observe both real-PostgreSQL charge-claim fixture outcomes immediately so the expected losing claim remains asserted without an unhandled rejection. Production charging behavior is unchanged.
+
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [be0fc6b]
+- Updated dependencies [ac9a443]
+- Updated dependencies [4dc87dd]
+  - @platform-modules/billing@0.6.0
+  - @platform-modules/db@0.6.1
+
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [04866bc]
+- Updated dependencies [6193146]
+  - @platform-modules/db@0.6.0
+  - @platform-modules/billing@0.5.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 5f09180: Add immutable order funding and component-capped split-tender refunds, and isolate managed orders from legacy recovery paths.
+- 7e1eb26: Add configured exact per-line discount/tax pricing and explicit net shipping in immutable order snapshots.
+- 684b8b9: Expose original status and error guards through a pure contract entrypoint and prevent order browser revival from loading persistence runtime.
+
+### Patch Changes
+
+- 5cfc433: Compose server-authoritative physical purchases with original stock, promotion, funding, referral and durable outcome records.
+- cee623c: Add explicit configured shipping quotes and transaction-safe manual delivery/pickup capabilities, with seller-scoped composition and buyer-confirmed handoff facts.
+- @platform-modules/billing@0.4.2
+
+## 0.2.0
+
+### Minor Changes
+
+- 889bb72: Preserve the original checkout identity and payment state across retries after catalog changes, with explicit conflict and legacy-recovery handling.
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [2e832cc]
+  - @platform-modules/billing@0.4.0
+
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies [af6da2b]
+  - @platform-modules/billing@0.3.0
+
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [34cfeef]
+  - @platform-modules/billing@0.2.0
+
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies [f498d41]
+  - @platform-modules/db@0.5.0
+  - @platform-modules/billing@0.1.3
+
+## 0.1.4
+
+### Patch Changes
+
+- 1fd8651: Make the D1 atomicity capability truthful and stop advertising an interactive transaction the driver does not have.
+
+  `@platform-modules/db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
+
+  The transaction handle splits in two: `Transaction<S>` is now the dialect-neutral mutation handle (`execute()` only), while the Postgres query-builder surface (`select`/`insert`/`update`/`delete`) lives on `PostgresTransaction<S>`. Callers that use query builders inside a transaction must type against `PostgresTransaction<S>`.
+
+  `withTransactionIdentity` becomes public API. It was marked internal, yet every package's real-Postgres harness needs it to produce a value satisfying `TransactionalDatabase`, and three packages had resorted to importing it through a relative path into `db/src` — which breaks the moment these packages are consumed as published `dist`. Consumers that build their own driver client now have a supported way to brand it.
+
+  Every downstream consumer is migrated: transaction parameters re-annotated, PG test harnesses branded through the public helper or rebuilt on the first-party adapters, and `PgliteTransactionalDatabase` now declares the `$client` the driver actually attaches.
+
+  Two latent defects surfaced and are fixed, both the same shape — code reading one result shape through a cast that hid the mismatch from the compiler:
+
+  - `@platform-modules/content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
+  - `@platform-modules/affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
+
+  Both now normalize both shapes rather than casting to one: `execute()` yields a plain row array inside a platform-wrapped transaction and the driver's `{ rows }` envelope on an unwrapped handle, and consuming code must tolerate either.
+
+  Breaking at the seam, released as minor: these packages are pre-1.0.0 and stay 0.x until the deliberate public release.
+- Updated dependencies [1fd8651]
+  - @platform-modules/db@0.4.0
+  - @platform-modules/billing@0.1.2
+
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [df32439]
+  - @platform-modules/db@0.3.0
+  - @platform-modules/billing@0.1.1
+
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [560a46a]
+  - @platform-modules/billing@0.1.0
+
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [b4ea296]
+- Updated dependencies [2626769]
+  - @platform-modules/billing@1.0.0
+
+## 0.1.0
+
+### Minor Changes
+
+- a9f2873: Re-export `ORDER_STATUSES` and `isOrderStatus` as runtime values from the package barrel (previously only the `OrderStatus` type was exported). Additive, no behavior change — lets wire-boundary consumers (e.g. `@platform-modules/commerce-orders-react`'s `reviveOrder`) validate a transported `status` against the canonical status set via the core guard instead of an inline copy that can silently drift.

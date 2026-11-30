@@ -1,0 +1,220 @@
+import { eq, sql } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createOidcClient, type OidcAuthorizationTransaction } from './oidc-client.js'
+import {
+  betterAuthOidcMigrations, betterAuthOidcSchema, createBetterAuthOidcRuntime, oauthClient,
+} from './oidc-provider-better-auth.js'
+import { baSession, platformAccounts } from './engine-better-auth.js'
+import { betterAuthBaseTestMigrations } from './test-better-auth-migrations.js'
+
+const issuer = 'https://identity.example/oidc'
+const resource = 'https://identity.example/product-access'
+const redirectUri = 'https://product.example/auth/callback'
+
+async function setup(reuseInterval = 0, operatorEnabled = false) {
+  const db = createPgliteClient({ schema: betterAuthOidcSchema })
+  for (const migration of [...betterAuthBaseTestMigrations, ...betterAuthOidcMigrations]) {
+    await db.execute(sql.raw(migration))
+  }
+  let operatorSubject: string | undefined
+  const runtime = createBetterAuthOidcRuntime({
+    db, baseURL: issuer, secret: 'isolated-oidc-provider-secret-1234567890abcdef',
+    disableSettingJwtHeader: true,
+    ...(operatorEnabled ? { operatorSession: { authorizeSubject: async (subject: string): Promise<boolean> => subject === operatorSubject } } : {}),
+    provider: {
+      loginPage: 'https://identity.example/login',
+      consentPage: 'https://identity.example/consent',
+      scopes: ['openid', 'profile', 'email', 'offline_access', 'product:access', 'product:service'],
+      resources: [{ identifier: resource, name: 'Product access', allowedScopes: ['openid', 'profile', 'email', 'offline_access', 'product:access', 'product:service'] }],
+      enforcePerClientResources: true,
+      clientRegistrationDefaultResources: [resource],
+      clientPrivileges: () => true,
+      refreshTokenReuseInterval: reuseInterval,
+    },
+  })
+  const credentials = { email: 'owner@example.test', password: 'Password-123!' }
+  const { userId } = await runtime.engine.createUser(credentials)
+  operatorSubject = userId
+  await db.update(platformAccounts).set({ emailVerified: true }).where(eq(platformAccounts.id, userId))
+  const session = await runtime.engine.signIn(credentials)
+  const headers = {
+    origin: 'https://identity.example',
+    cookie: '__Secure-platform.session_token=' + session.accessToken,
+    'content-type': 'application/json',
+  }
+  async function register(service = false) {
+    const registered = await runtime.management.createClient({
+      headers: new Headers(headers),
+      body: {
+        client_name: service ? 'Product service' : 'Product web',
+        ...(service ? {} : { redirect_uris: [redirectUri] }),
+        grant_types: service ? ['client_credentials'] : ['authorization_code', 'refresh_token'],
+        scope: service ? 'product:service' : 'openid profile email offline_access product:access',
+        ...(service ? { client_credentials_scopes: ['product:service'] } : {}),
+        token_endpoint_auth_method: 'client_secret_basic',
+        subject_type: 'public',
+        skip_consent: true,
+        require_pkce: !service,
+      },
+    })
+    expect(registered.client_id).toBeTruthy()
+    expect(registered.client_secret).toBeTruthy()
+    const pending = new Map<string, OidcAuthorizationTransaction>()
+    const client = await createOidcClient({
+      issuer, clientId: registered.client_id, clientSecret: registered.client_secret!,
+      redirectUri, resource, scopes: service ? ['product:service'] : ['openid', 'email', 'offline_access', 'product:access'],
+      transactions: {
+        async put(transaction) { pending.set(transaction.state, transaction) },
+        async consume(state) { const transaction = pending.get(state) ?? null; pending.delete(state); return transaction },
+      },
+      fetch: async (input, init) => runtime.handler(new Request(input, init)),
+    })
+    return { client, registered }
+  }
+  const existingSessions = await db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)
+  return { db, runtime, userId, session, headers, register, existingSessions }
+}
+
+describe('maintained Better Auth OIDC composition', () => {
+  it('serves actual provider discovery without exposing dynamic registration', async () => {
+    const fixture = await setup()
+    const response = await fixture.runtime.handler(new Request(issuer + '/.well-known/openid-configuration'))
+    expect(response.status).toBe(200)
+    const discovery = await response.json()
+    expect(discovery).toMatchObject({
+      issuer, authorization_endpoint: issuer + '/oauth2/authorize',
+      token_endpoint: issuer + '/oauth2/token',
+      code_challenge_methods_supported: ['S256'],
+    })
+    expect(discovery).not.toHaveProperty('registration_endpoint')
+    const administration = await fixture.runtime.handler(new Request(issuer + '/admin/oauth2/create-client', {
+      method: 'POST', headers: fixture.headers, body: JSON.stringify({ redirect_uris: [redirectUri] }),
+    }))
+    expect(administration.status).toBe(404)
+  })
+
+  it('composes real code/PKCE and distinguishes browser logout from explicit offline grant revocation', async () => {
+    const fixture = await setup()
+    const { client } = await fixture.register()
+    const { authorizationUrl } = await client.startAuthorization()
+    const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
+    expect(response.status).toBe(302)
+    const location = response.headers.get('location')
+    expect(location).toBeTruthy()
+    const result = await client.finishAuthorization(location!)
+    expect(result.identity).toMatchObject({ issuer, subject: fixture.userId, emailVerified: true })
+    expect(await client.introspect(result.tokens.accessToken)).toMatchObject({ active: true, sub: fixture.userId })
+    await fixture.runtime.engine.signOut(fixture.session.principal.sessionId)
+    expect(await client.introspect(result.tokens.accessToken)).toEqual({ active: false })
+    expect(result.tokens.refreshToken).toBeTruthy()
+    const offline = await client.refresh(result.tokens.refreshToken!)
+    expect(await client.introspect(offline.accessToken)).toMatchObject({ active: true, sub: fixture.userId })
+    expect(offline.refreshToken).toBeTruthy()
+    await client.revoke(offline.refreshToken!, 'refresh_token')
+    await expect(client.refresh(offline.refreshToken!)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'refresh' })
+  })
+
+  it('uses a separately managed resource-scoped service grant without a user session', async () => {
+    const fixture = await setup()
+    const { client, registered } = await fixture.register(true)
+    await fixture.runtime.engine.signOut(fixture.session.principal.sessionId)
+    const token = await client.clientCredentials()
+    expect(await client.introspect(token.accessToken)).toMatchObject({
+      active: true, client_id: registered.client_id, scope: 'product:service',
+    })
+  })
+  it('rejects a rotated refresh token replay when the maintained reuse window is disabled', async () => {
+    const fixture = await setup()
+    const { client } = await fixture.register()
+    const { authorizationUrl } = await client.startAuthorization()
+    const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
+    const login = await client.finishAuthorization(response.headers.get('location')!)
+    const rotated = await client.refresh(login.tokens.refreshToken!)
+    expect(rotated.refreshToken).not.toBe(login.tokens.refreshToken)
+    await expect(client.refresh(login.tokens.refreshToken!)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'refresh' })
+  })
+
+  it('uses the maintained bounded response replay for a lost refresh response', async () => {
+    const fixture = await setup(30)
+    const { client } = await fixture.register()
+    const { authorizationUrl } = await client.startAuthorization()
+    const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
+    const login = await client.finishAuthorization(response.headers.get('location')!)
+    const rotated = await client.refresh(login.tokens.refreshToken!)
+    const retried = await client.refresh(login.tokens.refreshToken!)
+    expect(retried.accessToken).toBe(rotated.accessToken)
+    expect(retried.refreshToken).toBe(rotated.refreshToken)
+    await client.revoke(rotated.refreshToken!, 'refresh_token')
+    await expect(client.refresh(rotated.refreshToken!)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'refresh' })
+  })
+
+  it('denies operator session minting unless the host explicitly authorizes it', async () => {
+    const fixture = await setup()
+    await expect(fixture.runtime.management.withOperatorSession(fixture.userId, async () => undefined))
+      .rejects.toMatchObject({ code: 'auth_operator_denied', operation: 'authorize' })
+    expect(await fixture.db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)).toEqual(fixture.existingSessions)
+  })
+
+  it('uses a bounded maintained operator session for real management and cleans up only that session', async () => {
+    const fixture = await setup(0, true)
+    let ephemeralId = ''
+    const clientId = await fixture.runtime.management.withOperatorSession(fixture.userId, async session => {
+      ephemeralId = session.sessionId
+      expect(session.expiresAt.getTime() - Date.now()).toBeGreaterThan(0)
+      expect(session.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(60_000)
+      const [stored] = await fixture.db.select().from(baSession).where(eq(baSession.id, session.sessionId))
+      expect(stored?.expiresAt).toEqual(session.expiresAt)
+      const client = await fixture.runtime.management.createClient({ headers: session.headers, body: {
+        client_name: 'Audited operator client', redirect_uris: [redirectUri], grant_types: ['authorization_code'],
+        scope: 'openid product:access', token_endpoint_auth_method: 'client_secret_basic', require_pkce: true,
+      } })
+      return client.client_id
+    })
+    expect(clientId).toBeTruthy()
+    expect(await fixture.db.select().from(baSession).where(eq(baSession.id, ephemeralId))).toEqual([])
+    expect(await fixture.db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)).toEqual(fixture.existingSessions)
+    expect(await fixture.runtime.engine.verifySession(fixture.session.accessToken)).toMatchObject({ userId: fixture.userId })
+  })
+
+  it('cleans up an operator session when the bounded server callback fails', async () => {
+    const fixture = await setup(0, true)
+    let retainedHeaders: Headers | undefined
+    await expect(fixture.runtime.management.withOperatorSession(fixture.userId, async session => {
+      retainedHeaders = session.headers
+      throw new Error('Synthetic operator failure')
+    })).rejects.toThrow('Synthetic operator failure')
+    expect(retainedHeaders?.has('cookie')).toBe(false)
+    expect(await fixture.db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)).toEqual(fixture.existingSessions)
+    await expect(fixture.runtime.management.withOperatorSession('not-the-proved-subject', async () => undefined))
+      .rejects.toMatchObject({ code: 'auth_operator_denied' })
+  })
+
+  for (const rollback of [false, true]) {
+    it(`composes real managed clients with an authentic host transaction (${rollback ? 'rollback' : 'commit'})`, async () => {
+      const fixture = await setup()
+      let clientId = ''
+      const work = fixture.db.transaction(async tx => {
+        const runtime = createBetterAuthOidcRuntime({
+          db: tx, baseURL: issuer, secret: 'isolated-oidc-provider-secret-1234567890abcdef',
+          operatorSession: { authorizeSubject: async subject => subject === fixture.userId },
+          provider: { loginPage: '/login', consentPage: '/consent', scopes: ['openid'], clientPrivileges: () => true },
+        })
+        clientId = await runtime.management.withOperatorSession(fixture.userId, async session => {
+          const client = await runtime.management.createClient({ headers: session.headers, body: {
+            client_name: 'Atomic managed client', redirect_uris: [redirectUri], grant_types: ['authorization_code'],
+            scope: 'openid', token_endpoint_auth_method: 'client_secret_basic', require_pkce: true,
+          } })
+          return client.client_id
+        })
+        expect(await tx.select().from(oauthClient).where(eq(oauthClient.clientId, clientId))).toHaveLength(1)
+        if (rollback) throw new Error('Synthetic outer rollback')
+      })
+      if (rollback) await expect(work).rejects.toThrow('Synthetic outer rollback')
+      else await work
+      expect(await fixture.db.select().from(oauthClient).where(eq(oauthClient.clientId, clientId))).toHaveLength(rollback ? 0 : 1)
+      expect(await fixture.db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)).toEqual(fixture.existingSessions)
+    })
+  }
+
+})

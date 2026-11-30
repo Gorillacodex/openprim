@@ -1,0 +1,104 @@
+{
+  "name": "@platform-modules/uploads",
+  "version": "0.3.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/uploads"
+  },
+  "exports": {
+    "./magic-bytes": {
+      "types": "./dist/magic-bytes.d.ts",
+      "import": "./dist/magic-bytes.js"
+    },
+    "./image-dimensions": {
+      "types": "./dist/image-dimensions.d.ts",
+      "import": "./dist/image-dimensions.js"
+    },
+    "./size-limit": {
+      "types": "./dist/size-limit.d.ts",
+      "import": "./dist/size-limit.js"
+    },
+    "./quota": {
+      "types": "./dist/quota.d.ts",
+      "import": "./dist/quota.js"
+    },
+    "./presign-s3compat": {
+      "types": "./dist/presign-s3compat.d.ts",
+      "import": "./dist/presign-s3compat.js"
+    },
+    "./r2-binding": {
+      "types": "./dist/r2-binding.d.ts",
+      "import": "./dist/r2-binding.js"
+    },
+    "./storage": {
+      "types": "./dist/storage.d.ts",
+      "import": "./dist/storage.js"
+    },
+    "./storage-memory": {
+      "types": "./dist/storage-memory.d.ts",
+      "import": "./dist/storage-memory.js"
+    },
+    "./storage-r2": {
+      "types": "./dist/storage-r2.d.ts",
+      "import": "./dist/storage-r2.js"
+    },
+    "./multipart-storage": {
+      "types": "./dist/multipart-storage.d.ts",
+      "import": "./dist/multipart-storage.js"
+    },
+    "./multipart-r2": {
+      "types": "./dist/multipart-r2.d.ts",
+      "import": "./dist/multipart-r2.js"
+    },
+    "./multipart-memory": {
+      "types": "./dist/multipart-memory.d.ts",
+      "import": "./dist/multipart-memory.js"
+    },
+    "./storage-postgres": {
+      "types": "./dist/storage-postgres.d.ts",
+      "import": "./dist/storage-postgres.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --project fixtures/tsconfig.json"
+  },
+  "peerDependencies": {
+    "aws4fetch": "^1.0.20",
+    "@cloudflare/workers-types": "^4.20260401.0 || ^5.0.0",
+    "drizzle-orm": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "aws4fetch": {
+      "optional": true
+    },
+    "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "aws4fetch": "^1.0.20",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:",
+    "drizzle-orm": "catalog:",
+    "@tooling/vitest-config": "workspace:^"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  }
+}

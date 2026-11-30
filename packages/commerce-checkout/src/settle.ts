@@ -1,0 +1,88 @@
+import { eq } from 'drizzle-orm'
+import { fulfillOrder } from '@platform-modules/commerce-fulfillment'
+import {
+  getOrderById,
+  order as orderTable,
+  markPaid,
+  type Order,
+  type OrdersSchema,
+} from '@platform-modules/commerce-orders'
+import type { PostgresTransaction } from '@platform-modules/db'
+import { FulfillmentIncompleteError, OrderNotChargeableError } from './errors.js'
+import type { CheckoutDeps } from './types.js'
+
+/** Ownership is checked under the same row lock as each legacy settlement branch. */
+async function assertLegacySettlement<S extends OrdersSchema>(tx: PostgresTransaction<S>, orderId: string): Promise<void> {
+  const [row] = await tx.select({ managed: orderTable.financeManaged }).from(orderTable).where(eq(orderTable.id, orderId)).for('update')
+  if (!row || row.managed) throw new OrderNotChargeableError(orderId)
+}
+
+export async function settleCheckout<S extends OrdersSchema>(
+  deps: CheckoutDeps<S>,
+  orderId: string,
+  providerRef: string,
+  providerAmount?: number,
+): Promise<Order> {
+  // Trust-boundary floor: a webhook-supplied fractional amount must reject with
+  // the typed error, never leak a bare BigInt RangeError from the compare below.
+  if (providerAmount !== undefined && !Number.isInteger(providerAmount)) {
+    throw new OrderNotChargeableError(orderId)
+  }
+
+  let paidOrder: Order
+
+  if (providerRef === '') {
+    const loaded = await deps.db.transaction(async (tx) => {
+      await assertLegacySettlement(tx, orderId)
+      const order = await getOrderById(tx as unknown as PostgresTransaction<OrdersSchema>, orderId, {
+        isAdmin: true,
+      })
+      if (!order) {
+        throw new OrderNotChargeableError(orderId)
+      }
+      return order
+    })
+
+    if (loaded.status === 'paid') {
+      paidOrder = loaded
+    } else if (loaded.status === 'charging') {
+      return loaded
+    } else {
+      throw new OrderNotChargeableError(orderId)
+    }
+  } else {
+    paidOrder = await deps.db.transaction(async (tx) => {
+      await assertLegacySettlement(tx, orderId)
+      const ordersTx = tx as unknown as PostgresTransaction<OrdersSchema>
+      if (providerAmount !== undefined) {
+        const preOrder = await getOrderById(ordersTx, orderId, { isAdmin: true })
+        if (!preOrder) {
+          throw new OrderNotChargeableError(orderId)
+        }
+        if (BigInt(providerAmount) < preOrder.total) {
+          throw new OrderNotChargeableError(orderId)
+        }
+      }
+      await markPaid(ordersTx, orderId, providerRef)
+      const order = await getOrderById(ordersTx, orderId, { isAdmin: true })
+      if (!order) {
+        throw new OrderNotChargeableError(orderId)
+      }
+      await deps.onSettle?.(tx, order)
+      return order
+    })
+  }
+
+  const result = await fulfillOrder(deps.fulfillment, paidOrder)
+  if (result.overall !== 'fulfilled') {
+    throw new FulfillmentIncompleteError({
+      orderId,
+      overall: result.overall === 'unfulfillable' ? 'unfulfillable' : 'partial',
+      failures: result.lines
+        .filter((line) => line.kind === 'unfulfillable')
+        .map((line) => ({ lineId: line.lineId, error: line.error })),
+    })
+  }
+
+  return paidOrder
+}

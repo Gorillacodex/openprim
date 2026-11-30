@@ -1,0 +1,68 @@
+# @platform-modules/uploads
+
+## 0.3.1
+
+### Patch Changes
+
+- c841ac2: Correct WebP VP8 and VP8L little-endian dimension decoding and VP8L minimum header length. Reject zero dimensions, malformed lossless signatures and non-JPEG SOF lookalikes without changing the header-only parser API.
+
+## 0.3.0
+
+### Minor Changes
+
+- 9116527: Add optional opaque backend-issued object generation metadata to storage results. Preserve native versions from the same R2 put/get/head/list or multipart completion operation without additional reads, retries or body conversion. Reject malformed supplied versions with safe typed backend errors while preserving adapters and consumers that omit generation support.
+
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [44d1826]
+  - @platform-modules/db@0.8.0
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [0f39d07]
+- Updated dependencies [9dd4758]
+  - @platform-modules/db@0.7.0
+
+## 0.2.0
+
+### Minor Changes
+
+- c6a2261: Add an optional bounded PostgreSQL object-storage adapter using existing body/metadata contracts, without upload flow or presigned capabilities.
+
+### Patch Changes
+
+- @platform-modules/db@0.6.1
+
+## 0.1.1
+
+### Patch Changes
+
+- ebd1a72: Keep the native multipart binding body contract aligned with the public storage
+  body type, allowing applications that include both DOM and global Worker types
+  to pass their actual R2 binding without an unsafe cast or a duplicate adapter.
+  Runtime streaming, validation, provider receipts and failure behavior are unchanged.
+
+## 0.1.0
+
+### Minor Changes
+
+- 350d882: Add optional typed multipart storage with a native streaming R2 adapter and a
+  bounded provider-neutral memory test double. Validate upload/part/result identity,
+  preserve explicit abort and uncertain completion outcomes, and leave authorization,
+  quota, durable progress and completed-object adoption in the consumer.
+
+## 0.0.2
+
+### Patch Changes
+
+- a437c52: Add application integration support for Better Auth GitHub/runtime/password-reset/email-verification host wiring, a Worker-safe SendGrid mail adapter, host-supplied translation fallback chains with successful-model provenance, recipient-specific RFC 8058 unsubscribe URLs, and a republish of the current uploads package surface including the R2 storage adapter.
+
+## 0.0.1
+
+### Patch Changes
+
+- d72b1ba: Initial publish — first versioned release.

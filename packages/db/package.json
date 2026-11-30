@@ -1,0 +1,114 @@
+{
+  "name": "@platform-modules/db",
+  "version": "0.8.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/db"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./health": {
+      "types": "./dist/health.d.ts",
+      "import": "./dist/health.js"
+    },
+    "./locking": {
+      "types": "./dist/locking.d.ts",
+      "import": "./dist/locking.js"
+    },
+    "./postgres/neon-http": {
+      "types": "./dist/postgres/neon-http.d.ts",
+      "import": "./dist/postgres/neon-http.js"
+    },
+    "./postgres/neon-serverless": {
+      "types": "./dist/postgres/neon-serverless.d.ts",
+      "import": "./dist/postgres/neon-serverless.js"
+    },
+    "./postgres/postgres-js": {
+      "types": "./dist/postgres/postgres-js.d.ts",
+      "import": "./dist/postgres/postgres-js.js"
+    },
+    "./postgres/pglite": {
+      "types": "./dist/postgres/pglite.d.ts",
+      "import": "./dist/postgres/pglite.js"
+    },
+    "./sqlite/d1": {
+      "types": "./dist/sqlite/d1.d.ts",
+      "import": "./dist/sqlite/d1.js"
+    },
+    "./neon-http": {
+      "types": "./dist/postgres/neon-http.d.ts",
+      "import": "./dist/postgres/neon-http.js"
+    },
+    "./neon-serverless": {
+      "types": "./dist/postgres/neon-serverless.d.ts",
+      "import": "./dist/postgres/neon-serverless.js"
+    },
+    "./postgres-js": {
+      "types": "./dist/postgres/postgres-js.d.ts",
+      "import": "./dist/postgres/postgres-js.js"
+    },
+    "./pglite": {
+      "types": "./dist/postgres/pglite.d.ts",
+      "import": "./dist/postgres/pglite.js"
+    },
+    "./postgres/node-pg": {
+      "types": "./dist/postgres/node-pg.d.ts",
+      "import": "./dist/postgres/node-pg.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/util": "workspace:^"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@neondatabase/serverless": "catalog:",
+    "drizzle-orm": "catalog:",
+    "postgres": "catalog:",
+    "pg": "^8.23.0"
+  },
+  "peerDependenciesMeta": {
+    "@neondatabase/serverless": {
+      "optional": true
+    },
+    "postgres": {
+      "optional": true
+    },
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@neondatabase/serverless": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "@types/node": "22.20.1",
+    "drizzle-orm": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "4.20260730.0",
+    "postgres": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "pg": "^8.23.0",
+    "@types/pg": "^8.23.1"
+  }
+}

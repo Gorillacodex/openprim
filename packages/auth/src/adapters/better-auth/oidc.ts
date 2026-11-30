@@ -1,0 +1,160 @@
+import { oauthProvider, oauthProviderOpenIdConfigMetadata, oauthProviderAuthServerMetadata, type OAuthOptions } from '@better-auth/oauth-provider'
+import { betterAuth, type BetterAuthOptions } from 'better-auth'
+import { makeSignature } from 'better-auth/crypto'
+import {
+  createBetterAuthRuntimeWithContributions,
+  type BetterAuthEngineConfig,
+  type BetterAuthRuntime,
+} from '../../engine-better-auth.internal.js'
+import { betterAuthOidcSchema } from '../../oidc-provider-better-auth-schema.js'
+
+export * from '../../oidc-provider-better-auth-schema.js'
+
+/**
+ * Managed-client OIDC. The official provider owns protocol behavior.
+ * Schema names, JWT mode and dynamic registration are fixed by this adapter.
+ */
+export type BetterAuthOidcProviderOptions = Omit<
+  OAuthOptions<string[]>,
+  'schema' | 'disableJwtPlugin' | 'allowDynamicClientRegistration'
+>
+
+export type BetterAuthOidcConfig<S extends typeof betterAuthOidcSchema = typeof betterAuthOidcSchema> =
+  BetterAuthEngineConfig<S> & {
+    baseURL: string
+    provider: BetterAuthOidcProviderOptions
+    /** Server bootstrap only. The host must independently prove the operator subject. */
+    operatorSession?: { authorizeSubject(userId: string): Promise<boolean> }
+  }
+
+type ProviderOptions = Omit<BetterAuthOptions, 'plugins'> & {
+  plugins: [...NonNullable<BetterAuthOptions['plugins']>, ReturnType<typeof oauthProvider>]
+}
+type ProviderAuth = ReturnType<typeof betterAuth<ProviderOptions>>
+
+function providerAuth(options: BetterAuthOptions, provider: BetterAuthOidcProviderOptions): ProviderAuth {
+  return betterAuth<ProviderOptions>({
+    ...options,
+    plugins: [...(options.plugins ?? []), oauthProvider({
+      ...provider,
+      disableJwtPlugin: false,
+      allowDynamicClientRegistration: false,
+    })],
+  })
+}
+
+type ProviderApi = ReturnType<typeof providerAuth>['api']
+
+export class BetterAuthOperatorSessionError extends Error {
+  override readonly name = 'BetterAuthOperatorSessionError'
+  constructor(readonly code: 'auth_operator_denied' | 'auth_operator_unavailable', readonly operation: 'authorize' | 'create' | 'cleanup') {
+    super(code === 'auth_operator_denied' ? 'Operator session is not authorized' : 'Operator session is unavailable')
+  }
+}
+
+export function isBetterAuthOperatorSessionError(value: unknown): value is BetterAuthOperatorSessionError {
+  return typeof value === 'object' && value !== null && 'code' in value
+    && (value.code === 'auth_operator_denied' || value.code === 'auth_operator_unavailable')
+}
+
+export type BetterAuthOperatorSession = {
+  userId: string
+  sessionId: string
+  expiresAt: Date
+  /** Server callback only. Never return, log, persist or send these headers to a browser. */
+  headers: Headers
+}
+
+/** Administrative methods remain server-only and retain the provider's privilege checks. */
+export type BetterAuthOidcRuntime = BetterAuthRuntime & {
+  management: {
+    withOperatorSession<T>(userId: string, use: (session: BetterAuthOperatorSession) => Promise<T>): Promise<T>
+    createClient: ProviderApi['adminCreateOAuthClient']
+    updateClient: ProviderApi['adminUpdateOAuthClient']
+    rotateClientSecret: ProviderApi['rotateClientSecret']
+    deleteClient: ProviderApi['deleteOAuthClient']
+  }
+}
+
+/**
+ * Adds the maintained OIDC provider to the same engine/identity tables.
+ * No signing key, password, cookie or existing-session migration is performed.
+ */
+export function createBetterAuthOidcRuntime<S extends typeof betterAuthOidcSchema>(
+  config: BetterAuthOidcConfig<S>,
+): BetterAuthOidcRuntime {
+  const issuer = new URL(config.baseURL)
+  if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
+    throw new TypeError('OIDC issuer must be an absolute HTTPS URL without credentials, query or fragment')
+  }
+  let management: BetterAuthOidcRuntime['management'] | undefined
+  let openidMetadata: ((request: Request) => Promise<Response>) | undefined
+  let oauthMetadata: ((request: Request) => Promise<Response>) | undefined
+  const runtime = createBetterAuthRuntimeWithContributions(config, {
+    schema: betterAuthOidcSchema,
+    create(options) {
+      const auth = providerAuth(options, config.provider)
+      management = {
+        async withOperatorSession(userId, use) {
+          if (!config.operatorSession || !userId || userId.length > 200) {
+            throw new BetterAuthOperatorSessionError('auth_operator_denied', 'authorize')
+          }
+          let authorized: boolean
+          try { authorized = await config.operatorSession.authorizeSubject(userId) }
+          catch { throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'authorize') }
+          if (!authorized) throw new BetterAuthOperatorSessionError('auth_operator_denied', 'authorize')
+          const context = await auth.$context.catch(() => { throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create') })
+          const expiresAt = new Date(Date.now() + 60_000)
+          const session = await (async () => {
+            try {
+              if (!await context.internalAdapter.findUserById(userId)) throw new BetterAuthOperatorSessionError('auth_operator_denied', 'authorize')
+              // overrideAll is required by the maintained adapter to retain this bounded expiry.
+              return await context.internalAdapter.createSession(userId, false, { expiresAt }, true)
+            } catch (error) {
+              if (error instanceof BetterAuthOperatorSessionError) throw error
+              throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create')
+            }
+          })()
+          if (!session) throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create')
+          const headers = new Headers({ origin: issuer.origin })
+          try {
+            const signature = await makeSignature(session.token, context.secret).catch(() => {
+              throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create')
+            })
+            headers.set('cookie', context.authCookies.sessionToken.name + '=' + encodeURIComponent(session.token + '.' + signature))
+            return await use({ userId, sessionId: session.id, expiresAt, headers })
+          } finally {
+            headers.delete('cookie')
+            try { await context.internalAdapter.deleteSession(session.token) }
+            catch { throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'cleanup') }
+          }
+        },
+        createClient: auth.api.adminCreateOAuthClient,
+        updateClient: auth.api.adminUpdateOAuthClient,
+        rotateClientSecret: auth.api.rotateClientSecret,
+        deleteClient: auth.api.deleteOAuthClient,
+      }
+      openidMetadata = oauthProviderOpenIdConfigMetadata(auth)
+      oauthMetadata = oauthProviderAuthServerMetadata(auth)
+      return auth
+    },
+  })
+  if (!management) throw new Error('OIDC provider assembly failed')
+  const path = issuer.pathname.replace(/\/$/, '')
+  return {
+    management,
+    engine: runtime.engine,
+    handler(request) {
+      const url = new URL(request.url)
+      if (request.method === 'GET' && url.origin === issuer.origin) {
+        if (url.pathname === path + '/.well-known/openid-configuration') {
+          return openidMetadata!(request)
+        }
+        if (url.pathname === '/.well-known/oauth-authorization-server' + path) {
+          return oauthMetadata!(request)
+        }
+      }
+      return runtime.handler(request)
+    },
+  }
+}

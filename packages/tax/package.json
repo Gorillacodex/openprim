@@ -1,0 +1,45 @@
+{
+  "name": "@platform-modules/tax",
+  "version": "0.2.3",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/tax"
+  },
+  "exports": {
+    "./rates-table": {
+      "types": "./dist/rates-table/index.d.ts",
+      "import": "./dist/rates-table/index.js"
+    },
+    "./taxability": {
+      "types": "./dist/taxability.d.ts",
+      "import": "./dist/taxability.js"
+    },
+    "./line-pricing": {
+      "types": "./dist/line-pricing.d.ts",
+      "import": "./dist/line-pricing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown && tsdown --config tsdown.taxability.config.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "devDependencies": {
+    "@platform-modules/db": "workspace:*",
+    "@tooling/tsdown-config": "workspace:*",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:"
+  }
+}

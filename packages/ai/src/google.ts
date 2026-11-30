@@ -1,0 +1,463 @@
+import {
+  AuthError,
+  assertGenerationCapabilities,
+  assertUsageBoundary,
+  GenerationControlError,
+  GenerationResponseError,
+  type AIGenerationResponse,
+  type AIResponse,
+  FatalError,
+  QuotaExhaustedError,
+  RateLimitError,
+  TransientError,
+  setAdapterFactories,
+  type AIContentBlock,
+  type AIMessage,
+  type AIRequest,
+} from './index.js'
+
+export type GoogleGenAIClient = {
+  models: {
+    generateContent(params: {
+      model: string
+      contents: unknown
+      config?: {
+        abortSignal?: AbortSignal
+        systemInstruction?: string
+        maxOutputTokens?: number
+        temperature?: number
+        responseMimeType?: 'application/json'
+        stopSequences?: string[]
+      }
+    }): Promise<unknown>
+  }
+}
+
+export type GoogleCreds = {
+  apiKey: string
+  createClient?: (apiKey: string) => GoogleGenAIClient
+}
+
+type GeminiUsageMetadata = {
+  promptTokenCount?: number
+  candidatesTokenCount?: number
+  thoughtsTokenCount?: number
+  totalTokenCount?: number
+  cachedContentTokenCount?: number
+  toolUsePromptTokenCount?: number
+  promptTokensDetails?: Array<{ modality?: string; tokenCount?: number }>
+  candidatesTokensDetails?: Array<{ modality?: string; tokenCount?: number }>
+  cacheTokensDetails?: Array<{ modality?: string; tokenCount?: number }>
+  toolUsePromptTokensDetails?: Array<{ modality?: string; tokenCount?: number }>
+}
+
+export type GeminiResponse = {
+  text?: string
+  usageMetadata?: GeminiUsageMetadata
+  modelVersion?: string
+  responseId?: string
+  promptFeedback?: { blockReason?: string; safetyRatings?: Array<{ blocked?: boolean }> }
+  candidates?: Array<{
+    index?: number
+    finishReason?: string
+    safetyRatings?: Array<{ blocked?: boolean }>
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> }
+  }>
+}
+
+export function extractGeminiSystem(messages: AIMessage[]): string | undefined {
+  const systemParts = messages
+    .filter((m) => m.role === 'system')
+    .map((m) =>
+      typeof m.content === 'string'
+        ? m.content
+        : m.content
+            .filter((b): b is Extract<AIContentBlock, { type: 'text' }> => b.type === 'text')
+            .map((b) => b.text)
+            .join(''),
+    )
+  return systemParts.length > 0 ? systemParts.join('\n\n') : undefined
+}
+
+export function mapContentToGemini(
+  content: string | AIContentBlock[],
+): string | Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> {
+  if (typeof content === 'string') return content
+  return content.map((block) => {
+    if (block.type === 'text') {
+      return { text: block.text }
+    }
+    const img = block.image
+    return {
+      inlineData: {
+        mimeType: img.mediaType,
+        data: img.data,
+      },
+    }
+  })
+}
+
+type GeminiPart = { text?: string; inlineData?: { mimeType: string; data: string } }
+
+type GeminiContent = {
+  role: 'user' | 'model'
+  parts: GeminiPart[] | string
+}
+
+export function mapMessagesToGemini(messages: AIMessage[]): GeminiContent[] {
+  return messages
+    .filter((m) => m.role !== 'system')
+    .map((message) => {
+      const mapped = mapContentToGemini(message.content)
+      const parts = typeof mapped === 'string' ? [{ text: mapped }] : mapped
+      return {
+        role: message.role === 'assistant' ? ('model' as const) : ('user' as const),
+        parts,
+      }
+    })
+}
+
+function reportedString(value: unknown, provider: string): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || value.length === 0) throw new GenerationResponseError(provider)
+  return value
+}
+
+export function mapGeminiResponseWithMetadata(body: GeminiResponse, provider: string, model: string): AIGenerationResponse {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError(provider)
+  if (body.candidates !== undefined && !Array.isArray(body.candidates)) throw new GenerationResponseError(provider)
+  if (body.usageMetadata !== undefined && (!body.usageMetadata || typeof body.usageMetadata !== 'object' || Array.isArray(body.usageMetadata))) {
+    throw new GenerationResponseError(provider)
+  }
+  const candidates = Array.isArray(body.candidates) ? body.candidates : []
+  const selected = candidates.length === 1 ? candidates[0] : undefined
+  if (selected !== undefined && (!selected || typeof selected !== 'object' || Array.isArray(selected))) {
+    throw new GenerationResponseError(provider)
+  }
+  if (body.promptFeedback !== undefined && (!body.promptFeedback || typeof body.promptFeedback !== 'object' || Array.isArray(body.promptFeedback) ||
+      (body.promptFeedback.blockReason !== undefined && typeof body.promptFeedback.blockReason !== 'string'))) {
+    throw new GenerationResponseError(provider)
+  }
+  const validateSafetyRatings = (ratings: unknown): void => {
+    if (ratings !== undefined && (!Array.isArray(ratings) || ratings.some(rating =>
+      !rating || typeof rating !== 'object' || Array.isArray(rating) ||
+      (rating.blocked !== undefined && typeof rating.blocked !== 'boolean')))) {
+      throw new GenerationResponseError(provider)
+    }
+  }
+  validateSafetyRatings(body.promptFeedback?.safetyRatings)
+  if (body.promptFeedback?.safetyRatings?.some(rating => rating.blocked === true)) {
+    throw new GenerationResponseError(provider)
+  }
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new GenerationResponseError(provider)
+    validateSafetyRatings(candidate.safetyRatings)
+  }
+  const ratings = selected?.safetyRatings
+  const ratingsKnown = Array.isArray(ratings) && ratings.length > 0 && ratings.every(rating =>
+    rating && typeof rating === 'object' && typeof rating.blocked === 'boolean')
+  const explicitlyBlocked = Array.isArray(ratings) && ratings.some(rating => rating?.blocked === true)
+  const parts = selected?.content?.parts
+  if (selected?.content !== undefined && (!selected.content || typeof selected.content !== 'object' || Array.isArray(selected.content))) {
+    throw new GenerationResponseError(provider)
+  }
+  if (parts !== undefined && (!Array.isArray(parts) || parts.some(part =>
+    !part || typeof part !== 'object' || Array.isArray(part) ||
+    (part.text !== undefined && typeof part.text !== 'string') ||
+    (part.thought !== undefined && typeof part.thought !== 'boolean')))) {
+    throw new GenerationResponseError(provider)
+  }
+  const completeText = Array.isArray(parts) && parts.length > 0 &&
+    parts.every(part => part && typeof part.text === 'string' && part.thought !== true &&
+      Object.keys(part).every(key => ['text', 'thought', 'thoughtSignature'].includes(key)))
+  const content = completeText ? parts.map(part => part.text).join('') : ''
+  const promptTokens = body.usageMetadata?.promptTokenCount
+  const completionTokens = body.usageMetadata?.candidatesTokenCount
+  const usage = typeof promptTokens === 'number' && typeof completionTokens === 'number' &&
+    Number.isSafeInteger(promptTokens) && promptTokens >= 0 &&
+    Number.isSafeInteger(completionTokens) && completionTokens >= 0
+      ? { promptTokens, completionTokens } : null
+  const providerTokenCounts: AIGenerationResponse['metadata']['billingUsage']['providerTokenCounts'] = {}
+  const usageFields = [
+    ['promptTokenCount', 'promptTokens'],
+    ['candidatesTokenCount', 'completionTokens'],
+    ['thoughtsTokenCount', 'thoughtsTokens'],
+    ['totalTokenCount', 'totalTokens'],
+    ['cachedContentTokenCount', 'cachedContentTokens'],
+    ['toolUsePromptTokenCount', 'toolUsePromptTokens'],
+  ] as const
+  for (const [providerField, normalizedField] of usageFields) {
+    const count = body.usageMetadata?.[providerField]
+    if (count !== undefined) {
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new GenerationResponseError(provider)
+      providerTokenCounts[normalizedField] = count
+    }
+  }
+  const providerTokenDetails: AIGenerationResponse['metadata']['billingUsage']['providerTokenDetails'] = {}
+  const detailFields = [
+    ['promptTokensDetails', 'prompt'],
+    ['candidatesTokensDetails', 'completion'],
+    ['cacheTokensDetails', 'cachedContent'],
+    ['toolUsePromptTokensDetails', 'toolUsePrompt'],
+  ] as const
+  for (const [providerField, normalizedField] of detailFields) {
+    const details = body.usageMetadata?.[providerField]
+    if (details === undefined) continue
+    if (!Array.isArray(details) || details.length > 32) throw new GenerationResponseError(provider)
+    providerTokenDetails[normalizedField] = details.map(detail => {
+      if (!detail || typeof detail !== 'object' || Array.isArray(detail) ||
+          (detail.modality !== undefined && (typeof detail.modality !== 'string' || detail.modality.length === 0 || detail.modality.length > 64)) ||
+          (detail.tokenCount !== undefined && (typeof detail.tokenCount !== 'number' || !Number.isSafeInteger(detail.tokenCount) || detail.tokenCount < 0))) {
+        throw new GenerationResponseError(provider)
+      }
+      return { modality: detail.modality ?? null, tokens: detail.tokenCount ?? null }
+    })
+  }
+  return {
+    content,
+    model,
+    provider,
+    usage,
+    finishReason: reportedString(selected?.finishReason, provider) ?? undefined,
+    metadata: {
+      candidateCount: candidates.length,
+      selectedCandidateIndex: selected ? 0 : null,
+      finishReason: reportedString(selected?.finishReason, provider),
+      promptBlockReason: reportedString(body.promptFeedback?.blockReason, provider),
+      candidateBlocked: selected ? explicitlyBlocked ? true : ratingsKnown ? false : null : null,
+      candidateBlockMetadataStatus: ratingsKnown ? 'reported' : 'absent',
+      providerModelVersion: reportedString(body.modelVersion, provider),
+      responseId: reportedString(body.responseId, provider),
+      usageStatus: usage === null ? 'unknown' : 'reported',
+      billingUsage: { completeness: 'unknown', providerTokenCounts, providerTokenDetails },
+    },
+  }
+}
+
+function legacyResponse(response: AIGenerationResponse): AIResponse {
+  if (response.usage === null) throw new FatalError('Google response usage is unknown', response.provider)
+  assertUsageBoundary(response.usage)
+  return { content: response.content, model: response.model, provider: response.provider,
+    usage: response.usage, finishReason: response.finishReason }
+}
+
+export function mapGeminiResponse(body: GeminiResponse, provider: string, model: string): AIResponse {
+  const response = mapGeminiResponseWithMetadata(body, provider, model)
+  // Legacy SDK fixtures/consumers expose text without candidate metadata.
+  return legacyResponse({ ...response, content: body.text?.trim() ?? response.content })
+}
+
+export function classifyGoogleError(status: number | undefined, message: string, provider: string) {
+  if (status === 429) {
+    if (/RESOURCE_EXHAUSTED|quota/i.test(message)) {
+      return new QuotaExhaustedError(message, provider)
+    }
+    return new RateLimitError(message, provider)
+  }
+  if (status === 401 || status === 403) {
+    return new AuthError(message, provider)
+  }
+  if (status !== undefined && status >= 500) {
+    return new TransientError(message, provider)
+  }
+  return new FatalError(message, provider)
+}
+
+function mapSdkError(err: unknown, provider: string): never {
+  const record = err && typeof err === 'object' ? err as Record<string, unknown> : {}
+  const status = typeof record.status === 'number' ? record.status : undefined
+  const code = record.code
+  const msg = typeof record.message === 'string' ? record.message : ''
+  const safeMessage = 'Google generation request failed'
+  if (status === 429) {
+    if (/RESOURCE_EXHAUSTED|quota/i.test(msg)) throw new QuotaExhaustedError(safeMessage, provider)
+    throw new RateLimitError(safeMessage, provider)
+  }
+  if (status === 401 || status === 403) throw new AuthError(safeMessage, provider)
+  if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' ||
+      (status !== undefined && status >= 500)) throw new TransientError(safeMessage, provider)
+  throw new FatalError(safeMessage, provider)
+}
+
+const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com/v1beta/models/'
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+const SAFE_FAILURE = 'Google generation request failed'
+
+async function readGoogleJson(response: Response, signal?: AbortSignal): Promise<unknown> {
+  const length = response.headers.get('content-length')
+  if (length !== null && /^\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => undefined)
+    throw new GenerationResponseError('google')
+  }
+  const reader = response.body?.getReader()
+  if (!reader) throw new GenerationResponseError('google')
+  const chunks: Uint8Array[] = []
+  let size = 0
+  // Body cancellation is best-effort; the primary typed failure remains authoritative.
+  const cancel = () => { void reader.cancel().catch(() => undefined) }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    signal?.throwIfAborted()
+    while (true) {
+      const { done, value } = await reader.read()
+      signal?.throwIfAborted()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_RESPONSE_BYTES) {
+        void reader.cancel().catch(() => undefined)
+        throw new GenerationResponseError('google')
+      }
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new GenerationResponseError('google')
+    }
+    return body
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+    reader.releaseLock()
+  }
+}
+
+async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient> {
+  if (creds.createClient) return creds.createClient(creds.apiKey)
+  if (typeof creds.apiKey !== 'string' || !/^[!-~]{1,8192}$/.test(creds.apiKey)) {
+    throw new AuthError(SAFE_FAILURE, 'google')
+  }
+  return {
+    models: {
+      async generateContent({ model, contents, config }) {
+        const leaf = model.startsWith('models/') ? model.slice(7) : model
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(leaf)) {
+          throw new FatalError('Invalid Google model selector', 'google')
+        }
+        const generationConfig = {
+          ...(config?.responseMimeType !== undefined ? { responseMimeType: config.responseMimeType } : {}),
+          ...(config?.maxOutputTokens !== undefined ? { maxOutputTokens: config.maxOutputTokens } : {}),
+          ...(config?.temperature !== undefined ? { temperature: config.temperature } : {}),
+          ...(config?.stopSequences !== undefined ? { stopSequences: config.stopSequences } : {}),
+        }
+        const body = JSON.stringify({
+          contents,
+          ...(config?.systemInstruction ? { systemInstruction: { parts: [{ text: config.systemInstruction }] } } : {}),
+          ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
+        })
+        config?.abortSignal?.throwIfAborted()
+        let response: Response
+        try {
+          response = await fetch(GOOGLE_ORIGIN + leaf + ':generateContent', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': creds.apiKey },
+            body,
+            signal: config?.abortSignal,
+            redirect: 'error',
+          })
+        } catch {
+          throw new TransientError(SAFE_FAILURE, 'google')
+        }
+        let parsed: unknown
+        try {
+          parsed = await readGoogleJson(response, config?.abortSignal)
+        } catch {
+          if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+          throw new GenerationResponseError('google')
+        }
+        if (!response.ok) {
+          const error = (parsed as { error?: { status?: unknown; message?: unknown } }).error
+          const quota = error && typeof error === 'object' &&
+            (error.status === 'RESOURCE_EXHAUSTED' ||
+              (typeof error.message === 'string' && /RESOURCE_EXHAUSTED|quota/i.test(error.message)))
+          if (response.status === 429 && quota) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
+          throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+        }
+        return parsed
+      },
+    },
+  }
+}
+
+export function makeGoogleAdapter(creds: GoogleCreds) {
+  const capabilities = { provider: 'google', supportsCancellation: true, supportsDeadline: true, supportsJsonOutput: true }
+  async function callInternal(req: AIRequest, legacy: boolean): Promise<AIGenerationResponse> {
+    assertGenerationCapabilities(capabilities, req)
+    const controller = new AbortController()
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    let rejectControl: ((error: GenerationControlError) => void) | undefined
+    const interrupted = new Promise<never>((_, reject) => { rejectControl = reject })
+    const cancel = () => {
+      controller.abort()
+      rejectControl!(new GenerationControlError(req.signal?.aborted ? 'canceled' : 'deadline_exceeded', 'google'))
+    }
+    req.signal?.addEventListener('abort', cancel, { once: true })
+    // Clamp timers instead of allowing the runtime's >2^31 timeout overflow.
+    const armDeadline = () => {
+      const remaining = req.deadlineMs! - Date.now()
+      if (remaining <= 0) cancel()
+      else timeout = setTimeout(armDeadline, Math.min(remaining, 2_147_483_647))
+    }
+    if (req.deadlineMs !== undefined) armDeadline()
+    try {
+      const operation = async () => {
+        const client = await createGoogleClient(creds)
+        assertGenerationCapabilities(capabilities, req)
+        const system = extractGeminiSystem(req.messages)
+        const raw = await client.models.generateContent({
+          model: req.model,
+          contents: mapMessagesToGemini(req.messages),
+          config: {
+            abortSignal: controller.signal,
+            ...(req.responseFormat === 'json' ? { responseMimeType: 'application/json' as const } : {}),
+            ...(system ? { systemInstruction: system } : {}),
+            ...(req.maxTokens !== undefined ? { maxOutputTokens: req.maxTokens } : {}),
+            ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+            ...(req.stop !== undefined ? { stopSequences: Array.isArray(req.stop) ? req.stop : [req.stop] } : {}),
+          },
+        })
+        assertGenerationCapabilities(capabilities, req)
+        const response = mapGeminiResponseWithMetadata(raw as GeminiResponse, 'google', req.model)
+        const result = legacy ? { ...response, content: (raw as GeminiResponse).text?.trim() ?? response.content.trim() } : response
+        if (req.responseFormat === 'json' && response.metadata.candidateCount === 1 &&
+            response.metadata.finishReason === 'STOP' && !response.metadata.promptBlockReason &&
+            response.metadata.candidateBlocked !== true) {
+          try { JSON.parse(result.content) } catch { throw new GenerationResponseError('google') }
+        }
+        return result
+      }
+      const result = await Promise.race([operation(), interrupted])
+      assertGenerationCapabilities(capabilities, req)
+      return result
+    } catch (err) {
+      if (err instanceof GenerationControlError || err instanceof GenerationResponseError) throw err
+      if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
+      if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google')
+      if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google')
+      if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google')
+      return mapSdkError(err, 'google')
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout)
+      req.signal?.removeEventListener('abort', cancel)
+    }
+  }
+  return {
+    ...capabilities,
+    supportsImage: true,
+    callWithMetadata(req: AIRequest): Promise<AIGenerationResponse> { return callInternal(req, false) },
+    async call(req: AIRequest): Promise<AIResponse> {
+      return legacyResponse(await callInternal(req, true))
+    },
+  }
+}
+
+/** Register the google adapter factory with core `getAdapter`. */
+export function registerGoogleAdapter(): void {
+  setAdapterFactories({
+    google: (creds) => makeGoogleAdapter(creds as GoogleCreds),
+  })
+}

@@ -1,0 +1,59 @@
+{
+  "name": "@platform-modules/commerce-cart",
+  "version": "0.1.2",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/commerce-cart"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./store-db": {
+      "types": "./dist/store-db/index.d.ts",
+      "import": "./dist/store-db/index.js"
+    },
+    "./ownership": {
+      "types": "./dist/ownership.d.ts",
+      "import": "./dist/ownership.js"
+    },
+    "./ownership/adoption": {
+      "types": "./dist/ownership/adoption.d.ts",
+      "import": "./dist/ownership/adoption.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "catalog:"
+  },
+  "devDependencies": {
+    "@platform-modules/commerce-catalog": "workspace:*",
+    "@electric-sql/pglite": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:"
+  }
+}

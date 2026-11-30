@@ -1,0 +1,124 @@
+# @platform-modules/uploads
+
+Validation leaves and thin R2 adapters for Workers hosts. Each capability is a separate subpath — no root export.
+
+## Subpaths
+
+- `uploads/magic-bytes` — header-only MIME detection (JPEG/PNG/WebP/AVIF/GIF; rejects SVG/HTML/script; strict AVIF brand)
+- `uploads/image-dimensions` — PNG/WebP/JPEG dimension parse from headers
+- `uploads/size-limit` — `assertSizeLimit(bytes, limit)`
+- `uploads/quota` — pure `checkStorageQuota(used, req, limit)`
+- `uploads/presign-s3compat` — `presignR2Put` via aws4fetch (peer)
+- `uploads/r2-binding` — `putObject` over native `R2Bucket`
+
+## Direct-PUT bypass contract
+
+A presigned browser PUT uploads straight to R2; the worker never sees the bytes. That path bypasses `magic-bytes`, `size-limit`, and `checkStorageQuota` (SigV4 query signing cannot enforce content-length-range).
+
+**Pre-issue (before minting the URL):** the host MUST call `checkStorageQuota(used, req, limit)` and refuse to issue when over quota. Bytes land in R2 on PUT — a post-upload quota check is after the side effect.
+
+**Post-upload (HEAD + range-GET first bytes):** the host MUST run `detectMimeFromMagicBytes` on the fetched header and assert size out-of-band, or route through a proxy/direct-POST flow where the worker sees the bytes. Objects are untrusted until this runs.
+
+**Content-Type binding is not spoof-protection.** `presignR2Put` pins the declared type in the signature only; clients can still PUT mismatched bytes. Binding lands in `X-Amz-SignedHeaders` or it is a no-op.
+
+
+## Multipart storage (experimental0.x)
+
+`@platform-modules/uploads/multipart-storage` defines the provider-neutral
+`MultipartStorageAdapter` port and its reference/part/error contracts.
+`@platform-modules/uploads/multipart-r2` implements it with an injected native
+R2 binding. `@platform-modules/uploads/multipart-memory` is a bounded test double
+using a supplied ordinary storage adapter, not durable production state.
+
+```ts
+import { createR2MultipartStorage } from '@platform-modules/uploads/multipart-r2'
+import { isMultipartStorageError } from '@platform-modules/uploads/multipart-storage'
+
+const multipart = createR2MultipartStorage({ bucket: env.MEDIA })
+// Host authorization, exact-key ownership and quota reservation happen first.
+const upload = await multipart.create(exactOwnedKey, {
+  contentType: validatedContentType,
+  cacheControl: 'private, no-store',
+})
+// Persist this reference privately. Do not accept arbitrary client key/uploadId.
+const part = await multipart.uploadPart(upload, partNumber, boundedRequestBody)
+// Persist the returned opaque receipt with the host's verified actual byte count.
+try {
+  const object = await multipart.complete(upload, orderedAcknowledgedParts)
+  // Recheck ownership and object size/content before host DB adoption.
+} catch (error) {
+  if (!isMultipartStorageError(error)) throw error
+  // A failed response is not proof that completion failed. Retain the reference
+  // and reconcile existing-object state; never automatically abort or recreate.
+  throw error
+}
+// An explicit user cancellation can await multipart.abort(upload) while pending.
+```
+
+There are no automatic retries, whole-object reads, hidden HEAD calls, transient
+credentials or automatic cleanup. The R2 adapter forwards stream identity.
+Invalid keys/references, part numbers or completion lists fail before backend
+operations. Provider errors become typed generic errors without private payloads.
+
+The host owns supported file size, actual per-part byte limits, uniform non-final
+part sizes, content validation, session expiry, actor/parent/tier ownership,
+persistent progress and uncertain-outcome recovery. The adapter does not create
+an HTTP endpoint, quota ledger, upload scheduler or permissions model. It never
+claims a reference proves that a pending upload still exists.
+
+For tests, compose `createMemoryMultipartStorage({storage: createMemoryStorage(),
+maxBufferedBytes: 1024, maxPendingUploads: 2})`. The bounds cover pending uploaded
+parts and reservations; the supplied completed-object store has its own lifetime.
+This deliberately buffers test bytes and is not a Worker large-file runtime.
+Concurrent operations on the same pending upload are refused instead of silently
+racing completion; failed completion preserves its acknowledged parts.
+
+The R2 subpath uses the optional type-only `@cloudflare/workers-types` peer to
+match native stream declarations. The neutral port and memory adapter need no
+Cloudflare types or runtime SDK; the adapter preserves body identity.
+
+## Bounded native PostgreSQL object storage
+
+```ts
+import { createPostgresStorage, postgresStorageSchema } from '@platform-modules/uploads/storage-postgres'
+
+// Compose postgresStorageSchema into the host's normal generated migration first.
+const objects = createPostgresStorage(db, { namespace: 'product-images', maxObjectBytes: 5 * 1024 * 1024 })
+await objects.put('image-id.png', validatedBytes, { contentType: 'image/png' })
+```
+
+This optional backend implements `ObjectStorageAdapter`: put/get/head/delete/list, not
+presigned URLs. It captures the namespace and explicit write cap once, stores binary bytes
+and metadata in one atomic native row, and respects a supplied transaction's lifetime and
+rollback. It does not open a connection, migrate on import, approve an upload or decide who
+may read a product's image. Use the existing MIME/dimension/size/quota leaves and actual host
+ownership checks before storage/adoption. The maximum native object is16MiB; this is a bounded
+reference backend, not the500MiB multipart provider or a large-blob throughput claim.
+
+`pushPostgresStorageSchema(q)` is explicit idempotent native DDL for module conformance or
+simple consumers. Applications may instead export `postgresStorageSchema` to their regular
+migration generator. Literal prefix pages use stable C-collated key order and return metadata
+only. Missing exact keys return null; backend/corrupt-byte failures remain safe StorageError
+failures. Lowering a future write cap does not hide existing bounded stored objects.
+
+ReadableStream bodies must emit positive-length Uint8Array chunks and terminate; a stream
+that closes without chunks creates an empty object. Byte caps are charged on actual data,
+not headers. The adapter cancels/relinquishes malformed or excessive streams before any
+write. A failed acknowledgement does not cause the adapter to retry or delete another source.
+
+## Optional object generations
+
+`StorageObjectHead` (including get/list results), `PutResult`, native R2 put
+results and multipart completion can carry `version?: string`. This is an opaque
+backend-issued per-write generation scoped to the adapter namespace and exact key.
+R2 forwards it from the same operation as the metadata/body; no extra HEAD, read
+or retry is added. An omitted version stays absent. A supplied empty or non-string
+version fails with safe `StorageError('backend')`, or
+`MultipartStorageError('backend', 'complete', ...)` for multipart completion.
+
+A version is not an ETag, content hash, timestamp, authorization token or a
+historical-read capability. Memory/native PostgreSQL adapters may omit it.
+Existing consumers can ignore this optional metadata. A host requiring generation
+binding must reject absence, compare the expected version with the actual get
+result, compute its own exact content digest, and retain ownership/content-revision
+fencing. Upload admission, moderation and conditional-write policy remain host-owned.

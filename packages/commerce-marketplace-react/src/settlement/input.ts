@@ -1,0 +1,39 @@
+import type { SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput, SellerListInput } from '@platform-modules/commerce-marketplace/settlement'
+import type { SellerWorkspaceRequest } from './types.js'
+import { address, cursor } from './revive.js'
+import { invalid } from './errors.js'
+import * as v from './value.js'
+
+function page(value: unknown): SellerListInput {
+  const row = v.object(value), next = row.cursor === undefined ? undefined : cursor(row.cursor)
+  if (next === null) invalid()
+  return { limit: v.integer(row.limit, 100, 1), ...(next === undefined ? {} : { cursor: next }) }
+}
+export function readInput(value: SellerWorkspaceRequest): SellerWorkspaceRequest {
+  const row = v.object(v.copied(value))
+  return { ...(row.earnings === undefined ? {} : { earnings: page(row.earnings) }), ...(row.payouts === undefined ? {} : { payouts: page(row.payouts) }) }
+}
+export function application(value: SellerApplicationInput): SellerApplicationInput {
+  const row = v.object(v.copied(value))
+  return { operationId: v.text(row.operationId, 128), name: v.text(row.name, 512) }
+}
+export function payout(value: RequestSellerPayoutInput): RequestSellerPayoutInput {
+  const row = v.object(v.copied(value)), amountMinor = v.money(row.amountMinor)
+  if (amountMinor === 0n) invalid()
+  return { operationId: v.text(row.operationId, 128), currency: v.currency(row.currency), amountMinor }
+}
+export function shipping(value: SellerShippingInput): SellerShippingInput {
+  const row = v.object(v.copied(value))
+  const services = v.array(row.services, 64).map(value => {
+    const item = v.object(value)
+    const result: SellerShippingInput['services'][number] = { id: v.text(item.id, 128),
+      method: v.choice(item.method, ['delivery', 'pickup'] as const), currency: v.currency(item.currency),
+      priceMode: v.choice(item.priceMode, ['inclusive', 'exclusive'] as const), amountMinor: v.money(item.amountMinor),
+      freeThresholdMinor: v.nullable(item.freeThresholdMinor, v.money), countries: v.array(item.countries, 64).map(country => v.text(country, 2)) }
+    if (item.pickupLocationId !== undefined) result.pickupLocationId = v.text(item.pickupLocationId, 128)
+    if (!result.countries.length || result.countries.some(country => !/^[A-Z]{2}$/.test(country))) invalid()
+    return result
+  })
+  if (!services.length || new Set(services.map(item => item.id)).size !== services.length) invalid()
+  return { origin: address(row.origin), services }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "@platform-modules/affiliate",
+  "version": "0.3.4",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/affiliate"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.js"
+    },
+    "./fraud": {
+      "types": "./dist/fraud/index.d.ts",
+      "import": "./dist/fraud/index.js"
+    },
+    "./security": {
+      "types": "./dist/security/index.d.ts",
+      "import": "./dist/security/index.js"
+    },
+    "./payouts": {
+      "types": "./dist/payouts.d.ts",
+      "import": "./dist/payouts.js"
+    },
+    "./programs": {
+      "types": "./dist/programs.d.ts",
+      "import": "./dist/programs.js"
+    },
+    "./conversions": {
+      "types": "./dist/conversions.d.ts",
+      "import": "./dist/conversions.js"
+    },
+    "./welcome": {
+      "types": "./dist/welcome.d.ts",
+      "import": "./dist/welcome.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^",
+    "@platform-modules/ledger": "workspace:^",
+    "@platform-modules/billing": "workspace:^",
+    "@platform-modules/util": "workspace:^"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@platform-modules/db": "workspace:*",
+    "@platform-modules/ledger": "workspace:*",
+    "@electric-sql/pglite": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:"
+  },
+  "optionalDependencies": {
+    "@platform-modules/commerce-promotions": "workspace:^"
+  }
+}

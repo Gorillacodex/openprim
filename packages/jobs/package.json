@@ -1,0 +1,76 @@
+{
+  "name": "@platform-modules/jobs",
+  "version": "0.1.2",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/jobs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./cf-queues": {
+      "types": "./dist/cf-queues.d.ts",
+      "import": "./dist/cf-queues.js"
+    },
+    "./db-poll": {
+      "types": "./dist/db-poll.d.ts",
+      "import": "./dist/db-poll.js"
+    },
+    "./outbox": {
+      "types": "./dist/outbox.d.ts",
+      "import": "./dist/outbox.js"
+    },
+    "./do-runner": {
+      "types": "./dist/do-runner.d.ts",
+      "import": "./dist/do-runner.js"
+    },
+    "./db-poll/leases": {
+      "types": "./dist/leased-poll.d.ts",
+      "import": "./dist/leased-poll.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:cf": "vitest run --config vitest.cloudflare.config.ts"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": ">=4 <6",
+    "drizzle-orm": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@platform-modules/db": "workspace:*",
+    "@cloudflare/workers-types": "catalog:",
+    "@electric-sql/pglite": "catalog:",
+    "@standard-schema/spec": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "@tooling/vitest-config": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "@types/node": "22.20.1",
+    "vitest": "catalog:",
+    "@cloudflare/vitest-pool-workers": "catalog:"
+  }
+}

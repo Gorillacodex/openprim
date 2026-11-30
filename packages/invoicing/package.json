@@ -1,0 +1,67 @@
+{
+  "name": "@platform-modules/invoicing",
+  "version": "0.5.3",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/invoicing"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./morning": {
+      "types": "./dist/morning/index.d.ts",
+      "import": "./dist/morning/index.js"
+    },
+    "./issuers": {
+      "types": "./dist/issuers.d.ts",
+      "import": "./dist/issuers.js"
+    },
+    "./documents": {
+      "types": "./dist/documents.d.ts",
+      "import": "./dist/documents.js"
+    },
+    "./morning/read": {
+      "types": "./dist/morning/read.d.ts",
+      "import": "./dist/morning/read.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform-modules/db": "workspace:^"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@platform-modules/db": "workspace:*",
+    "@electric-sql/pglite": "catalog:",
+    "@tooling/tsdown-config": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "optionalDependencies": {
+    "@platform-modules/util": "workspace:^",
+    "@platform-modules/tax": "workspace:^",
+    "@platform-modules/billing": "workspace:^"
+  }
+}

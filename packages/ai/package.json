@@ -1,0 +1,69 @@
+{
+  "name": "@platform-modules/ai",
+  "version": "0.6.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/ai"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./openai-compat": {
+      "types": "./dist/openai-compat.d.ts",
+      "import": "./dist/openai-compat.js"
+    },
+    "./anthropic": {
+      "types": "./dist/anthropic.d.ts",
+      "import": "./dist/anthropic.js"
+    },
+    "./google": {
+      "types": "./dist/google.d.ts",
+      "import": "./dist/google.js"
+    },
+    "./mock": {
+      "types": "./dist/mock.d.ts",
+      "import": "./dist/mock.js"
+    },
+    "./pricing": {
+      "types": "./dist/pricing.d.ts",
+      "import": "./dist/pricing.js"
+    },
+    "./redact": {
+      "types": "./dist/redact.d.ts",
+      "import": "./dist/redact.js"
+    },
+    "./evaluation": {
+      "types": "./dist/evaluation.d.ts",
+      "import": "./dist/evaluation.js"
+    },
+    "./vercel-evaluation": {
+      "types": "./dist/vercel-evaluation.d.ts",
+      "import": "./dist/vercel-evaluation.js"
+    },
+    "./systemone-evaluation": {
+      "types": "./dist/systemone-evaluation.d.ts",
+      "import": "./dist/systemone-evaluation.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && node tests/check-packed-consumer.mjs"
+  },
+  "devDependencies": {
+    "@tooling/tsdown-config": "workspace:*",
+    "tsdown": "catalog:",
+    "vitest": "catalog:",
+    "@types/node": "22.20.1",
+    "typescript": "catalog:"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@platform-modules/{{name}}",
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openprim/openprim.git",
+    "directory": "packages/{{name}}"
+  },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }{{#each capList}},
+    "./{{this}}": { "types": "./dist/{{this}}.d.ts", "import": "./dist/{{this}}.js" }{{/each}}
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsdown", "test": "vitest run", "typecheck": "tsc --noEmit" },
+  "devDependencies": {
+    "@tooling/tsdown-config": "workspace:*",
+    "tsdown": "catalog:",
+    "vitest": "catalog:",
+    "typescript": "catalog:"
+  }
+}

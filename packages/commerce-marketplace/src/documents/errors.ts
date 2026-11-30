@@ -1,0 +1,49 @@
+import { isPromotionLifecycleError } from '@platform-modules/commerce-promotions/lifecycle'
+import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isInvoiceIssuerError } from '@platform-modules/invoicing/issuers'
+import { isInvoiceDocumentError } from '@platform-modules/invoicing/documents'
+import { isPurchaseError } from '@platform-modules/commerce-checkout/purchase'
+import { isOrderFinanceError } from '@platform-modules/commerce-orders/finance'
+import { isSellerSettlementError } from '../settlement/errors.js'
+
+const statuses = {
+  MARKETPLACE_DOCUMENT_INVALID_INPUT: 422, MARKETPLACE_DOCUMENT_NOT_FOUND: 404,
+  MARKETPLACE_DOCUMENT_FORBIDDEN: 403, MARKETPLACE_DOCUMENT_CONFLICT: 409,
+  MARKETPLACE_DOCUMENT_UNCONFIGURED: 409, MARKETPLACE_DOCUMENT_NOT_PAID: 409,
+  MARKETPLACE_DOCUMENT_UNREPRESENTABLE: 422, MARKETPLACE_DOCUMENT_INTEGRITY: 500,
+} as const
+export type MarketplaceDocumentErrorCode = keyof typeof statuses
+export class MarketplaceDocumentError extends Error {
+  override readonly name = 'MarketplaceDocumentError'
+  readonly httpStatus: number
+  constructor(readonly code: MarketplaceDocumentErrorCode, readonly field?: string) {
+    super(code); this.httpStatus = statuses[code]
+  }
+}
+export function isMarketplaceDocumentError(error: unknown): error is MarketplaceDocumentError {
+  if (!error || typeof error !== 'object') return false
+  const value = error as Record<string, unknown>
+  return value.name === 'MarketplaceDocumentError' && typeof value.code === 'string' && Object.hasOwn(statuses, value.code)
+    && value.httpStatus === statuses[value.code as MarketplaceDocumentErrorCode] && typeof value.message === 'string'
+}
+export function invalid(field: string): never { throw new MarketplaceDocumentError('MARKETPLACE_DOCUMENT_INVALID_INPUT', field) }
+export function integrity(condition: boolean): asserts condition { if (!condition) throw new MarketplaceDocumentError('MARKETPLACE_DOCUMENT_INTEGRITY') }
+export async function safely<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work() }
+  catch (error) {
+    if (isMarketplaceDocumentError(error) || isTransactionCapabilityError(error) || isInvoiceIssuerError(error)
+      || isInvoiceDocumentError(error) || isPurchaseError(error) || isOrderFinanceError(error) || isSellerSettlementError(error)
+      || isPromotionLifecycleError(error)) throw error
+    throw new MarketplaceDocumentError('MARKETPLACE_DOCUMENT_INTEGRITY')
+  }
+}
+export function copied<T>(work: () => T): T {
+  try { return work() }
+  catch (error) {
+    if (isSellerSettlementError(error) && error.code === 'SELLER_INVALID_INPUT') invalid(error.field ?? 'input')
+    throw error
+  }
+}
+export function stored<T>(work: () => T): T {
+  try { return work() } catch { throw new MarketplaceDocumentError('MARKETPLACE_DOCUMENT_INTEGRITY') }
+}

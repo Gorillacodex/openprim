@@ -1,0 +1,13 @@
+# @platform-modules/uploads-react
+
+## 0.1.1
+
+### Patch Changes
+
+- 56f7dc4: Constrain the media-library upload control to its host container so narrow admin surfaces do not overflow horizontally.
+
+## 0.1.0
+
+### Minor Changes
+
+- 5824112: Add the controlled `editor-widget` public subpath with accessible formatting, sandboxed preview, typed media insertion, and structural widget errors. Keep external controlled document replacement silent and outside undo history.

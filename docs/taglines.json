@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "description": "Short descriptions keyed by module ID."
+  },
+  "modules": {
+    "util": "Crypto, tokens and IDs — zero-dependency primitives.",
+    "db": "A typed, driver-agnostic database contract.",
+    "record-store": "Durable append-and-list record storage.",
+    "i18n": "Translation lookup and locale routing.",
+    "auth": "Sessions, passwords and sign-in.",
+    "mail": "Transactional email behind a provider adapter.",
+    "cache": "Key-value caching with swappable stores.",
+    "jobs": "Background jobs and scheduling.",
+    "tenancy": "Multi-tenant isolation and scoping.",
+    "seo": "Page metadata and structured data.",
+    "realtime": "Live channels and presence.",
+    "notifications": "Multi-channel user notifications.",
+    "uploads": "File uploads to object storage.",
+    "ledger": "Double-entry balances and entries.",
+    "tax": "Tax-rate resolution, inclusive or exclusive.",
+    "billing": "Subscriptions, charges and plans.",
+    "audit": "A tamper-evident activity log.",
+    "ai": "LLM completions behind a provider adapter.",
+    "content": "Posts, pages, taxonomy and feeds.",
+    "comments": "Threaded comments and moderation.",
+    "search": "Full-text search and faceted filters.",
+    "entitlements": "Plan limits and feature gates.",
+    "marketing": "Campaigns and broadcasts.",
+    "affiliate": "Referrals, commissions and payouts.",
+    "invoicing": "Invoice generation and dispatch.",
+    "helpdesk": "Tickets and a support inbox.",
+    "ui-tokens": "Themeable design tokens.",
+    "ui-primitives": "Accessible headless components.",
+    "ui-editor": "A rich-text editing surface.",
+    "i18n-react": "React bindings for i18n.",
+    "realtime-react": "React hooks for realtime.",
+    "content-react": "React bindings for content."
+  }
+}

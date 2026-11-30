@@ -1,0 +1,38 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "src/schema.ts",
+    "src/migrate.ts",
+    "src/types.ts",
+    "src/errors.ts",
+    "src/internal/post-movement.ts",
+    "src/internal/pg-harness.ts",
+    "src/internal/public-helpers.ts",
+    "src/post-receipt.ts",
+    "src/post-issue.ts",
+    "src/post-adjustment.ts",
+    "src/transfer-stock.ts",
+    "src/reverse-movement.ts",
+    "src/record-count.ts",
+    "src/reads/on-hand-valuation.ts",
+    "src/reads/cogs-movements.ts",
+    "src/index.ts",
+    "src/test-helpers.ts",
+    "src/schema.test.ts",
+    "src/migrate.test.ts",
+    "src/errors.test.ts",
+    "src/internal/post-movement.test.ts",
+    "src/post-receipt.test.ts",
+    "src/post-issue.test.ts",
+    "src/post-adjustment.test.ts",
+    "src/transfer-stock.test.ts",
+    "src/reverse-movement.test.ts",
+    "src/record-count.test.ts",
+    "src/reads/on-hand-valuation.test.ts",
+    "src/reads/cogs-movements.test.ts",
+    "src/index.test.ts"
+  ],
+  "compilerOptions": {
+    "types": ["node"]
+  }
+}

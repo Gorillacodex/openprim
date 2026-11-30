@@ -1,0 +1,105 @@
+# @platform-modules/ledger
+
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [44d1826]
+  - @platform-modules/db@0.8.0
+
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [0f39d07]
+- Updated dependencies [9dd4758]
+  - @platform-modules/db@0.7.0
+
+## 0.3.1
+
+### Patch Changes
+
+- 5f61547: Declare composite foreign-key targets as native table unique constraints so standard generated PostgreSQL migrations create them before foreign keys. Preserve existing key names, columns and all financial operations.
+- Updated dependencies [04866bc]
+  - @platform-modules/db@0.6.0
+
+## 0.3.0
+
+### Minor Changes
+
+- c71b134: Add opt-in currency- and purpose-bound accounts, source-capped credit reversals and authentic spending reservations over the existing ledger and vesting mechanisms. Preserve explicit currency in guarded debit entries.
+
+## 0.2.4
+
+### Patch Changes
+
+- 2e832cc: Represent bigint wallet zero defaults as equivalent SQL literals so consumers can generate Drizzle migrations without BigInt serialization failures. Runtime bigint balances and accounting behavior are unchanged.
+
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [f498d41]
+  - @platform-modules/db@0.5.0
+
+## 0.2.2
+
+### Patch Changes
+
+- 1fd8651: Make the D1 atomicity capability truthful and stop advertising an interactive transaction the driver does not have.
+
+  `@platform-modules/db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
+
+  The transaction handle splits in two: `Transaction<S>` is now the dialect-neutral mutation handle (`execute()` only), while the Postgres query-builder surface (`select`/`insert`/`update`/`delete`) lives on `PostgresTransaction<S>`. Callers that use query builders inside a transaction must type against `PostgresTransaction<S>`.
+
+  `withTransactionIdentity` becomes public API. It was marked internal, yet every package's real-Postgres harness needs it to produce a value satisfying `TransactionalDatabase`, and three packages had resorted to importing it through a relative path into `db/src` — which breaks the moment these packages are consumed as published `dist`. Consumers that build their own driver client now have a supported way to brand it.
+
+  Every downstream consumer is migrated: transaction parameters re-annotated, PG test harnesses branded through the public helper or rebuilt on the first-party adapters, and `PgliteTransactionalDatabase` now declares the `$client` the driver actually attaches.
+
+  Two latent defects surfaced and are fixed, both the same shape — code reading one result shape through a cast that hid the mismatch from the compiler:
+
+  - `@platform-modules/content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
+  - `@platform-modules/affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
+
+  Both now normalize both shapes rather than casting to one: `execute()` yields a plain row array inside a platform-wrapped transaction and the driver's `{ rows }` envelope on an unwrapped handle, and consuming code must tolerate either.
+
+  Breaking at the seam, released as minor: these packages are pre-1.0.0 and stay 0.x until the deliberate public release.
+- Updated dependencies [1fd8651]
+  - @platform-modules/db@0.4.0
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [df32439]
+  - @platform-modules/db@0.3.0
+
+## 0.2.0
+
+### Minor Changes
+
+- 82fa39c: Add a non-negative carried-debt vesting bucket that offsets future matured earnings, exposes derived net position, and rejects premature promotion.
+
+## 0.1.0
+
+### Minor Changes
+
+- 1c03aba: Add `/vesting` subpath — maturity-wallet vesting projection (Path-V): `accrueVesting`, `promoteEntries`, `recomputeWithdrawable`, `setEntryWithdrawableAt`, `getVesting`, the `walletVesting`/`ledgerEntryVesting` tables, and the structural `VestingInvariantError`/`isVestingInvariantError` guard. Core barrel unchanged.
+- 70435a5: Add opt-in `/vesting` subpath: `wallet_vesting` companion table + `accrueVesting`, `promoteEntries`, `recomputeWithdrawable`, `setEntryWithdrawableAt`, `getVesting`. The maturity-wallet projection (pending/matured/withdrawable buckets + maturation sweep) now lives here as a ledger-owned opt-in capability so consumers no longer hand-roll divergent wallet tables.
+
+  Core is additive and non-breaking: `appendEntry` and `debitWithRead` now also return the inserted entry id (`{ inserted }` → `{ inserted, id: string | null }`, `id` non-null iff a row was inserted). `debit`/`getBalance` are unchanged. First consumer: `@platform-modules/affiliate`.
+
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies [f895518]
+  - @platform-modules/db@0.2.0
+
+## 0.0.1
+
+### Patch Changes
+
+- d72b1ba: Initial publish — first versioned release.
+- Updated dependencies [d72b1ba]
+  - @platform-modules/db@0.0.1

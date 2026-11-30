@@ -1,0 +1,76 @@
+# ============================================================================
+# Secrets — NEVER commit. Tokens live in .secrets/ (untracked).
+# These are git-level only; npm publish is separately locked by files:["dist"].
+# ============================================================================
+.secrets/
+.env
+.env.*
+!.env.example
+*.token
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+credentials.json
+
+# Cloudflare Workers local secrets (wrangler)
+.dev.vars
+.dev.vars.*
+.wrangler/
+
+# npm auth: keep ONLY the committed root scope-routing .npmrc (no token in it).
+# Any nested/stray .npmrc is ignored so a token can never sneak in via one.
+.npmrc
+!/.npmrc
+
+# ============================================================================
+# Dependencies
+# ============================================================================
+node_modules/
+.pnpm-store/
+
+# ============================================================================
+# Build output — built on demand / in CI, never committed (published from dist)
+# ============================================================================
+dist/
+*.tsbuildinfo
+*.tgz
+
+# ============================================================================
+# Caches & coverage
+# ============================================================================
+.turbo/
+coverage/
+.vitest/
+
+# ============================================================================
+# Logs
+# ============================================================================
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# ============================================================================
+# Temp
+# ============================================================================
+tmp/
+tmp-*.mjs
+*.tmp
+
+# ============================================================================
+# OS / editor junk (git = runtime only, no editor configs)
+# ============================================================================
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+.worktrees/
+
+# Local notes and work artifacts
+.provenance/
+# slopgate runtime telemetry
+.slopgate/stats.jsonl
+/.pnpm-runtime/

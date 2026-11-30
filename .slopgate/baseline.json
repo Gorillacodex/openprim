@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "generated": "2026-07-09T08:04:52.677Z",
+  "entries": {
+    "688259353ebfa027": {
+      "ruleId": "ts-suppress-added",
+      "file": "packages/db/src/index.test-d.ts"
+    },
+    "a7458762e28a070a": {
+      "ruleId": "inner-html-assignment",
+      "file": "packages/i18n-react/src/index.test.tsx"
+    },
+    "f337f276797d5fc4": {
+      "ruleId": "as-any-cast",
+      "file": "packages/db/src/locking.ts"
+    },
+    "ff80c23ac4919413": {
+      "ruleId": "ts-suppress-added",
+      "file": "packages/db/src/postgres/neon-http.test-d.ts"
+    }
+  }
+}
