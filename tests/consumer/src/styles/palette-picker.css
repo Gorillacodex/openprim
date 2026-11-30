@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@source "../../../../packages/ui-primitives/src/**/*.{ts,tsx}";
+@import "@platform-modules/ui-tokens/base.css";
+@import "@platform-modules/ui-tokens/theme.css";

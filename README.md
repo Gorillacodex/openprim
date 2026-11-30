@@ -25,7 +25,10 @@ JS
 Use the Node.js version in `.nvmrc` and the pnpm version in `package.json`.
 If you extracted a source archive, run `git init` in its root before running the checks.
 
+The [consumer harness](tests/consumer/) builds a fixture site and checks that the packages work together. Install Chromium for the Playwright tests before running the gate.
+
 ```sh
+pnpm --filter @openprim/consumer-tests exec playwright install chromium
 pnpm gate
 ```
 

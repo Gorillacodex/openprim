@@ -4,7 +4,7 @@
 
 ### Patch Changes
 
-- e47b1d8: `astryx/positioning`: place the layer's layout box, not its transformed box. Astryx layers scale in while they open; measuring the bounding rect mid-animation shifted wide popovers (the PDF2HTML Library status filter) left by up to the scale difference in Firefox 140. It also follows an anchor that moves without a scroll or resize event (layout shifts, scroll locks), as native anchor positioning does.
+- e47b1d8: `astryx/positioning` uses the layer's layout box. Measuring the transformed box during the opening animation shifted wide popovers in Firefox 140. The fallback also tracks anchor movement during layout shifts and scroll locks.
 
 ## 0.8.0
 

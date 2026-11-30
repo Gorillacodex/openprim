@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -72,7 +72,10 @@ function reasonForSpecifier(specifier) {
 
 export function findViolations(root = ROOT) {
   const violations = []
-  for (const file of walk(join(root, 'packages'))) {
+  const files = walk(join(root, 'packages'))
+  const consumerSource = join(root, 'tests/consumer/src')
+  if (existsSync(consumerSource)) walk(consumerSource, files)
+  for (const file of files) {
     const rel = relative(root, file).split('\\').join('/')
     if (rel.startsWith('packages/ui-primitives/')) continue
     const source = readFileSync(file, 'utf8')

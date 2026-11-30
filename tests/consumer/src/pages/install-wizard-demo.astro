@@ -1,0 +1,1160 @@
+---
+import '@platform-modules/ui-tokens/base.css';
+
+const csrf = 'demo-csrf-token';
+const defaultLocale = 'en';
+const SUPPORTED_LOCALES = [
+  { code: 'en', label: 'English' },
+  { code: 'fr', label: 'French (Français)' },
+  { code: 'es', label: 'Spanish (Español)' },
+];
+const appearanceOptions = {
+  palettes: [
+    {
+      id: 'default',
+      name: 'Default',
+      colors: {
+        light: { bg: '#ffffff', surface: '#f5f5f5', fg: '#111111', fgMuted: '#666666', accent: '#3b82f6', accentFg: '#ffffff', border: '#e5e7eb' },
+        dark: { bg: '#111111', surface: '#1f2937', fg: '#f9fafb', fgMuted: '#9ca3af', accent: '#60a5fa', accentFg: '#111111', border: '#374151' },
+      },
+    },
+  ],
+  themes: [{ id: 'default', name: 'Default', bodyFont: 'sans' as const }],
+  defaults: { paletteId: 'default', themeId: 'default', mode: 'light' as const },
+};
+
+const t = (key: string, vars?: Record<string, string | number>): string => {
+  if (!vars) return key;
+  return Object.entries(vars).reduce((s, [k, v]) => s.replace(`__${k.toUpperCase()}__`, String(v)), key);
+};
+
+const STEPS = [
+  { title: t('install.wizard.step.language.title'), lead: t('install.wizard.step.language.lead') },
+  { title: t('install.wizard.step.identity.title'), lead: t('install.wizard.step.identity.lead') },
+  { title: t('install.wizard.step.admin.title'), lead: t('install.wizard.step.admin.lead') },
+  { title: t('install.wizard.step.appearance.title'), lead: t('install.wizard.step.appearance.lead') },
+  { title: t('install.wizard.step.setup.title'), lead: t('install.wizard.step.setup.lead') },
+  { title: t('install.wizard.step.review.title'), lead: t('install.wizard.step.review.lead') },
+];
+
+const clientStrings = {
+  continue: t('install.wizard.action.continue'),
+  back: t('install.wizard.action.back'),
+  finish: t('install.wizard.action.finish'),
+  stepOfTemplate: t('install.wizard.step_of', { step: '__STEP__', total: '__TOTAL__' }),
+  modeLight: t('install.wizard.mode.light'),
+  modeDark: t('install.wizard.mode.dark'),
+  modeSystem: t('install.wizard.mode.system'),
+  errorTitleRequired: t('install.wizard.error.title_required'),
+  errorEmailInvalid: t('install.wizard.error.email_invalid'),
+  errorPasswordShort: t('install.wizard.error.password_short'),
+  errorFormGeneric: t('install.wizard.error.form_generic'),
+  errorNetwork: t('install.wizard.error.network'),
+  errorConflict: t('install.wizard.error.conflict'),
+  setupManual: t('install.wizard.setup.manual'),
+  setupAgent: t('install.wizard.setup.agent'),
+  reviewLanguage: t('install.wizard.review.language'),
+  reviewSiteTitle: t('install.wizard.review.site_title'),
+  reviewTagline: t('install.wizard.review.tagline'),
+  reviewAdminEmail: t('install.wizard.review.admin_email'),
+  reviewAppearance: t('install.wizard.review.appearance'),
+  reviewSetupMethod: t('install.wizard.review.setup_method'),
+  reviewDefault: t('install.wizard.review.default'),
+  reviewEmpty: t('install.wizard.review.empty'),
+  previewSiteFallback: t('install.wizard.preview.site_fallback'),
+};
+---
+
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Install wizard template demo</title>
+  </head>
+  <body class="install-body">
+    <main>
+<div class="install-shell">
+  <div class="install-panel">
+    <header class="install-header">
+      <p class="install-eyebrow" id="install-step-label">{t('install.wizard.step_of', { step: '1', total: String(STEPS.length) })}</p>
+      <h1 class="install-title" id="install-step-title" tabindex="-1">{STEPS[0]?.title ?? ''}</h1>
+      <p class="install-lead" id="install-step-lead">{STEPS[0]?.lead ?? ''}</p>
+    </header>
+
+    <form id="install-form" class="install-form" novalidate>
+      <input type="hidden" name="csrf" value={csrf} />
+
+      <section class="install-step" data-step="1">
+        <div class="install-field">
+          <label class="install-label" for="locale">{t('install.wizard.field.locale')}</label>
+          <select
+            class="install-input"
+            id="locale"
+            name="locale"
+            autocomplete="language"
+            aria-describedby="locale-error"
+          >
+            {SUPPORTED_LOCALES.map(({ code, label }) => (
+              <option value={code} selected={code === defaultLocale}>{label}</option>
+            ))}
+          </select>
+          <p class="install-error" id="locale-error" hidden></p>
+        </div>
+      </section>
+
+      <section class="install-step" data-step="2" hidden>
+        <div class="install-field">
+          <label class="install-label" for="siteTitle">{t('install.wizard.field.site_title')}</label>
+          <input
+            class="install-input"
+            id="siteTitle"
+            name="siteTitle"
+            type="text"
+            required
+            maxlength="100"
+            autocomplete="organization"
+            aria-describedby="siteTitle-error"
+          />
+          <p class="install-error" id="siteTitle-error" hidden></p>
+        </div>
+        <div class="install-field">
+          <label class="install-label" for="tagline">{t('install.wizard.field.tagline')}</label>
+          <input
+            class="install-input"
+            id="tagline"
+            name="tagline"
+            type="text"
+            maxlength="200"
+            aria-describedby="tagline-error"
+          />
+          <p class="install-error" id="tagline-error" hidden></p>
+        </div>
+      </section>
+
+      <section class="install-step" data-step="3" hidden>
+        <div class="install-field">
+          <label class="install-label" for="adminEmail">{t('install.wizard.field.admin_email')}</label>
+          <input
+            class="install-input"
+            id="adminEmail"
+            name="adminEmail"
+            type="email"
+            required
+            autocomplete="username"
+            aria-describedby="adminEmail-error"
+          />
+          <p class="install-error" id="adminEmail-error" hidden></p>
+        </div>
+        <div class="install-field">
+          <label class="install-label" for="adminPassword">{t('install.wizard.field.admin_password')}</label>
+          <input
+            class="install-input"
+            id="adminPassword"
+            name="adminPassword"
+            type="password"
+            required
+            minlength="12"
+            autocomplete="new-password"
+            aria-describedby="adminPassword-error"
+          />
+          <p class="install-error" id="adminPassword-error" hidden></p>
+        </div>
+      </section>
+
+      <section class="install-step" data-step="4" hidden>
+        <fieldset class="install-fieldset">
+          <legend class="install-label">{t('install.wizard.field.palette')}</legend>
+          <div class="install-palette-options">
+            {appearanceOptions.palettes.map((palette) => (
+              <label class="install-radio install-palette-option">
+                <input
+                  type="radio"
+                  name="paletteId"
+                  value={palette.id}
+                  checked={palette.id === appearanceOptions.defaults.paletteId}
+                />
+                <span class="install-palette-name">{palette.name}</span>
+                <span class="install-palette-chip" aria-hidden="true">
+                  {(Object.values(palette.colors.light) as string[]).slice(0, 4).map((color) => (
+                    <span class="install-palette-chip-swatch" style={`--swatch: ${color}`}></span>
+                  ))}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset class="install-fieldset">
+          <legend class="install-label">{t('install.wizard.field.mode')}</legend>
+          <div class="install-mode-options">
+            <label class="install-radio">
+              <input
+                type="radio"
+                name="mode"
+                value="light"
+                checked={appearanceOptions.defaults.mode === 'light'}
+              />
+              <span>{t('install.wizard.mode.light')}</span>
+            </label>
+            <label class="install-radio">
+              <input
+                type="radio"
+                name="mode"
+                value="dark"
+                checked={appearanceOptions.defaults.mode === 'dark'}
+              />
+              <span>{t('install.wizard.mode.dark')}</span>
+            </label>
+            <label class="install-radio">
+              <input
+                type="radio"
+                name="mode"
+                value="system"
+                checked={appearanceOptions.defaults.mode === 'system'}
+              />
+              <span>{t('install.wizard.mode.system')}</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="install-field">
+          <label class="install-label" for="themeId">{t('install.wizard.field.theme')}</label>
+          <select class="install-input" id="themeId" name="themeId">
+            {appearanceOptions.themes.map((theme) => (
+              <option value={theme.id} selected={theme.id === appearanceOptions.defaults.themeId}>
+                {theme.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      <section class="install-step" data-step="5" hidden>
+        <fieldset class="install-fieldset">
+          <legend class="install-label">{t('install.wizard.setup.legend')}</legend>
+          <div class="install-setup-options">
+            <div class="install-setup-choice">
+              <label class="install-radio">
+                <input type="radio" name="setupMethod" value="manual" checked />
+                <span>
+                  {t('install.wizard.setup.manual_label')}
+                  <span class="install-recommended">{t('install.wizard.setup.recommended')}</span>
+                </span>
+              </label>
+              <p class="install-option-lead">{t('install.wizard.setup.manual_lead')}</p>
+            </div>
+            {/* OPT-IN: agent setup method — remove if not offering agent-assisted setup */}
+            <div class="install-setup-choice">
+              <label class="install-radio">
+                <input
+                  type="radio"
+                  name="setupMethod"
+                  value="agent"
+                  id="setup-method-agent"
+                  aria-controls="agent-panel"
+                  aria-expanded="false"
+                />
+                <span>{t('install.wizard.setup.agent_label')}</span>
+              </label>
+              <p class="install-option-lead">{t('install.wizard.setup.agent_lead')}</p>
+            </div>
+            <div id="agent-panel" class="install-agent-panel" hidden>
+              {/* HOST: fill in agent setup instructions */}
+            </div>
+            {/* END OPT-IN: agent setup method */}
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="install-step" data-step="6" hidden>
+        <p class="install-summary">{t('install.wizard.step.review.summary')}</p>
+        <dl class="install-review" id="install-review"></dl>
+      </section>
+
+      <p class="install-error install-error--form" id="form-error" role="alert" hidden></p>
+
+      <div class="install-actions">
+        <button type="button" class="install-back" id="install-back" hidden>{t('install.wizard.action.back')}</button>
+        <button type="button" class="install-primary" id="install-next">{t('install.wizard.action.continue')}</button>
+      </div>
+    </form>
+  </div>
+
+  {/* OPT-IN: appearance live-preview panel — remove this block if you don't need a live preview */}
+  <div class="install-preview-panel" aria-hidden="true">
+    <div class="install-preview-card" id="appearance-preview">
+      <div class="install-preview-chrome">
+        <span class="install-preview-nav-title" id="preview-nav-title">{t('install.wizard.preview.site_fallback')}</span>
+        <span class="install-preview-nav-dots" aria-hidden="true">
+          <span class="install-preview-nav-dot"></span>
+          <span class="install-preview-nav-dot"></span>
+          <span class="install-preview-nav-dot"></span>
+        </span>
+      </div>
+
+      <div class="install-preview-hero">
+        <p class="install-preview-site-title" id="preview-site-title">{t('install.wizard.preview.site_fallback')}</p>
+        <p class="install-preview-tagline" id="preview-tagline"></p>
+        <span class="install-preview-cta" tabindex="-1">{t('install.wizard.preview.cta')}</span>
+      </div>
+
+      <div class="install-preview-content">
+        <div class="install-preview-article">
+          <p class="install-preview-article-title">{t('install.wizard.preview.article_title')}</p>
+          <p class="install-preview-article-body">{t('install.wizard.preview.article_body')}</p>
+        </div>
+      </div>
+
+      <p class="install-preview-meta" id="preview-meta"></p>
+    </div>
+  </div>
+  {/* END OPT-IN: appearance live-preview panel */}
+</div>
+
+
+<div id="appearance-options" hidden data-options={JSON.stringify(appearanceOptions)} />
+<div id="install-steps" hidden data-steps={JSON.stringify(STEPS)}></div>
+<div id="install-strings" hidden data-strings={JSON.stringify(clientStrings)}></div>
+
+<style>
+  [hidden] {
+    display: none !important;
+  }
+
+  .install-main {
+    flex: 1;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+  }
+
+  .install-body {
+    font-family: var(--openprim-font-body, ui-sans-serif, sans-serif);
+  }
+
+  .install-shell {
+    display: grid;
+    grid-template-columns: 1fr;
+    min-height: 100dvh;
+    container-type: inline-size;
+  }
+
+  @media (min-width: 48rem) {
+    .install-shell {
+      grid-template-columns: minmax(20rem, 38rem) 1fr;
+    }
+  }
+
+  .install-panel {
+    width: 100%;
+    padding: clamp(1.5rem, 4vw, 4rem) clamp(1rem, 3vw, 2.5rem);
+  }
+
+  @container (min-width: 48rem) {
+    .install-panel {
+      max-width: 36rem;
+    }
+  }
+
+  .install-preview-panel {
+    display: none;
+  }
+
+  @media (min-width: 48rem) {
+    .install-preview-panel {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+      background: var(--openprim-color-surface);
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+      overflow: hidden;
+    }
+  }
+
+  .install-preview-card {
+    width: 100%;
+    max-width: 22rem;
+    border-radius: var(--openprim-radius-lg);
+    border: 1px solid var(--pp-border, var(--openprim-color-border));
+    background: var(--pp-bg, var(--openprim-color-bg));
+    color: var(--pp-fg, var(--openprim-color-fg));
+    overflow: hidden;
+    box-shadow: 0 4px 24px var(--openprim-color-shadow, rgba(0,0,0,0.08));
+    transition:
+      background-color 220ms ease,
+      border-color 220ms ease,
+      color 220ms ease;
+  }
+
+  .install-preview-chrome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.625rem 0.875rem;
+    background: var(--pp-accent, var(--openprim-color-accent));
+    color: var(--pp-accent-fg, var(--openprim-color-accent-fg));
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  .install-preview-nav-title {
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 600;
+  }
+
+  .install-preview-nav-dots {
+    display: flex;
+    gap: 0.3rem;
+  }
+
+  .install-preview-nav-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 9999px;
+    background: var(--pp-accent-fg, var(--openprim-color-accent-fg));
+    opacity: 0.55;
+    transition: background-color 220ms ease;
+  }
+
+  .install-preview-hero {
+    padding: 1.5rem 1rem 1.25rem;
+    background: var(--pp-bg, var(--openprim-color-bg));
+    transition: background-color 220ms ease;
+  }
+
+  .install-preview-site-title {
+    margin: 0 0 0.375rem;
+    font-family: var(--openprim-font-display, serif);
+    font-size: var(--openprim-font-size-xl);
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--pp-fg, var(--openprim-color-fg));
+    transition: color 220ms ease;
+  }
+
+  .install-preview-tagline {
+    margin: 0 0 1rem;
+    font-size: var(--openprim-font-size-sm);
+    color: var(--pp-fg-muted, var(--openprim-color-fg-muted));
+    min-height: 1.25em;
+    transition: color 220ms ease;
+  }
+
+  .install-preview-cta {
+    display: inline-block;
+    padding: 0.375rem 0.875rem;
+    border-radius: var(--openprim-radius-sm);
+    background: var(--pp-accent, var(--openprim-color-accent));
+    color: var(--pp-accent-fg, var(--openprim-color-accent-fg));
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 500;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  .install-preview-content {
+    padding: 0.75rem 1rem 1rem;
+    background: var(--pp-bg, var(--openprim-color-bg));
+    transition: background-color 220ms ease;
+  }
+
+  .install-preview-article {
+    padding: 0.75rem;
+    border-radius: var(--openprim-radius-sm);
+    border: 1px solid var(--pp-border, var(--openprim-color-border));
+    background: var(--pp-surface, var(--openprim-color-surface));
+    transition: background-color 220ms ease, border-color 220ms ease;
+  }
+
+  .install-preview-article-title {
+    margin: 0 0 0.25rem;
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 600;
+    color: var(--pp-fg, var(--openprim-color-fg));
+    transition: color 220ms ease;
+  }
+
+  .install-preview-article-body {
+    margin: 0;
+    font-size: var(--openprim-font-size-xs);
+    font-family: var(--openprim-font-body, ui-sans-serif, sans-serif);
+    color: var(--pp-fg-muted, var(--openprim-color-fg-muted));
+    transition: color 220ms ease;
+  }
+
+  .install-preview-meta {
+    margin: 0;
+    padding: 0.5rem 1rem;
+    font-size: var(--openprim-font-size-xs);
+    color: var(--pp-fg-muted, var(--openprim-color-fg-muted));
+    border-top: 1px solid var(--pp-border, var(--openprim-color-border));
+    transition: color 220ms ease, border-color 220ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .install-preview-card,
+    .install-preview-card * {
+      transition: none !important;
+    }
+  }
+
+  .install-header {
+    margin-block-end: 2rem;
+  }
+
+  .install-eyebrow {
+    margin: 0 0 0.5rem;
+    font-size: var(--openprim-font-size-sm);
+    color: var(--openprim-color-fg-muted);
+  }
+
+  .install-title {
+    margin: 0 0 0.5rem;
+    font-family: var(--openprim-font-display, serif);
+    font-size: clamp(1.75rem, 4vw, 2.25rem);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    max-width: 18ch;
+  }
+
+  .install-lead {
+    margin: 0;
+    color: var(--openprim-color-fg-muted);
+    max-width: 42ch;
+  }
+
+  .install-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .install-field,
+  .install-fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .install-label {
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 500;
+    color: var(--openprim-color-fg);
+  }
+
+  .install-input {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--openprim-color-border);
+    border-radius: var(--openprim-radius-sm);
+    background: var(--openprim-color-bg);
+    color: var(--openprim-color-fg);
+    font: inherit;
+  }
+
+  .install-input:focus {
+    outline: 2px solid var(--openprim-color-accent);
+    outline-offset: 2px;
+  }
+
+  .install-palette-options,
+  .install-mode-options,
+  .install-setup-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  @container (min-width: 28rem) {
+    .install-mode-options {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+  }
+
+  .install-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: var(--openprim-font-size-base);
+    color: var(--openprim-color-fg);
+  }
+
+  .install-palette-option {
+    align-items: center;
+  }
+
+  .install-palette-chip {
+    display: inline-flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border: 1px solid var(--openprim-color-border);
+    border-radius: var(--openprim-radius-sm);
+    background: var(--openprim-color-surface);
+  }
+
+  .install-palette-chip-swatch {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 0.125rem;
+    background: var(--swatch);
+  }
+
+  .install-setup-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .install-option-lead {
+    margin: 0;
+    padding-inline-start: 1.5rem;
+    font-size: var(--openprim-font-size-sm);
+    color: var(--openprim-color-fg-muted);
+    max-width: 42ch;
+  }
+
+  .install-recommended {
+    margin-inline-start: 0.375rem;
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 500;
+    color: var(--openprim-color-accent);
+  }
+
+  .install-agent-panel {
+    margin-block-start: 0.5rem;
+    padding: 1rem;
+    border: 1px solid var(--openprim-color-border);
+    border-radius: var(--openprim-radius-sm);
+    background: var(--openprim-color-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .install-agent-title {
+    margin: 0;
+    font-family: var(--openprim-font-display, serif);
+    font-size: var(--openprim-font-size-lg);
+    font-weight: 500;
+    color: var(--openprim-color-fg);
+  }
+
+  .install-agent-panel p {
+    margin: 0;
+    color: var(--openprim-color-fg-muted);
+    max-width: 52ch;
+  }
+
+  .install-agent-example {
+    padding-inline-start: 1rem;
+    border-inline-start: 2px solid var(--openprim-color-border-strong);
+    font-style: italic;
+    color: var(--openprim-color-fg);
+  }
+
+  .install-agent-coming-soon {
+    font-size: var(--openprim-font-size-sm);
+  }
+
+  .install-summary {
+    margin: 0;
+    color: var(--openprim-color-fg-muted);
+    max-width: 42ch;
+  }
+
+  .install-review {
+    margin: 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .install-review div {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .install-review dt {
+    font-size: var(--openprim-font-size-sm);
+    font-weight: 500;
+    color: var(--openprim-color-fg-muted);
+  }
+
+  .install-review dd {
+    margin: 0;
+    color: var(--openprim-color-fg);
+  }
+
+  .install-error {
+    margin: 0;
+    font-size: var(--openprim-font-size-sm);
+    color: var(--openprim-color-danger);
+  }
+
+  .install-error--form {
+    max-width: 42ch;
+  }
+
+  .install-actions {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-block-start: 0.5rem;
+  }
+
+  .install-primary {
+    appearance: none;
+    border: 0;
+    border-radius: var(--openprim-radius-sm);
+    padding: 0.625rem 1.25rem;
+    background: var(--openprim-color-accent);
+    color: var(--openprim-color-accent-fg);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .install-primary:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  .install-back {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--openprim-color-accent);
+    font: inherit;
+    font-weight: 500;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+</style>
+
+<script>
+  const _sEl = document.getElementById('install-strings');
+  const _s = JSON.parse(_sEl?.dataset.strings ?? '{}');
+  const STRINGS = {
+    continue: _s.continue ?? 'Continue',
+    back: _s.back ?? 'Back',
+    finish: _s.finish ?? 'Finish',
+    stepOf: (i, n) => (_s.stepOfTemplate ?? 'Step __STEP__ of __TOTAL__')
+      .replace('__STEP__', String(i)).replace('__TOTAL__', String(n)),
+    modeLight: _s.modeLight ?? 'Light',
+    modeDark: _s.modeDark ?? 'Dark',
+    modeSystem: _s.modeSystem ?? 'System',
+    errorTitleRequired: _s.errorTitleRequired ?? 'Site title is required.',
+    errorEmailInvalid: _s.errorEmailInvalid ?? 'That email is not valid.',
+    errorPasswordShort: _s.errorPasswordShort ?? 'Password must be at least 12 characters.',
+    errorFormGeneric: _s.errorFormGeneric ?? 'Setup could not be completed. Check the fields and try again.',
+    errorNetwork: _s.errorNetwork ?? 'Setup could not be completed. Check your connection and try again.',
+    errorConflict: _s.errorConflict ?? 'Setup is already in progress or complete.',
+    setupManual: _s.setupManual ?? 'Manually',
+    setupAgent: _s.setupAgent ?? 'By Agent',
+    reviewLanguage: _s.reviewLanguage ?? 'Language',
+    reviewSiteTitle: _s.reviewSiteTitle ?? 'Site title',
+    reviewTagline: _s.reviewTagline ?? 'Tagline',
+    reviewAdminEmail: _s.reviewAdminEmail ?? 'Admin email',
+    reviewAppearance: _s.reviewAppearance ?? 'Appearance',
+    reviewSetupMethod: _s.reviewSetupMethod ?? 'Setup method',
+    reviewDefault: _s.reviewDefault ?? 'Default',
+    reviewEmpty: _s.reviewEmpty ?? '—',
+    previewSiteFallback: _s.previewSiteFallback ?? 'Your site',
+  };
+
+  const STEPS = JSON.parse(document.getElementById('install-steps')?.dataset.steps ?? '[]');
+
+  const appearanceOptionsEl = document.getElementById('appearance-options');
+  const appearanceOptions = appearanceOptionsEl
+    ? JSON.parse(appearanceOptionsEl.dataset.options ?? '{}')
+    : { palettes: [], themes: [], defaults: { paletteId: 'default', themeId: 'default', mode: 'light' } };
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const MODE_OPTIONS = ['light', 'dark', 'system'];
+  const SETUP_METHODS = ['manual', 'agent'];
+
+  const form = document.getElementById('install-form');
+  const stepSections = Array.from(document.querySelectorAll('.install-step'));
+  const stepLabel = document.getElementById('install-step-label');
+  const stepTitle = document.getElementById('install-step-title');
+  const stepLead = document.getElementById('install-step-lead');
+  const backBtn = document.getElementById('install-back');
+  const nextBtn = document.getElementById('install-next');
+  const reviewList = document.getElementById('install-review');
+  const agentPanel = document.getElementById('agent-panel');
+  const agentRadio = document.getElementById('setup-method-agent');
+
+  let currentStep = 1;
+
+  function showError(fieldId, msg) {
+    const errEl = document.getElementById(fieldId + '-error');
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.hidden = !msg;
+    }
+    const inputEl = document.getElementById(fieldId);
+    if (inputEl) {
+      if (msg) {
+        inputEl.setAttribute('aria-invalid', 'true');
+      } else {
+        inputEl.removeAttribute('aria-invalid');
+      }
+    }
+  }
+
+  function clearStepErrors(step) {
+    if (step === 2) {
+      showError('siteTitle', '');
+      showError('tagline', '');
+    }
+    if (step === 3) {
+      showError('adminEmail', '');
+      showError('adminPassword', '');
+    }
+    showError('form', '');
+  }
+
+  // === OPT-IN: appearance preview — remove this section if not using a live preview ===
+  const appearanceEnabled = true;
+
+  function readPaletteId() {
+    const selected = form?.querySelector('input[name="paletteId"]:checked');
+    return selected instanceof HTMLInputElement ? selected.value : appearanceOptions.defaults.paletteId;
+  }
+
+  function readMode() {
+    const selected = form?.querySelector('input[name="mode"]:checked');
+    return selected instanceof HTMLInputElement ? selected.value : appearanceOptions.defaults.mode;
+  }
+
+  function readThemeId() {
+    const select = document.getElementById('themeId');
+    return select instanceof HTMLSelectElement ? select.value : appearanceOptions.defaults.themeId;
+  }
+
+  function setRadioValue(name, value) {
+    const input = form?.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (input instanceof HTMLInputElement) input.checked = true;
+  }
+
+  function clampAppearance() {
+    const paletteIds = appearanceOptions.palettes.map((p) => p.id);
+    const themeIds = appearanceOptions.themes.map((t) => t.id);
+    const defaults = appearanceOptions.defaults;
+
+    let paletteId = readPaletteId();
+    let themeId = readThemeId();
+    let mode = readMode();
+
+    if (!paletteIds.includes(paletteId)) paletteId = defaults.paletteId;
+    if (!themeIds.includes(themeId)) themeId = defaults.themeId;
+    if (!MODE_OPTIONS.includes(mode)) mode = defaults.mode;
+
+    setRadioValue('paletteId', paletteId);
+    setRadioValue('mode', mode);
+    const themeSelect = document.getElementById('themeId');
+    if (themeSelect instanceof HTMLSelectElement) themeSelect.value = themeId;
+
+    return { paletteId, themeId, mode };
+  }
+
+  function resolveEffectiveMode(mode) {
+    if (mode === 'system') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return mode;
+  }
+
+  function updatePreviewText() {
+    const siteTitleEl = document.getElementById('siteTitle');
+    const taglineEl = document.getElementById('tagline');
+    const titleVal = siteTitleEl instanceof HTMLInputElement ? siteTitleEl.value.trim() : '';
+    const taglineVal = taglineEl instanceof HTMLInputElement ? taglineEl.value.trim() : '';
+    const displayTitle = titleVal || STRINGS.previewSiteFallback;
+
+    const previewNavTitle = document.getElementById('preview-nav-title');
+    const previewSiteTitle = document.getElementById('preview-site-title');
+    const previewTagline = document.getElementById('preview-tagline');
+
+    if (previewNavTitle) previewNavTitle.textContent = displayTitle;
+    if (previewSiteTitle) previewSiteTitle.textContent = displayTitle;
+    if (previewTagline) previewTagline.textContent = taglineVal;
+  }
+
+  function updateAppearancePreview() {
+    if (!appearanceEnabled) return;
+    const card = document.getElementById('appearance-preview');
+    const metaEl = document.getElementById('preview-meta');
+    if (!card) return;
+
+    const { paletteId, themeId, mode } = clampAppearance();
+    const effectiveMode = resolveEffectiveMode(mode);
+    const palette = appearanceOptions.palettes.find((p) => p.id === paletteId);
+    const colors = palette?.colors?.[effectiveMode];
+
+    if (colors) {
+      card.style.setProperty('--pp-bg', colors.bg);
+      card.style.setProperty('--pp-surface', colors.surface);
+      card.style.setProperty('--pp-fg', colors.fg);
+      card.style.setProperty('--pp-fg-muted', colors.fgMuted);
+      card.style.setProperty('--pp-accent', colors.accent);
+      card.style.setProperty('--pp-accent-fg', colors.accentFg);
+      card.style.setProperty('--pp-border', colors.border);
+    } else {
+      ['--pp-bg', '--pp-surface', '--pp-fg', '--pp-fg-muted', '--pp-accent', '--pp-accent-fg', '--pp-border'].forEach(
+        (p) => card.style.removeProperty(p),
+      );
+    }
+
+    const theme = appearanceOptions.themes.find((t) => t.id === themeId);
+    const bodyFont = theme?.bodyFont === 'serif'
+      ? 'var(--openprim-font-display, serif)'
+      : 'var(--openprim-font-body, ui-sans-serif, sans-serif)';
+    card.style.setProperty('--openprim-font-body', bodyFont);
+
+    if (metaEl) {
+      metaEl.textContent = `${labelForPalette(paletteId)} · ${labelForMode(mode)} · ${labelForTheme(themeId)}`;
+    }
+  }
+
+  function updatePreview() {
+    updatePreviewText();
+    updateAppearancePreview();
+  }
+  // === END OPT-IN: appearance preview ===
+
+  function readSetupMethod() {
+    const selected = form?.querySelector('input[name="setupMethod"]:checked');
+    const value = selected instanceof HTMLInputElement ? selected.value : 'manual';
+    return SETUP_METHODS.includes(value) ? value : 'manual';
+  }
+
+  function updateAgentPanel() {
+    const byAgent = readSetupMethod() === 'agent';
+    if (agentPanel) agentPanel.hidden = !byAgent;
+    if (agentRadio instanceof HTMLInputElement) {
+      agentRadio.setAttribute('aria-expanded', byAgent ? 'true' : 'false');
+    }
+  }
+
+  function labelForPalette(id) {
+    return appearanceOptions.palettes.find((p) => p.id === id)?.name ?? id;
+  }
+
+  function labelForTheme(id) {
+    return appearanceOptions.themes.find((t) => t.id === id)?.name ?? id;
+  }
+
+  function labelForMode(mode) {
+    if (mode === 'light') return STRINGS.modeLight;
+    if (mode === 'dark') return STRINGS.modeDark;
+    if (mode === 'system') return STRINGS.modeSystem;
+    return mode;
+  }
+
+  function labelForSetupMethod(method) {
+    return method === 'agent' ? STRINGS.setupAgent : STRINGS.setupManual;
+  }
+
+  function validateStep(step) {
+    clearStepErrors(step);
+    if (step === 2) {
+      const title = document.getElementById('siteTitle');
+      const value = title instanceof HTMLInputElement ? title.value.trim() : '';
+      if (!value || value.length > 100) {
+        showError('siteTitle', STRINGS.errorTitleRequired);
+        const firstInvalid = document.getElementById('siteTitle');
+        if (firstInvalid) firstInvalid.focus();
+        return false;
+      }
+    }
+    if (step === 3) {
+      const email = document.getElementById('adminEmail');
+      const password = document.getElementById('adminPassword');
+      const emailValue = email instanceof HTMLInputElement ? email.value.trim() : '';
+      const passwordValue = password instanceof HTMLInputElement ? password.value : '';
+      let ok = true;
+      let firstInvalidFieldId = null;
+      if (!EMAIL_RE.test(emailValue)) {
+        showError('adminEmail', STRINGS.errorEmailInvalid);
+        if (!firstInvalidFieldId) firstInvalidFieldId = 'adminEmail';
+        ok = false;
+      }
+      if (passwordValue.length < 12) {
+        showError('adminPassword', STRINGS.errorPasswordShort);
+        if (!firstInvalidFieldId) firstInvalidFieldId = 'adminPassword';
+        ok = false;
+      }
+      if (!ok) {
+        const firstInvalid = document.getElementById(firstInvalidFieldId);
+        if (firstInvalid) firstInvalid.focus();
+        return false;
+      }
+    }
+    if (step === 4) {
+      if (typeof clampAppearance === 'function') clampAppearance();
+    }
+    if (step === 5) {
+      const method = readSetupMethod();
+      if (!SETUP_METHODS.includes(method)) {
+        setRadioValue('setupMethod', 'manual');
+      }
+      updateAgentPanel();
+    }
+    return true;
+  }
+
+  function renderReview() {
+    if (!reviewList) return;
+    const locale = document.getElementById('locale');
+    const siteTitle = document.getElementById('siteTitle');
+    const tagline = document.getElementById('tagline');
+    const adminEmail = document.getElementById('adminEmail');
+    const appearance = typeof clampAppearance === 'function'
+      ? clampAppearance()
+      : appearanceOptions.defaults;
+    const setupMethod = readSetupMethod();
+    const localeLabel = locale instanceof HTMLSelectElement
+      ? (locale.selectedOptions[0]?.textContent?.trim() ?? locale.value)
+      : locale instanceof HTMLInputElement
+        ? locale.value
+        : '';
+    const appearanceSummary = `${labelForPalette(appearance.paletteId)} · ${labelForMode(appearance.mode)} · ${labelForTheme(appearance.themeId)}`;
+    const rows = [
+      [STRINGS.reviewLanguage, localeLabel.trim() || STRINGS.reviewDefault],
+      [STRINGS.reviewSiteTitle, siteTitle instanceof HTMLInputElement ? siteTitle.value.trim() : ''],
+      [STRINGS.reviewTagline, tagline instanceof HTMLInputElement ? tagline.value.trim() || STRINGS.reviewEmpty : STRINGS.reviewEmpty],
+      [STRINGS.reviewAdminEmail, adminEmail instanceof HTMLInputElement ? adminEmail.value.trim() : ''],
+      [STRINGS.reviewAppearance, appearanceSummary],
+      [STRINGS.reviewSetupMethod, labelForSetupMethod(setupMethod)],
+    ];
+    reviewList.replaceChildren();
+    for (const [label, value] of rows) {
+      const row = document.createElement('div');
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      row.append(dt, dd);
+      reviewList.append(row);
+    }
+  }
+
+  function renderStep() {
+    clearStepErrors(currentStep);
+    const meta = STEPS[currentStep - 1];
+    if (stepLabel) stepLabel.textContent = STRINGS.stepOf(currentStep, STEPS.length);
+    if (stepTitle) stepTitle.textContent = meta?.title ?? '';
+    if (stepLead) stepLead.textContent = meta?.lead ?? '';
+    stepSections.forEach((section) => {
+      const step = Number(section.getAttribute('data-step'));
+      section.hidden = step !== currentStep;
+    });
+    if (backBtn) backBtn.hidden = currentStep === 1;
+    if (nextBtn) nextBtn.textContent = currentStep === STEPS.length ? STRINGS.finish : STRINGS.continue;
+    if (backBtn) backBtn.textContent = STRINGS.back;
+    if (currentStep === 5) updateAgentPanel();
+    if (currentStep === STEPS.length) renderReview();
+    if (stepTitle instanceof HTMLElement) stepTitle.focus();
+    if (typeof updatePreview === 'function') updatePreview();
+  }
+
+  async function submitInstall() {
+    if (!form || !(form instanceof HTMLFormElement)) return;
+    showError('form', '');
+    nextBtn.disabled = true;
+    const appearance = typeof clampAppearance === 'function'
+      ? clampAppearance()
+      : appearanceOptions.defaults;
+    const payload = {
+      locale: document.getElementById('locale')?.value?.trim() ?? '',
+      siteTitle: document.getElementById('siteTitle')?.value?.trim() ?? '',
+      tagline: document.getElementById('tagline')?.value?.trim() ?? '',
+      adminEmail: document.getElementById('adminEmail')?.value?.trim() ?? '',
+      adminPassword: document.getElementById('adminPassword')?.value ?? '',
+      appearance,
+      setupMethod: readSetupMethod(),
+      csrf: form.querySelector('input[name="csrf"]')?.value ?? '',
+    };
+    try {
+      // HOST: point this at your install API endpoint
+      const res = await fetch('/api/install', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        redirect: 'follow',
+      });
+      if (res.redirected) {
+        window.location.href = res.url;
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const message =
+          data?.error?.message ??
+          (res.status === 409 ? STRINGS.errorConflict : STRINGS.errorFormGeneric);
+        showError('form', message);
+        return;
+      }
+      // HOST: redirect to your post-install destination
+      window.location.href = '/admin';
+    } catch {
+      showError('form', STRINGS.errorNetwork);
+    } finally {
+      nextBtn.disabled = false;
+    }
+  }
+
+  form?.querySelectorAll('input[name="setupMethod"]').forEach((input) => {
+    input.addEventListener('change', updateAgentPanel);
+  });
+
+  document.getElementById('siteTitle')?.addEventListener('input', () => {
+    if (typeof updatePreviewText === 'function') updatePreviewText();
+  });
+  document.getElementById('tagline')?.addEventListener('input', () => {
+    if (typeof updatePreviewText === 'function') updatePreviewText();
+  });
+
+  form?.addEventListener('change', (e) => {
+    const target = e.target;
+    const isAppearanceInput =
+      (target instanceof HTMLInputElement && (target.name === 'paletteId' || target.name === 'mode')) ||
+      (target instanceof HTMLSelectElement && target.id === 'themeId');
+    if (isAppearanceInput && typeof updateAppearancePreview === 'function') updateAppearancePreview();
+  });
+
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (readMode() === 'system' && typeof updateAppearancePreview === 'function') updateAppearancePreview();
+  });
+
+  backBtn?.addEventListener('click', () => {
+    if (currentStep > 1) {
+      currentStep -= 1;
+      renderStep();
+    }
+  });
+
+  nextBtn?.addEventListener('click', async () => {
+    if (!validateStep(currentStep)) return;
+    if (currentStep < STEPS.length) {
+      currentStep += 1;
+      renderStep();
+      return;
+    }
+    await submitInstall();
+  });
+
+  renderStep();
+</script>
+    </main>
+  </body>
+</html>

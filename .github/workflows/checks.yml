@@ -40,6 +40,7 @@ jobs:
           git archive HEAD | tar -x -C "$scan_dir/source"
           "$scan_dir/gitleaks" dir --redact "$scan_dir/source"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @openprim/consumer-tests exec playwright install --with-deps chromium
       - name: Check changed source
         if: github.event_name == 'pull_request'
         env:

@@ -1404,7 +1404,7 @@
           "name": "astryx",
           "kind": "capability",
           "build": "building",
-          "note": "Explicit engine leaf preserving @astryxdesign/core public exports; demand-pulled by PDF2HTML. No platform wrapper API or theme choice. Also re-exports the astryx/positioning installer."
+          "note": "Exports the public @astryxdesign/core API and the astryx/positioning installer."
         },
         {
           "name": "astryx/positioning",

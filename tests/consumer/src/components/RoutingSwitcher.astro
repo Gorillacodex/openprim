@@ -1,0 +1,25 @@
+---
+import { parseLocalePath, buildLocalePath } from '@platform-modules/i18n/routing';
+import { i18n } from '../messages';
+
+const { locale: activeLocale, rest } = parseLocalePath(Astro.url.pathname, i18n.locales);
+const currentLocale = activeLocale ?? i18n.defaultLocale;
+
+const LABELS: Record<string, string> = { he: 'עברית', en: 'English' };
+---
+
+<nav data-testid="routing-switcher" aria-label="Language">
+  {
+    i18n.locales.map((l) => (
+      <a
+        href={buildLocalePath(l, rest, i18n.defaultLocale)}
+        data-testid={`route-${l}`}
+        hreflang={l}
+        lang={l}
+        aria-current={l === currentLocale ? 'page' : undefined}
+      >
+        {LABELS[l]}
+      </a>
+    ))
+  }
+</nav>

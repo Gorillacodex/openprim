@@ -1,0 +1,32 @@
+---
+import NavigationPreloadHarness from '../islands/NavigationPreloadHarness'
+---
+<html lang="en">
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Navigation preparation harness</title></head>
+  <body>
+    <main>
+      <h1>Navigation preparation</h1>
+      <section aria-label="Plain DOM preparation fixture">
+        <h2>Plain browser, no React or QueryClient required</h2>
+        <button id="native-prepare">Prepare native resource</button>
+        <p id="native-state" role="status">idle</p>
+      </section>
+      <NavigationPreloadHarness client:load />
+    </main>
+    <script>
+      import { createPreloader } from '@platform-modules/util/preload'
+      import { bindPreloadIntent, installPreloadPolicy } from '@platform-modules/util/preload/browser'
+      const button = document.getElementById('native-prepare')!
+      const status = document.getElementById('native-state')!
+      const preloader = createPreloader({ ready: true })
+      const policy = installPreloadPolicy(preloader)
+      const binding = bindPreloadIntent(button, preloader, {
+        key: 'native-resource', async run(signal) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 40))
+          if (!signal.aborted) status.textContent = 'ready'
+        },
+      })
+      window.addEventListener('pagehide', () => { binding(); policy(); preloader.dispose() }, { once: true })
+    </script>
+  </body>
+</html>

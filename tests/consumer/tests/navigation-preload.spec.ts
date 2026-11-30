@@ -1,0 +1,20 @@
+import { test, expect } from '@playwright/test'
+
+test('plain DOM and React consumers prepare real work and refetch invalidated data', async ({ page }) => {
+  await page.goto('/navigation-preload')
+  await page.getByRole('button', { name: 'Prepare native resource', exact: true }).focus()
+  await expect(page.locator('#native-state')).toHaveText('ready')
+  const link = page.getByRole('button', { name: 'Open prepared destination', exact: true })
+  await link.focus()
+  await expect(page.getByTestId('prepare-state')).toHaveText('ready')
+  await expect(page.getByTestId('fetch-count')).toHaveText('1')
+  await link.click()
+  await expect(page.getByTestId('prepared-content')).toHaveText('Prepared destination content')
+  await expect(page.getByTestId('fetch-count')).toHaveText('1')
+  await page.getByRole('button', { name: 'Invalidate destination', exact: true }).click()
+  await link.focus()
+  await expect(page.getByTestId('fetch-count')).toHaveText('2')
+  await expect(page.getByTestId('prepare-state')).toHaveText('ready')
+  await link.click()
+  await expect(page.getByTestId('prepared-content')).toHaveText('Prepared destination content')
+})

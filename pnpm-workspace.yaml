@@ -1,5 +1,6 @@
 packages:
   - "packages/*"
+  - "tests/consumer"
   - "tooling/*" # private @tooling/* shared build/test config (workspace-only, never published)
 
 # Transitive-dependency security pins (CVE floor). pnpm 9 reads overrides ONLY here —
@@ -25,6 +26,9 @@ catalog:
   typescript: npm:@typescript/typescript6@^6.0.2
   tsdown: ^0.22.14
   vitest: ^4.1.11
+  astro: ^7.2.4
+  "@astrojs/react": ^6.0.4
+  "@playwright/test": 1.62.1
   esbuild: ^0.28.2
   turbo: ^2.10.11
   "@turbo/gen": ^2.10.11
@@ -83,6 +87,10 @@ allowBuilds:
   workerd: true
 
 minimumReleaseAgeExclude:
+  - '@astrojs/internal-helpers@0.10.4'
+  - '@astrojs/markdown-satteri@0.3.7'
+  - '@astrojs/react@6.0.4'
+  - astro@7.2.4
   - '@aws-sdk/client-sesv2@3.1114.0'
   - '@cloudflare/workers-types@5.20260820.1'
   - '@google/genai@2.18.0'

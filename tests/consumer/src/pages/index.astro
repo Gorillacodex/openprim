@@ -1,0 +1,23 @@
+---
+import Greeting from '../islands/Greeting';
+import RoutingSwitcher from '../components/RoutingSwitcher.astro';
+import { i18n } from '../messages';
+import { dir } from '@platform-modules/i18n/rtl';
+
+const locale = i18n.defaultLocale;
+const direction = dir(locale);
+---
+
+<html lang={locale} dir={direction}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>i18n consumer harness</title>
+  </head>
+  <body>
+    <main>
+      <RoutingSwitcher />
+      <Greeting client:load locale={locale} />
+    </main>
+  </body>
+</html>

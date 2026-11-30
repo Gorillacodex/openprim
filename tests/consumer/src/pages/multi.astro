@@ -1,0 +1,18 @@
+---
+import Switcher from '../islands/Switcher';
+import Content from '../islands/Content';
+---
+
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>i18n cross-island harness</title>
+  </head>
+  <body>
+    <main>
+      <Switcher client:load locale="he" />
+      <Content client:load locale="he" />
+    </main>
+  </body>
+</html>
