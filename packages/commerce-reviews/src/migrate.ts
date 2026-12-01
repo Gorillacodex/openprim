@@ -14,7 +14,7 @@ function isIncompatibleTableError(e: unknown): boolean {
 }
 
 /**
- * Creates the `review` table and its indexes if missing. Never drops anything: a `review` table
+ * Creates the `review` table and its indexes if missing. An existing `review` table
  * in the current schema that lacks `purchase_id` (for example the host's own, unrelated table)
  * makes it throw `ReviewsMigrateError` with detail `'incompatible-existing-table'` and leaves
  * the table and its data untouched.
@@ -54,14 +54,29 @@ export async function pushReviewsSchema(db: Querier<ReviewsSchema>): Promise<voi
       )
     `)
 
-    // Drop old unique index (if it exists from before the purchaseId change)
-    await db.execute(sql`DROP INDEX IF EXISTS review_user_product_uq`)
-
     // New unique index on (user_id, product_id, purchase_id)
     await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS review_user_product_purchase_uq ON review (user_id, product_id, purchase_id)`)
 
     // Product-status index (unchanged)
     await db.execute(sql`CREATE INDEX IF NOT EXISTS review_product_status_idx ON review (product_id, status)`)
+
+    // Replace only the current review table's old index, after its replacement exists.
+    await db.execute(sql`
+      DO $$
+      DECLARE review_oid oid := to_regclass(format('%I.review', current_schema()));
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+          WHERE i.indrelid = review_oid AND c.relname = 'review_user_product_uq'
+        ) AND EXISTS (
+          SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+          WHERE i.indrelid = review_oid AND c.relname = 'review_user_product_purchase_uq'
+            AND i.indisunique AND i.indisvalid
+        ) THEN
+          EXECUTE format('DROP INDEX IF EXISTS %I.review_user_product_uq', current_schema());
+        END IF;
+      END$$
+    `)
   } catch (e) {
     if (isIncompatibleTableError(e)) throw new ReviewsMigrateError(INCOMPATIBLE_TABLE)
     throw new ReviewsMigrateError(e instanceof Error ? e.message : String(e))

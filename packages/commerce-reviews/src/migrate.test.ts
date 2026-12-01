@@ -35,15 +35,22 @@ describe('pushReviewsSchema', () => {
   it('creates the table on an empty database and is idempotent', async () => {
     const db = createPgliteClient({ schema: reviewsSchema })
     await pushReviewsSchema(db)
+    await db.execute(sql`CREATE UNIQUE INDEX review_user_product_uq ON review (user_id, product_id)`)
     await pushReviewsSchema(db)
     expect(await db.select().from(review)).toEqual([])
+    expect(rowsOf(await db.execute(sql`SELECT to_regclass('review_user_product_uq') IS NULL AS removed`)))
+      .toEqual([{ removed: true }])
   })
 
   it('ignores a review table in another schema', async () => {
     const db = createPgliteClient({ schema: reviewsSchema })
     await db.execute(sql`CREATE SCHEMA legacy`)
     await db.execute(sql`CREATE TABLE legacy.review (id serial PRIMARY KEY, body text)`)
+    await db.execute(sql`CREATE UNIQUE INDEX review_user_product_uq ON legacy.review (id)`)
+    await db.execute(sql`SET search_path TO public, legacy`)
     await pushReviewsSchema(db)
     expect(await db.select().from(review)).toEqual([])
+    expect(rowsOf(await db.execute(sql`SELECT to_regclass('legacy.review_user_product_uq') IS NOT NULL AS retained`)))
+      .toEqual([{ retained: true }])
   })
 })
