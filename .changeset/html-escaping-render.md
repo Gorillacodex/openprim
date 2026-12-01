@@ -4,6 +4,6 @@
 "@openprim/notifications": minor
 ---
 
-Add `@openprim/util/template` with `render`, `renderHtml` and `escapeHtml`. `renderHtml` replaces `{{key}}` with the HTML-escaped value (`& < > " '`), so data such as a user-supplied name cannot inject markup into an HTML email. `render` stays for plain-text bodies and subjects. `@openprim/mail` and `@openprim/notifications` now re-export both from that one definition instead of each keeping a copy; `@openprim/mail` gains a dependency on `@openprim/util`.
+Add `@openprim/util/template` for plain text and HTML messages. `renderHtml` escapes `{{key}}` values in ordinary HTML text. Slots inside markup syntax, attributes or special HTML contexts raise `HtmlTemplateContextError` with code `UNSAFE_HTML_TEMPLATE_CONTEXT`. `@openprim/mail` and `@openprim/notifications` re-export both renderers.
 
-**Behaviour change in `@openprim/notifications`:** `notify` now renders `template.html` with `renderHtml`, so markup inside `data` values arrives escaped in the HTML part. Put trusted markup in the template, not in `data`. `template.subject` and `template.body` are unchanged. Both renderers now ignore inherited properties of `data` (for example `{{constructor}}` renders empty).
+`notify` now escapes text slots in `template.html` and rejects invalid slot positions before delivery. Hosts that previously interpolated attributes, such as `href`, should use a context-aware renderer and pass the finished HTML. Subjects and text bodies continue to use plain-text interpolation. Both renderers use only own data properties.

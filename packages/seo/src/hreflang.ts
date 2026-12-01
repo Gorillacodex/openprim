@@ -12,17 +12,29 @@ export interface HrefLangAlternate {
   href: string
 }
 
+export interface BuildHrefLangsOptions<L extends string> {
+  /** Locale whose URL is declared as `x-default`. Defaults to `locales[0]`. */
+  xDefault?: L
+}
+
+/**
+ * Alternates for one page. The result does not depend on `_current`, so every locale's copy of a
+ * page declares the same set, including the same `x-default`. `_current` is kept for API
+ * compatibility.
+ */
 export function buildHrefLangs<L extends string>(
   locales: readonly L[],
-  current: L,
+  _current: L,
   urlFn: (locale: L) => string,
+  options: BuildHrefLangsOptions<L> = {},
 ): HrefLangAlternate[] {
   const links: HrefLangAlternate[] = locales.map((locale) => ({
     hreflang: LOCALE_BCP47[locale] ?? locale,
     href: urlFn(locale),
   }))
 
-  const defaultLocale = locales.includes(current) ? current : locales[0]
+  const { xDefault } = options
+  const defaultLocale = xDefault !== undefined && locales.includes(xDefault) ? xDefault : locales[0]
   if (defaultLocale) {
     links.push({ hreflang: 'x-default', href: urlFn(defaultLocale) })
   }

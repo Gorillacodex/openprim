@@ -713,6 +713,9 @@
           "name": "revisions"
         },
         {
+          "name": "schema"
+        },
+        {
           "name": "search-sqlite"
         },
         {
@@ -1851,7 +1854,9 @@
     "@openprim/util": {
       "version": "0.1.0",
       "directory": "packages/util",
-      "deps": [],
+      "deps": [
+        "parse5"
+      ],
       "subpaths": [
         {
           "name": "."

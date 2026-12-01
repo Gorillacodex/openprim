@@ -29,5 +29,6 @@ export default defineConfig(
       'src/fts/rank.ts',
       'src/template.ts',
     ],
+    neverBundle: ['parse5'],
   }),
 )

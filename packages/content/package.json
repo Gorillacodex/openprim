@@ -16,39 +16,53 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./feed": {
       "types": "./dist/feed.d.ts",
-      "import": "./dist/feed.js"
+      "import": "./dist/feed.js",
+      "default": "./dist/feed.js"
     },
     "./settings": {
       "types": "./dist/settings.d.ts",
-      "import": "./dist/settings.js"
+      "import": "./dist/settings.js",
+      "default": "./dist/settings.js"
     },
     "./privacy": {
       "types": "./dist/privacy.d.ts",
-      "import": "./dist/privacy.js"
+      "import": "./dist/privacy.js",
+      "default": "./dist/privacy.js"
     },
     "./migrate": {
       "types": "./dist/migrate.d.ts",
-      "import": "./dist/migrate.js"
+      "import": "./dist/migrate.js",
+      "default": "./dist/migrate.js"
     },
     "./revisions": {
       "types": "./dist/revisions.d.ts",
-      "import": "./dist/revisions.js"
+      "import": "./dist/revisions.js",
+      "default": "./dist/revisions.js"
     },
     "./taxonomy": {
       "types": "./dist/taxonomy.d.ts",
-      "import": "./dist/taxonomy.js"
+      "import": "./dist/taxonomy.js",
+      "default": "./dist/taxonomy.js"
     },
     "./taxonomy/migrate": {
       "types": "./dist/taxonomy.migrate.d.ts",
-      "import": "./dist/taxonomy.migrate.js"
+      "import": "./dist/taxonomy.migrate.js",
+      "default": "./dist/taxonomy.migrate.js"
     },
     "./search-sqlite": {
       "types": "./dist/search-sqlite.d.ts",
-      "import": "./dist/search-sqlite.js"
+      "import": "./dist/search-sqlite.js",
+      "default": "./dist/search-sqlite.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.js",
+      "default": "./dist/schema.js"
     }
   },
   "files": [

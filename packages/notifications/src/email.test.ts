@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MailProviderError } from '@openprim/mail'
 import { createEmailChannel } from './email.js'
-import { notify, type RenderedMessage } from './index.js'
+import { HtmlTemplateContextError, notify, type RenderedMessage } from './index.js'
 
 describe('createEmailChannel', () => {
   it('calls fake mail.send with the mapped MailMessage', async () => {
@@ -66,6 +66,28 @@ describe('createEmailChannel', () => {
     expect(captured?.html).toBe('<p>Lead: &lt;a href=&quot;https://evil.example/&quot;&gt;Dana&lt;/a&gt;</p>')
     expect(captured?.text).toBe(`Lead: ${name}`)
     expect(captured?.subject).toBe(`New lead: ${name}`)
+  })
+
+  it('rejects invalid HTML slots before delivery or dedup writes', async () => {
+    const send = vi.fn(async () => ({ id: 'mail-1', provider: 'fake' }))
+    const mark = vi.fn(async () => {})
+    await expect(notify(
+      {
+        id: 'lead-1',
+        type: 'lead.created',
+        userId: 'recipient-1',
+        template: { body: 'New lead', html: '<a href="{{url}}">View lead</a>' },
+        data: { url: 'https://example.com/lead' },
+        recipients: { email: { to: 'recipient@example.com', from: 'noreply@example.com' } },
+      },
+      {
+        adapters: [createEmailChannel({ send })],
+        preferences: { getEnabledChannels: async () => ['email'] },
+        dedup: { seen: async () => false, mark },
+      },
+    )).rejects.toThrow(HtmlTemplateContextError)
+    expect(send).not.toHaveBeenCalled()
+    expect(mark).not.toHaveBeenCalled()
   })
 
   it('surfaces mail failure as channel Result (retryable)', async () => {

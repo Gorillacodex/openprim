@@ -76,6 +76,22 @@ if (/pbkdf2/i.test(utilOut)) {
 }
 console.log('TREE-SHAKE PASS: /password excluded when only /crypto imported')
 
+const utilCore = await build({
+  stdin: {
+    contents: "import * as util from '@openprim/util'; globalThis.util = util;",
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  write: false,
+  format: 'esm',
+  platform: 'browser',
+  metafile: true,
+})
+if (Object.keys(utilCore.metafile.inputs).some((input) => /\/parse5\/|\/util\/dist\/template\.js$/.test(input))) {
+  throw new Error('Util root bundle imported the HTML template parser')
+}
+console.log('TREE-SHAKE PASS: util root excludes the HTML template parser')
+
 // @openprim/util/datetime — must NOT pull util/timezone (R-only apps tree-shake the V leaf)
 const utilDatetimeEntry = 'tmp-util-datetime-entry.mjs'
 writeFileSync(

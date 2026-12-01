@@ -13,7 +13,7 @@ import { dir } from '@openprim/i18n/rtl';
 import { parseLocalePath, buildLocalePath } from '@openprim/i18n/routing';
 import { i18n } from '../messages';
 
-const locale = resolveLocale(i18n, Astro.request); // path → cookie → Accept-Language → default
+const locale = resolveLocale(i18n, Astro.request, { sources: ['path'] }); // path → default
 const direction = dir(locale);
 const { rest } = parseLocalePath(Astro.url.pathname, i18n.locales);
 ---
@@ -26,7 +26,7 @@ const { rest } = parseLocalePath(Astro.url.pathname, i18n.locales);
 </html>
 ```
 
-- `resolveLocale(i18n, Astro.request)` — path → cookie → Accept-Language → default.
+- `resolveLocale(i18n, Astro.request, { sources: ['path'] })` — path → default. Use path-only resolution on SEO sites: `/` must always render the default locale, whatever the visitor's `locale` cookie or `Accept-Language` says, so each URL has one language and a URL-keyed cache stays correct. Without `sources`, `resolveLocale` falls back to the `locale` cookie and then `Accept-Language`; keep that only for pages that are not indexed or cached by URL. To suggest another language, link to its URL instead of switching the content in place.
 - Set `<html lang={locale} dir={dir(locale)}>` using `@openprim/i18n/rtl`.
 - Build locale-aware links with `parseLocalePath` + `buildLocalePath(locale, rest, defaultLocale)` from `@openprim/i18n/routing`. Derive `rest` via `parseLocalePath(Astro.url.pathname, i18n.locales)` first — `parseLocalePath` strips the current locale segment; passing the raw pathname would double-prefix (e.g. `/en/en/about`). A language switcher is just `<a href={...}>` to the other locale's URL — a full SSR navigation re-renders everything in the new locale. No React required.
 - Render text server-side with `t(i18n, locale, key, vars)`.

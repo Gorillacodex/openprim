@@ -5,10 +5,10 @@
 import { render, renderHtml } from '@openprim/util/template'
 
 /**
- * `{{key}}` interpolation, re-exported from `@openprim/util/template`. `render` is for plain-text
- * bodies and subjects (values inserted as is); `renderHtml` is for HTML bodies (values escaped).
+ * Interpolation for plain-text messages and ordinary HTML text slots.
  */
 export { render, renderHtml }
+export { HtmlTemplateContextError, isHtmlTemplateContextError } from '@openprim/util/template'
 
 /** Mirrors `@openprim/jobs` `IdempotencyStore` — host wires one store to both. */
 export interface DedupStore {
@@ -25,7 +25,12 @@ export type NotifyEvent = {
   type: string
   userId: string
   dedupKey?: string
-  template: { subject?: string; body: string; html?: string }
+  template: {
+    subject?: string
+    body: string
+    /** Trusted markup with slots in ordinary HTML text. Invalid slots reject before delivery. */
+    html?: string
+  }
   data: Record<string, string>
   recipients: Record<string, unknown>
 }

@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from 'drizzle-orm'
+import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import type { Querier } from '@openprim/db'
 import { validateSubmission, toRecord } from './validate.js'
 import { checkAntiSpam } from './antispam.js'
@@ -15,6 +15,7 @@ export type { FormsSchema } from './schema.js'
 export interface SubmissionStore {
   record(s: Omit<StoredSubmission, 'id' | 'createdAt'>): Promise<StoredSubmission>
   get(formId: string, id: string): Promise<StoredSubmission | null>
+  /** `cursor` is the opaque `nextCursor` of the previous page; a malformed cursor rejects with RangeError. */
   list(
     formId: string,
     opts?: { limit?: number; cursor?: string; includeSpam?: boolean },
@@ -31,6 +32,37 @@ const META_MAX = 2_000
 const capMeta = (v: string | undefined): string | undefined =>
   v === undefined ? undefined : v.length > META_MAX ? v.slice(0, META_MAX) : v
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ISO_CURSOR_DATE = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/
+const MAX_CURSOR_LENGTH = 128
+
+/** Opaque keyset cursor: base64url of `createdAt|id` of the last row on the page. */
+function encodeCursor(last: StoredSubmission): string {
+  return btoa(`${last.createdAt}|${last.id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function decodeCursor(cursor: string): { at: string; id?: string } {
+  if (typeof cursor !== 'string' || cursor.length > MAX_CURSOR_LENGTH) {
+    throw new RangeError('invalid submissions cursor')
+  }
+  // Legacy cursors use an ISO timestamp. Date.parse also interprets unrelated strings as dates.
+  if (ISO_CURSOR_DATE.test(cursor) && !Number.isNaN(Date.parse(cursor))) {
+    return { at: new Date(cursor).toISOString() }
+  }
+  let decoded: string | undefined
+  try {
+    decoded = atob(cursor.replace(/-/g, '+').replace(/_/g, '/'))
+  } catch {
+    decoded = undefined
+  }
+  const [at, id, ...rest] = decoded?.split('|') ?? []
+  if (at && id && rest.length === 0 && UUID_RE.test(id) && ISO_CURSOR_DATE.test(at) && !Number.isNaN(Date.parse(at))) {
+    const canonical = new Date(at).toISOString()
+    if (at === canonical) return { at, id }
+  }
+  throw new RangeError('invalid submissions cursor')
+}
+
 function rowToSubmission(row: typeof formSubmissions.$inferSelect): StoredSubmission {
   return {
     id: row.id,
@@ -45,7 +77,8 @@ function rowToSubmission(row: typeof formSubmissions.$inferSelect): StoredSubmis
 /**
  * Reference adapter over the `db` type-contract. All reads/writes are SCOPED by formId (IDOR floor):
  * a submission read MUST be authorized by the host before calling list/get; the store never
- * exposes a cross-form global read. Cursor = the last row's createdAt ISO (keyset by created_at desc).
+ * exposes a cross-form global read. Keyset paging by (created_at desc, id desc): the opaque cursor
+ * names the last row's (createdAt, id), so rows sharing a millisecond are neither skipped nor repeated.
  */
 export function createDbSubmissionStore(db: Querier<FormsSchema>): SubmissionStore {
   return {
@@ -68,15 +101,22 @@ export function createDbSubmissionStore(db: Querier<FormsSchema>): SubmissionSto
       const limit = Math.min(Math.max(opts?.limit ?? 50, 1), 200)
       const conds = [eq(formSubmissions.formId, formId)]
       if (!opts?.includeSpam) conds.push(eq(formSubmissions.spam, false))
-      if (opts?.cursor) conds.push(lt(formSubmissions.createdAt, new Date(opts.cursor)))
+      if (opts?.cursor !== undefined) {
+        const cursor = decodeCursor(opts.cursor)
+        conds.push(
+          cursor.id === undefined
+            ? lt(formSubmissions.createdAt, new Date(cursor.at))
+            : sql`(${formSubmissions.createdAt}, ${formSubmissions.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`,
+        )
+      }
       const rows = await db
         .select()
         .from(formSubmissions)
         .where(and(...conds))
-        .orderBy(desc(formSubmissions.createdAt))
+        .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
         .limit(limit + 1)
       const items = rows.slice(0, limit).map(rowToSubmission)
-      const nextCursor = rows.length > limit ? items[items.length - 1]!.createdAt : undefined
+      const nextCursor = rows.length > limit ? encodeCursor(items[items.length - 1]!) : undefined
       return { items, nextCursor }
     },
     async delete(formId, id) {

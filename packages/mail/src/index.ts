@@ -138,7 +138,6 @@ export function createMail(adapter: MailAdapter, opts?: CreateMailOpts) {
 }
 
 /**
- * `{{key}}` interpolation, re-exported from `@openprim/util/template`. `render` is for plain-text
- * bodies and subjects (values inserted as is); `renderHtml` is for HTML bodies (values escaped).
+ * Interpolation for plain-text messages and ordinary HTML text slots.
  */
-export { render, renderHtml } from '@openprim/util/template'
+export { HtmlTemplateContextError, isHtmlTemplateContextError, render, renderHtml } from '@openprim/util/template'
