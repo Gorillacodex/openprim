@@ -11,8 +11,8 @@ adapter such as `@openprim/db/postgres/neon-serverless`, or pass an existing tra
 running at `READ COMMITTED`. A query-only adapter such as `@openprim/db/postgres/neon-http`
 cannot be used with this helper. The custom engine already requires a transactional adapter.
 Replay revocation takes a fresh snapshot after locking the account so it can include sessions
-committed while it waited. If a caller's transaction uses a different isolation level, the
-replay check fails with `RefreshTransactionIsolationError` and code
+committed while it waited. If a caller's transaction uses a different isolation level, replay
+revocation fails with `RefreshTransactionIsolationError` and code
 `AUTH_REFRESH_TRANSACTION_ISOLATION`.
 
 ## Custom password hashing

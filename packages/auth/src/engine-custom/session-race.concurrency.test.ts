@@ -47,7 +47,7 @@ afterEach(async () => {
   open.clear()
 })
 
-/** A second connection with an open transaction; commit() or rollback() ends it (a failed test's is rolled back). */
+/** Opens a transaction on a second connection. Test cleanup rolls back any transaction left open. */
 async function holder() {
   const client = await pg.pool.connect()
   await client.query('begin')
@@ -142,11 +142,11 @@ describe('a refresh-token replay', () => {
     const { email, userId } = await user()
     const { refreshToken } = await engine().signIn({ email, password: PASSWORD })
     const rotated = await rotateRefreshToken(pg.db, customAuthSchema, refreshToken, ['race-secret'])
-    expect(rotated.kind).toBe('rotated')
+    if (rotated.kind !== 'rotated') throw new Error('Expected the initial refresh to rotate the token')
     await pg.db.update(userSessions)
       .set({ lastRefreshedAt: new Date(Date.now() - GRACE_WINDOW_MS - 1000) })
-      .where(eq(userSessions.refreshTokenHash, await hashToken(rotated.kind === 'rotated' ? rotated.refreshToken : '')))
-    return { email, userId, replayed: refreshToken }
+      .where(eq(userSessions.refreshTokenHash, await hashToken(rotated.refreshToken)))
+    return { email, userId, replayed: refreshToken, current: rotated.refreshToken }
   }
 
   it('also ends a session whose sign-in commits while the replay is being handled', async () => {
@@ -182,6 +182,19 @@ describe('a refresh-token replay', () => {
     await revocation.commit()
     await expect(replay).resolves.toEqual({ kind: 'invalid' })
     expect(await versionOf(userId)).toBe(before + 1)
+  })
+
+  it('revokes the active session even if it rotates while revocation waits', async () => {
+    const { userId, replayed, current } = await replayable()
+    const accountLock = await holder()
+    await accountLock.query('select id from auth_users where id = $1 for no key update', [userId])
+    const replay = rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])
+    await someoneWaitsOn(accountLock.pid)
+    await expect(rotateRefreshToken(pg.db, customAuthSchema, current, ['race-secret']))
+      .resolves.toMatchObject({ kind: 'rotated' })
+    await accountLock.commit()
+    await expect(replay).resolves.toMatchObject({ kind: 'reuse_detected', userId })
+    expect(await activeSessions(userId)).toEqual([])
   })
 
   it('revokes inside a caller transaction at read committed', async () => {

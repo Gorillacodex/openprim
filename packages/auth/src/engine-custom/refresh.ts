@@ -163,13 +163,14 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
         if (!user) return { kind: 'invalid' }
 
         // A competing replay or revocation may have ended the session before we acquired the account lock.
+        // The observed replay remains valid if its active session rotates again.
         const [replayedSession] = await tx
           .select({ id: tables.userSessions.id })
           .from(tables.userSessions)
           .where(and(
-            activeReplay,
             eq(tables.userSessions.id, reuseRow.sessionId),
             eq(tables.userSessions.userId, user.id),
+            eq(tables.userSessions.status, 'active'),
           ))
           .for('no key update')
         if (!replayedSession) return { kind: 'invalid' }
