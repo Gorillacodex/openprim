@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { axe } from 'vitest-axe'
 import { Calendar } from './Calendar'
 
@@ -27,6 +27,18 @@ describe('Calendar', () => {
     expect(arg).toBeInstanceOf(Date)
     expect(arg.getMonth()).toBe(4)
     expect(arg.getFullYear()).toBe(2025)
+  })
+
+  it('moves focus to the date displayed to the right', async () => {
+    const rtl = document.documentElement.dir === 'rtl'
+    const selected = new Date(2025, 5, 15)
+    render(<Calendar month={selected} selected={selected} />)
+    const day = screen.getByRole('button', { name: /June 15/ })
+    act(() => day.focus())
+    fireEvent.keyDown(day, { key: 'ArrowRight' })
+
+    const nextDay = rtl ? /June 14/ : /June 16/
+    await waitFor(() => expect(screen.getByRole('button', { name: nextDay })).toHaveFocus())
   })
 
   it('uses token-backed day/nav states and stays axe-clean', async () => {

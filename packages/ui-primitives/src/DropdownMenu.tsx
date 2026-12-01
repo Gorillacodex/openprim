@@ -46,12 +46,12 @@ export const DropdownMenuCheckboxItem = React.forwardRef<
   <RMenu.CheckboxItem
     ref={ref}
     className={cn(
-      'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
+      'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 ps-8 pe-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
       className,
     )}
     {...props}
   >
-    <span className="absolute left-2 inline-flex items-center justify-center">
+    <span className="absolute start-2 inline-flex items-center justify-center">
       <RMenu.ItemIndicator aria-hidden>✓</RMenu.ItemIndicator>
     </span>
     {children}
@@ -66,12 +66,12 @@ export const DropdownMenuRadioItem = React.forwardRef<
   <RMenu.RadioItem
     ref={ref}
     className={cn(
-      'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
+      'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 ps-8 pe-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
       className,
     )}
     {...props}
   >
-    <span className="absolute left-2 inline-flex items-center justify-center">
+    <span className="absolute start-2 inline-flex items-center justify-center">
       <RMenu.ItemIndicator aria-hidden>•</RMenu.ItemIndicator>
     </span>
     {children}

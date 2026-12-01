@@ -39,6 +39,9 @@ catalogs:
     '@radix-ui/react-dialog':
       specifier: ^1.1.23
       version: 1.1.23
+    '@radix-ui/react-direction':
+      specifier: 1.1.4
+      version: 1.1.4
     '@radix-ui/react-dropdown-menu':
       specifier: ^2.1.24
       version: 2.1.24
@@ -2820,6 +2823,9 @@ importers:
       '@radix-ui/react-dialog':
         specifier: 'catalog:'
         version: 1.1.23(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@radix-ui/react-direction':
+        specifier: 'catalog:'
+        version: 1.1.4(@types/react@19.2.18)(react@19.2.8)
       '@radix-ui/react-dropdown-menu':
         specifier: 'catalog:'
         version: 2.1.24(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)

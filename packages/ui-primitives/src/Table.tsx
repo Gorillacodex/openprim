@@ -16,7 +16,7 @@ export interface ThProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
 const tableClass = 'w-full border-collapse text-fg text-sm'
 const headClass = 'border-b border-border bg-surface-raised'
 const rowClass = 'border-b border-border'
-const cellClass = 'px-3 py-2 text-left align-middle'
+const cellClass = 'px-3 py-2 text-start align-middle'
 const thClass = cn(cellClass, 'font-semibold text-fg')
 const sortButtonClass =
   'inline-flex w-full items-center gap-1 bg-transparent text-inherit font-semibold focus-visible:outline focus-visible:outline-accent rounded-sm'
@@ -24,7 +24,7 @@ const sortButtonClass =
 function TableRoot({ caption, children, className }: TableProps) {
   return (
     <table className={cn(tableClass, className)}>
-      {caption ? <caption className="px-3 py-2 text-left text-sm font-semibold text-fg">{caption}</caption> : null}
+      {caption ? <caption className="px-3 py-2 text-start text-sm font-semibold text-fg">{caption}</caption> : null}
       {children}
     </table>
   )

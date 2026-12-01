@@ -166,8 +166,13 @@ interface ResizeHandleProps {
   onResize(width: number): void
 }
 
+function inlineEndSign(element: HTMLElement): number {
+  const direction = element.ownerDocument.defaultView?.getComputedStyle(element).direction
+  return direction === 'rtl' ? -1 : 1
+}
+
 function ResizeHandle({ columnLabel, width, minWidth, onResize }: ResizeHandleProps) {
-  const dragOrigin = React.useRef<{ pointerX: number; startWidth: number } | null>(null)
+  const dragOrigin = React.useRef<{ pointerX: number; startWidth: number; inlineSign: number } | null>(null)
 
   return (
     <span
@@ -177,22 +182,28 @@ function ResizeHandle({ columnLabel, width, minWidth, onResize }: ResizeHandlePr
       aria-valuenow={Math.round(width)}
       aria-valuemin={minWidth}
       tabIndex={0}
-      className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none select-none focus-visible:outline focus-visible:outline-accent"
+      className="absolute inset-y-0 end-0 w-2 cursor-col-resize touch-none select-none focus-visible:outline focus-visible:outline-accent"
       onKeyDown={(event) => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault()
-          const delta = event.key === 'ArrowRight' ? KEYBOARD_RESIZE_STEP : -KEYBOARD_RESIZE_STEP
-          onResize(Math.max(minWidth, width + delta))
+          const step = event.key === 'ArrowRight' ? KEYBOARD_RESIZE_STEP : -KEYBOARD_RESIZE_STEP
+          const next = width + step * inlineEndSign(event.currentTarget)
+          onResize(Math.max(minWidth, next))
         }
       }}
       onPointerDown={(event) => {
         event.preventDefault()
-        dragOrigin.current = { pointerX: event.clientX, startWidth: width }
+        dragOrigin.current = {
+          pointerX: event.clientX,
+          startWidth: width,
+          inlineSign: inlineEndSign(event.currentTarget),
+        }
         event.currentTarget.setPointerCapture(event.pointerId)
       }}
       onPointerMove={(event) => {
         if (!dragOrigin.current) return
-        const next = dragOrigin.current.startWidth + (event.clientX - dragOrigin.current.pointerX)
+        const { startWidth, pointerX, inlineSign } = dragOrigin.current
+        const next = startWidth + (event.clientX - pointerX) * inlineSign
         onResize(Math.max(minWidth, next))
       }}
       onPointerUp={(event) => {

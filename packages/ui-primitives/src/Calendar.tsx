@@ -1,5 +1,6 @@
 import { DayPicker, type DateRange as RdpDateRange } from 'react-day-picker'
 import { cn, surface } from './cva'
+import { useDirection } from './direction'
 
 // Platform-owned date range. The public `CalendarProps` seam MUST NOT carry the
 // optional-peer date library's range type — it ships from the same barrel as every
@@ -23,7 +24,7 @@ export interface CalendarProps {
 const calendarClassNames = {
   root: cn(surface({ tone: 'surface', radius: 'lg' }), 'p-3'),
   month_caption: 'flex items-center justify-center text-fg',
-  nav: 'flex items-center gap-1',
+  nav: 'flex items-center gap-1 [&_.rdp-chevron:dir(rtl)]:-scale-x-100',
   button_previous: cn(
     surface({ tone: 'surface', radius: 'md' }),
     'inline-flex h-[var(--openprim-touch-min)] w-[var(--openprim-touch-min)] items-center justify-center border border-border hover:bg-[var(--openprim-accent-a3)] active:bg-[var(--openprim-accent-a4)] focus-visible:outline-[var(--openprim-focus-ring-width)] focus-visible:outline-[var(--openprim-focus-ring-color)] focus-visible:outline-offset-[var(--openprim-focus-ring-offset)]',
@@ -48,10 +49,12 @@ const calendarClassNames = {
 }
 
 export function Calendar({ selected, onSelect, mode = 'single', month, onMonthChange }: CalendarProps) {
+  const direction = useDirection()
   if (mode === 'multiple') {
     return (
       <DayPicker
         mode="multiple"
+        dir={direction}
         selected={selected as Date[] | undefined}
         month={month}
         onMonthChange={onMonthChange}
@@ -67,6 +70,7 @@ export function Calendar({ selected, onSelect, mode = 'single', month, onMonthCh
     return (
       <DayPicker
         mode="range"
+        dir={direction}
         selected={range ? ({ from: range.from, to: range.to } as RdpDateRange) : undefined}
         month={month}
         onMonthChange={onMonthChange}
@@ -80,6 +84,7 @@ export function Calendar({ selected, onSelect, mode = 'single', month, onMonthCh
   return (
     <DayPicker
       mode="single"
+      dir={direction}
       selected={selected as Date | undefined}
       month={month}
       onMonthChange={onMonthChange}

@@ -657,7 +657,13 @@ describe('EditorWidget', () => {
 
   it('has no axe violations in its interactive Write state', async () => {
     const { container } = render(
-      <EditorWidget value="<p>Accessible</p>" onChange={vi.fn()} ariaLabel="Article body" media={mediaAdapter()} />,
+      <EditorWidget
+        value="<p>Accessible</p>"
+        onChange={vi.fn()}
+        ariaLabel="Article body"
+        media={mediaAdapter()}
+        dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'}
+      />,
     )
     await editor('Article body')
     const results = await axe(container, { rules: { 'color-contrast': { enabled: false } } })

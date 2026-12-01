@@ -32,6 +32,9 @@ describe('Select', () => {
       expect(screen.getByRole('option', { name: 'Apple' })).toBeTruthy()
     })
     const apple = await screen.findByRole('option', { name: 'Apple' })
+    expect(apple).toHaveClass('ps-8', 'pe-2')
+    expect(apple.querySelector('span')).toHaveClass('start-2')
+    expect(screen.getByRole('listbox')).toHaveAttribute('dir', document.documentElement.dir || 'ltr')
     fireEvent.keyDown(apple, { key: 'Enter' })
     await waitFor(() => {
       expect(onValueChange).toHaveBeenCalledWith('apple')

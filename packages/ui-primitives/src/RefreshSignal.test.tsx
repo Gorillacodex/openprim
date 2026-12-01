@@ -16,22 +16,20 @@ describe('RefreshSignal', () => {
     expect(screen.getByTestId('refresh-signal-bar').className).toContain('bg-danger')
   })
 
-  it('disables motion under reduced-motion and mirrors the sweep direction in rtl documents', () => {
+  it.each([
+    { direction: 'rtl', sweep: 'rtl' },
+    { direction: '', sweep: 'ltr' },
+  ])('uses the $sweep sweep for direction "$direction" and respects reduced motion', ({ direction, sweep }) => {
     const priorDir = document.documentElement.dir
-    document.documentElement.dir = 'rtl'
+    document.documentElement.dir = direction
 
-    render(<RefreshSignal />)
-    const bar = screen.getByTestId('refresh-signal-bar')
-    const className = bar.getAttribute('class') ?? ''
-
-    expect(className).toContain('motion-reduce:animate-none')
-    expect(className).toContain('refresh-signal-sweep-rtl')
-
-    document.documentElement.dir = priorDir
-  })
-
-  it('sweeps ltr by default', () => {
-    render(<RefreshSignal />)
-    expect(screen.getByTestId('refresh-signal-bar').className).toContain('refresh-signal-sweep-ltr')
+    try {
+      render(<RefreshSignal />)
+      const className = screen.getByTestId('refresh-signal-bar').className
+      expect(className).toContain('motion-reduce:animate-none')
+      expect(className).toContain(`refresh-signal-sweep-${sweep}`)
+    } finally {
+      document.documentElement.dir = priorDir
+    }
   })
 })

@@ -46,6 +46,7 @@ test('allows selected engine leaves, independent capabilities, Astryx CSS, and u
     'packages/fixture/src/demo.ts': [
       "import { Button } from '@openprim/ui-primitives/radix'",
       "import { TextInput } from '@openprim/ui-primitives/astryx'",
+      "import { DirectionProvider } from '@openprim/ui-primitives/direction'",
       "import { EditorWidget } from '@openprim/ui-primitives/editor-widget'",
       "import { QueryBoundary } from '@openprim/ui-primitives/QueryBoundary'",
       "import '@astryxdesign/core/astryx.css'",

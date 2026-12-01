@@ -28,7 +28,7 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
         )}
         {...props}
       >
-        <RSwitch.Thumb className="block h-4 w-4 rounded-full bg-fg transition-transform data-[state=checked]:translate-x-4" />
+        <RSwitch.Thumb className="block h-4 w-4 rounded-full bg-fg transition-transform data-[state=checked]:translate-x-4 [&:dir(rtl)]:data-[state=checked]:-translate-x-4" />
       </RSwitch.Root>
     )
   },

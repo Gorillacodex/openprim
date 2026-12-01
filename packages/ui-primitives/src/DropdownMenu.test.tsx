@@ -48,6 +48,9 @@ describe('DropdownMenu', () => {
     await waitFor(() => {
       const item = screen.getByRole('menuitemcheckbox', { name: 'Show grid' })
       expect(item.getAttribute('aria-checked')).toBe('true')
+      expect(item).toHaveClass('ps-8', 'pe-2')
+      expect(item.querySelector('span')).toHaveClass('start-2')
+      expect(screen.getByRole('menu')).toHaveAttribute('dir', document.documentElement.dir || 'ltr')
     })
   })
 
@@ -69,7 +72,10 @@ describe('DropdownMenu', () => {
     fireEvent.keyDown(trigger, { key: 'ArrowDown' })
     await waitFor(() => {
       expect(screen.getByRole('menuitemradio', { name: 'Option A' }).getAttribute('aria-checked')).toBe('false')
-      expect(screen.getByRole('menuitemradio', { name: 'Option B' }).getAttribute('aria-checked')).toBe('true')
+      const checked = screen.getByRole('menuitemradio', { name: 'Option B' })
+      expect(checked).toHaveAttribute('aria-checked', 'true')
+      expect(checked).toHaveClass('ps-8', 'pe-2')
+      expect(checked.querySelector('span')).toHaveClass('start-2')
     })
   })
 

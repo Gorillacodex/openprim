@@ -48,6 +48,10 @@ describe('Toast', () => {
     const toast = screen.getByText('Saved').closest('li')
     expect(toast).toBeTruthy()
     expect(toast?.className).toContain('bg-success')
+    const rtl = document.documentElement.dir === 'rtl'
+    expect(toast).toHaveAttribute('data-swipe-direction', rtl ? 'left' : 'right')
+    expect(toast?.parentElement).toHaveAttribute('dir', rtl ? 'rtl' : 'ltr')
+    expect(toast?.parentElement).toHaveClass('end-0')
   })
 
   it('uses an assertive live region for danger tone', async () => {
