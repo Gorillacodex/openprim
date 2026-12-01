@@ -33,6 +33,8 @@ const capMeta = (v: string | undefined): string | undefined =>
   v === undefined ? undefined : v.length > META_MAX ? v.slice(0, META_MAX) : v
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ISO_CURSOR_DATE = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/
+const MAX_CURSOR_LENGTH = 128
 
 /** Opaque keyset cursor: base64url of `createdAt|id` of the last row on the page. */
 function encodeCursor(last: StoredSubmission): string {
@@ -40,6 +42,13 @@ function encodeCursor(last: StoredSubmission): string {
 }
 
 function decodeCursor(cursor: string): { at: string; id?: string } {
+  if (typeof cursor !== 'string' || cursor.length > MAX_CURSOR_LENGTH) {
+    throw new RangeError('invalid submissions cursor')
+  }
+  // Legacy cursors use an ISO timestamp. Date.parse also interprets unrelated strings as dates.
+  if (ISO_CURSOR_DATE.test(cursor) && !Number.isNaN(Date.parse(cursor))) {
+    return { at: new Date(cursor).toISOString() }
+  }
   let decoded: string | undefined
   try {
     decoded = atob(cursor.replace(/-/g, '+').replace(/_/g, '/'))
@@ -47,11 +56,10 @@ function decodeCursor(cursor: string): { at: string; id?: string } {
     decoded = undefined
   }
   const [at, id, ...rest] = decoded?.split('|') ?? []
-  if (at && id && rest.length === 0 && UUID_RE.test(id) && !Number.isNaN(Date.parse(at))) {
-    return { at: new Date(at).toISOString(), id }
+  if (at && id && rest.length === 0 && UUID_RE.test(id) && ISO_CURSOR_DATE.test(at) && !Number.isNaN(Date.parse(at))) {
+    const canonical = new Date(at).toISOString()
+    if (at === canonical) return { at, id }
   }
-  // Cursors issued before the compound cursor were the bare createdAt ISO string.
-  if (!Number.isNaN(Date.parse(cursor))) return { at: new Date(cursor).toISOString() }
   throw new RangeError('invalid submissions cursor')
 }
 
@@ -93,7 +101,7 @@ export function createDbSubmissionStore(db: Querier<FormsSchema>): SubmissionSto
       const limit = Math.min(Math.max(opts?.limit ?? 50, 1), 200)
       const conds = [eq(formSubmissions.formId, formId)]
       if (!opts?.includeSpam) conds.push(eq(formSubmissions.spam, false))
-      if (opts?.cursor) {
+      if (opts?.cursor !== undefined) {
         const cursor = decodeCursor(opts.cursor)
         conds.push(
           cursor.id === undefined

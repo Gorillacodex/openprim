@@ -117,7 +117,9 @@ describe('list paging', () => {
 
   it('rejects a malformed cursor with RangeError', async () => {
     const { store: s } = await setup()
-    await expect(s.list('contact', { cursor: 'not-a-cursor' })).rejects.toBeInstanceOf(RangeError)
+    for (const cursor of ['', 'not-a-cursor', '1', 'a'.repeat(129)]) {
+      await expect(s.list('contact', { cursor })).rejects.toBeInstanceOf(RangeError)
+    }
   })
 })
 
