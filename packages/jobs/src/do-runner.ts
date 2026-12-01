@@ -9,12 +9,13 @@ export type DurableObjectAlarmContext = {
 export const REARM_DELAY_MS = 1500
 
 /**
- * Alarm-driven job runner — `nudge()` ensures an alarm is pending; `alarm()` drains one unit per tick and re-arms (in
- * `finally`) at `nextDueAt()`: by default `REARM_DELAY_MS` from now while any backlog remains. A subclass whose backlog
- * holds work due later overrides `nextDueAt()` with the earliest due time, so the object sleeps until then instead of
- * waking every `REARM_DELAY_MS` to find nothing due (and sleeps for good when it returns null).
+ * Alarm-driven job runner. `nudge()` ensures an alarm is pending. `alarm()` drains one unit per tick and re-arms in
+ * `finally` using `nextDueAt()`. By default this is `REARM_DELAY_MS` from now while backlog remains. Subclasses
+ * can return the earliest due time to avoid idle polling, or null when no follow-up alarm is needed.
  */
 export abstract class JobRunnerDO<E> {
+  #alarmUpdates = Promise.resolve()
+
   constructor(
     protected readonly ctx: DurableObjectAlarmContext,
     protected readonly registry: JobRegistry<E>,
@@ -23,19 +24,23 @@ export abstract class JobRunnerDO<E> {
   ) {}
 
   /**
-   * Idempotent wake. With no argument: sets `setAlarm(now)` only when none is already pending. With `at`: makes sure an
-   * alarm is pending no later than `at` (sets it when none is pending or the pending one is later; never moves it later).
+   * With no argument, ensure an alarm is pending. With `at`, ensure it is pending by that time.
+   * Use `nudge(Date.now())` to advance a future alarm when newly queued work is ready immediately.
    */
   async nudge(at?: number | Date): Promise<void> {
-    const pending = await this.ctx.getAlarm()
-    if (at === undefined) {
-      if (pending != null) return
-      await this.ctx.setAlarm(Date.now())
-      return
-    }
-    const target = typeof at === 'number' ? at : at.getTime()
-    if (pending != null && pending <= target) return
-    await this.ctx.setAlarm(target)
+    const target = typeof at === 'number' ? at : at?.getTime()
+    return this.#scheduleAlarm(target)
+  }
+
+  #scheduleAlarm(target?: number): Promise<void> {
+    const update = this.#alarmUpdates.then(async () => {
+      const pending = await this.ctx.getAlarm()
+      if (pending != null && (target === undefined || pending <= target)) return
+      await this.ctx.setAlarm(target ?? Date.now())
+    })
+    // The caller receives any failure. Later updates still run.
+    this.#alarmUpdates = update.catch(() => undefined)
+    return update
   }
 
   protected abstract pullNext(): Promise<JobEnvelope | null>
@@ -55,7 +60,7 @@ export abstract class JobRunnerDO<E> {
     } finally {
       const next = await this.nextDueAt()
       if (next != null) {
-        await this.ctx.setAlarm(Math.max(next, Date.now()))
+        await this.#scheduleAlarm(Math.max(next, Date.now()))
       }
     }
   }

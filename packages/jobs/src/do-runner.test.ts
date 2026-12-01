@@ -135,6 +135,46 @@ it('nudge(at) moves a pending alarm earlier, never later', async () => {
   expect(ctx.setAlarm).toHaveBeenCalledTimes(2)
 })
 
+it('keeps the earliest due time when nudges overlap', async () => {
+  const ctx = fakeCtx()
+  const runner = new TestRunner(ctx, createJobRegistry<Env>(), [])
+  const early = Date.now() + 60_000
+  await Promise.all([runner.nudge(new Date(early)), runner.nudge(early + 60_000)])
+  expect(ctx.alarmAt()).toBe(early)
+})
+
+it('continues scheduling after an alarm write fails', async () => {
+  const ctx = fakeCtx()
+  vi.mocked(ctx.setAlarm).mockRejectedValueOnce(new Error('storage unavailable'))
+  const runner = new TestRunner(ctx, createJobRegistry<Env>(), [])
+  const at = Date.now() + 60_000
+  await expect(runner.nudge(at)).rejects.toThrow('storage unavailable')
+  await runner.nudge(at)
+  expect(ctx.alarmAt()).toBe(at)
+})
+
+it('preserves an earlier nudge while an alarm computes its next due time', async () => {
+  const ctx = fakeCtx()
+  let computingDue!: () => void
+  const computing = new Promise<void>((resolve) => { computingDue = resolve })
+  let finishDue!: (due: number) => void
+  const due = new Promise<number>((resolve) => { finishDue = resolve })
+  class PausedRunner extends TestRunner {
+    protected override async nextDueAt(): Promise<number> {
+      computingDue()
+      return due
+    }
+  }
+  const runner = new PausedRunner(ctx, createJobRegistry<Env>(), [])
+  const early = Date.now() + 60_000
+  const alarm = runner.alarm()
+  await computing
+  await runner.nudge(early)
+  finishDue(early + 60_000)
+  await alarm
+  expect(ctx.alarmAt()).toBe(early)
+})
+
 it('with nextDueAt, alarm re-arms at the backlog\'s due time instead of polling every REARM_DELAY_MS', async () => {
   const ctx = fakeCtx()
   const registry = createJobRegistry<Env>()
