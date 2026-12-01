@@ -1,5 +1,19 @@
-import { sql } from 'drizzle-orm'
-import type { Querier, Dialect } from './index.js'
+import { entityKind, sql } from 'drizzle-orm'
+import type { PgTransactionConfig } from 'drizzle-orm/pg-core'
+import type { Dialect, Querier, Schema } from './index.js'
+
+/** Detects an interactive callback method and excludes Drizzle's Neon HTTP stubs. */
+export function supportsPostgresTransactions<S extends Schema>(
+  db: Querier<S>,
+): db is Querier<S> & {
+  transaction<T>(fn: (db: Querier<S>) => Promise<T>, config?: PgTransactionConfig): Promise<T>
+} {
+  if (typeof Reflect.get(db, 'transaction') !== 'function') return false
+  // Drizzle's query-only Neon HTTP handles expose a transaction method that throws.
+  const constructor: unknown = Reflect.get(db, 'constructor')
+  const kind: unknown = typeof constructor === 'function' ? Reflect.get(constructor, entityKind) : undefined
+  return kind !== 'NeonHttpDatabase' && kind !== 'NeonHttpTransaction'
+}
 
 /**
  * Execute fn under an advisory lock.
@@ -22,6 +36,6 @@ export async function withAdvisoryLock<T>(
   }
 
   // Postgres: acquire advisory lock (released at tx end)
-  await (db as any).execute(sql`SELECT pg_advisory_xact_lock(${key})`)
+  await db.execute(sql`SELECT pg_advisory_xact_lock(${key})`)
   return fn()
 }

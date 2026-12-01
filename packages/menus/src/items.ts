@@ -1,6 +1,5 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
-import type { PostgresTransaction, Querier } from '@openprim/db'
-import { withAdvisoryLock } from '@openprim/db/locking'
+import type { Querier } from '@openprim/db'
 import type { Actor } from './authz.js'
 import { assertCanManageMenus } from './authz.js'
 import {
@@ -13,6 +12,7 @@ import {
 import { MAX_ITEMS_PER_MENU, MAX_MENU_DEPTH } from './limits.js'
 import type { MenuItemRow, MenuTarget } from './model.js'
 import { menuItems, menus, type MenusSchema } from './schema.js'
+import { withMenuTreeLock } from './tree-lock.js'
 import { assertAllowedMenuUrl } from './url-scheme.js'
 
 function nowMs(): number {
@@ -110,35 +110,6 @@ async function getSiblings(
   return excludeId ? rows.filter((r) => r.id !== excludeId) : rows
 }
 
-type TransactionCapable = {
-  transaction?: <T>(fn: (tx: PostgresTransaction<MenusSchema>) => Promise<T>) => Promise<T>
-}
-
-/** Signed 64-bit advisory-lock key for one menu's tree (FNV-1a over the menu id). */
-function menuTreeLockKey(menuId: string): bigint {
-  let hash = 0xcbf29ce484222325n
-  for (const byte of new TextEncoder().encode(`@openprim/menus:${menuId}`)) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n)
-  }
-  return BigInt.asIntN(64, hash)
-}
-
-/**
- * Runs a change to a menu's tree shape (positions, parents, depths) in one transaction that first
- * takes a per-menu advisory lock. A failure partway through leaves nothing half-renumbered, and
- * concurrent edits of the same menu run one after another, each reading the other's result.
- * A handle without interactive transactions (neon-http) runs `fn` directly, as before.
- */
-async function withMenuTreeLock<T>(
-  db: Querier<MenusSchema>,
-  menuId: string,
-  fn: (q: Querier<MenusSchema>) => Promise<T>,
-): Promise<T> {
-  const candidate = db as Querier<MenusSchema> & TransactionCapable
-  if (typeof candidate.transaction !== 'function') return fn(db)
-  return candidate.transaction((tx) => withAdvisoryLock(tx, menuTreeLockKey(menuId), () => fn(tx), 'postgres'))
-}
-
 async function resequenceSiblings(
   db: Querier<MenusSchema>,
   menuId: string,
@@ -216,40 +187,42 @@ export async function addMenuItem(
 ): Promise<MenuItemRow> {
   assertCanManageMenus(actor)
   validateTarget(input.target)
-  await assertMenuExists(db, menuId)
-  const count = await countItemsInMenu(db, menuId)
-  if (count >= MAX_ITEMS_PER_MENU) throw new MenuLimitExceededError(MAX_ITEMS_PER_MENU)
+  return withMenuTreeLock(db, menuId, async (q) => {
+    await assertMenuExists(q, menuId)
+    const count = await countItemsInMenu(q, menuId)
+    if (count >= MAX_ITEMS_PER_MENU) throw new MenuLimitExceededError(MAX_ITEMS_PER_MENU)
 
-  let depth = 0
-  const parentId = input.parentId ?? null
-  if (parentId) {
-    const parent = await getItem(db, parentId)
-    if (parent.menuId !== menuId) throw new MenuNotFoundError('item', parentId)
-    depth = parent.depth + 1
-  }
-  assertDepthAllowed(depth)
+    let depth = 0
+    const parentId = input.parentId ?? null
+    if (parentId !== null) {
+      const parent = await getItem(q, parentId)
+      if (parent.menuId !== menuId) throw new MenuNotFoundError('item', parentId)
+      depth = parent.depth + 1
+    }
+    assertDepthAllowed(depth)
 
-  const siblings = await getSiblings(db, menuId, parentId)
-  const position = siblings.length
-  const ts = nowMs()
-  const row = {
-    id: newId(),
-    menuId,
-    parentId,
-    position,
-    depth,
-    label: input.label,
-    ...targetColumns(input.target),
-    createdAtMs: ts,
-    updatedAtMs: ts,
-  }
-  try {
-    await db.insert(menuItems).values(row)
-  } catch (err) {
-    if (isForeignKeyViolation(err)) throw new MenuNotFoundError('menu', menuId)
-    throw err
-  }
-  return rowToItem(row)
+    const siblings = await getSiblings(q, menuId, parentId)
+    const position = siblings.length
+    const ts = nowMs()
+    const row = {
+      id: newId(),
+      menuId,
+      parentId,
+      position,
+      depth,
+      label: input.label,
+      ...targetColumns(input.target),
+      createdAtMs: ts,
+      updatedAtMs: ts,
+    }
+    try {
+      await q.insert(menuItems).values(row)
+    } catch (err) {
+      if (isForeignKeyViolation(err)) throw new MenuNotFoundError('menu', menuId)
+      throw err
+    }
+    return rowToItem(row)
+  })
 }
 
 export async function updateMenuItem(
@@ -294,20 +267,22 @@ export async function moveMenuItem(
   input: { newParentId: string | null; newPosition: number },
 ): Promise<MenuItemRow> {
   assertCanManageMenus(actor)
+  const { newParentId, newPosition } = input
+  if (!Number.isInteger(newPosition)) throw new MenuValidationError('newPosition', 'must be an integer')
   const { menuId } = await getItem(db, itemId)
   return withMenuTreeLock(db, menuId, async (q) => {
     const item = await getItem(q, itemId)
-    const { newParentId, newPosition } = input
 
-    if (newParentId) {
+    let newDepth = 0
+    if (newParentId !== null) {
       const parent = await getItem(q, newParentId)
       if (parent.menuId !== item.menuId) throw new MenuNotFoundError('item', newParentId)
+      newDepth = parent.depth + 1
     }
 
     await assertNoCycle(q, itemId, newParentId)
 
     const subtreeExtra = await maxDescendantDepth(q, itemId)
-    const newDepth = newParentId ? (await getItem(q, newParentId)).depth + 1 : 0
     assertDepthAllowed(newDepth)
     if (newDepth + subtreeExtra >= MAX_MENU_DEPTH) throw new MenuDepthExceededError(MAX_MENU_DEPTH)
 

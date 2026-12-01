@@ -1,5 +1,8 @@
 ---
 "@openprim/menus": patch
+"@openprim/db": minor
 ---
 
-`moveMenuItem`, `reorderMenuItems` and `removeMenuItem` now run their reads, validation and every position update in one transaction that holds a per-menu advisory lock, when the handle supports transactions. A failure partway through no longer leaves sibling positions half-renumbered, and concurrent edits of the same menu are serialized instead of interleaving. Handles without interactive transactions (neon-http) behave as before.
+`addMenuItem`, `moveMenuItem`, `reorderMenuItems`, `removeMenuItem`, and `deleteMenu` share a per-menu advisory lock when given an interactive PostgreSQL handle. They validate and write in one transaction with PostgreSQL's Read Committed isolation. If called inside a transaction, the enclosing transaction controls isolation and holds the lock until it ends. Await successive menu edits within the same enclosing transaction in order. Query-only drivers such as Neon HTTP retain ordered statement-by-statement writes.
+
+`@openprim/db/locking` exports `supportsPostgresTransactions`, which distinguishes interactive PostgreSQL handles from query-only handles, including Neon HTTP's runtime transaction stub.

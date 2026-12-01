@@ -5,6 +5,7 @@ import { assertCanManageMenus } from './authz.js'
 import { MenuNotFoundError, MenuValidationError } from './errors.js'
 import type { MenuRow } from './model.js'
 import { MENU_KEY_RE, menus, type MenusSchema } from './schema.js'
+import { withMenuTreeLock } from './tree-lock.js'
 
 function nowMs(): number {
   return Date.now()
@@ -69,7 +70,9 @@ export async function updateMenu(
 
 export async function deleteMenu(db: Querier<MenusSchema>, actor: Actor, menuId: string): Promise<void> {
   assertCanManageMenus(actor)
-  const [existing] = await db.select().from(menus).where(eq(menus.id, menuId)).limit(1)
-  if (!existing) throw new MenuNotFoundError('menu', menuId)
-  await db.delete(menus).where(eq(menus.id, menuId))
+  await withMenuTreeLock(db, menuId, async (q) => {
+    const [existing] = await q.select().from(menus).where(eq(menus.id, menuId)).limit(1)
+    if (!existing) throw new MenuNotFoundError('menu', menuId)
+    await q.delete(menus).where(eq(menus.id, menuId))
+  })
 }
