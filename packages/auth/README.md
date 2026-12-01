@@ -4,6 +4,60 @@ Use the core contracts and the explicit adapter subpaths described by the packag
 map. Applications authorize administrator operations; native engines own credential and
 session state. Do not store or compare credentials in presentation code.
 
+## Custom engine database
+
+`rotateRefreshToken` requires an interactive PostgreSQL transaction. Pass a transactional
+adapter such as `@openprim/db/postgres/neon-serverless`, or pass an existing transaction
+running at `READ COMMITTED`. A query-only adapter such as `@openprim/db/postgres/neon-http`
+cannot be used with this helper. The custom engine already requires a transactional adapter.
+Replay revocation takes a fresh snapshot after locking the account so it can include sessions
+committed while it waited. If a caller's transaction uses a different isolation level, the
+replay check fails with `RefreshTransactionIsolationError` and code
+`AUTH_REFRESH_TRANSACTION_ISOLATION`.
+
+## Custom password hashing
+
+Supply `passwordHasher` to `createCustomEngine` to use a host-managed password hasher.
+It implements `hash(password)` and `verify(password, stored)`.
+`verify` returns `{ ok, rehashNeeded }`. A successful result with `rehashNeeded: true`
+requests an upgrade through `hash`. The upgrade writes only if the stored hash still
+matches the one that was verified.
+
+After rate limiting and before looking up the account, the first sign-in creates a
+sentinel using `hash` and a random password. Concurrent attempts share initialization
+and the next attempt retries a failed initialization. Unknown, disabled and passwordless
+accounts run the verifier against the sentinel and return `bad_credentials`. A wrong
+password or a rejected verifier also returns `bad_credentials`.
+Hashing failures surface as `PasswordHasherError` with code `AUTH_PASSWORD_HASH_FAILED`.
+Use `isPasswordHasherError` to recognize that error across package instances.
+
+### Migrate built-in hashes
+
+1. Supply the new port and the existing `pepper` binding to the engine. Keep all pepper
+   secrets needed by stored hashes, including hashes for disabled accounts. Complete
+   deployment across sign-in and password-writing instances before resuming those
+   operations so every instance can verify both formats.
+2. Every sign-in in this configuration runs the port verifier and the built-in verifier.
+   Each receives either the matching stored hash or its sentinel. This runs both
+   password checks regardless of the account state or hash format. Comparable timing
+   depends on each verifier performing the full check at compatible work factors for
+   stored hashes and sentinels. The port must emit a format distinct from
+   `pbkdf2sha512-pep$` and keep existing port-managed hashes verifiable. Set the
+   port's work factor and pepper policy for your deployment.
+3. Successful sign-in with a built-in hash upgrades it through the port. A password
+   change or reset writes the new format and retains the engine's session revocation.
+   Check for remaining built-in hashes before removing `pepper`. This query uses the
+   default `auth_users` table. Substitute your table name if you use a custom schema.
+
+   ```sql
+   SELECT count(*) FROM auth_users WHERE password_hash LIKE 'pbkdf2sha512-pep$%';
+   ```
+
+4. Resolve remaining hashes through successful sign-in or the host's authenticated
+   password-reset flow. Remove `pepper` once the count reaches zero. The engine then
+   runs just the port verifier. Deployments using only port-managed hashes can start
+   with `passwordHasher` alone.
+
 ## Re-enable an existing user
 
 The custom engine implements `UserAdminEngine.enableUser(userId)`. A disabled identity is

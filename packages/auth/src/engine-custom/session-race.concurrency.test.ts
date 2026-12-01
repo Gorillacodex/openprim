@@ -26,7 +26,7 @@ const passwordHasher = {
   hash: async (password: string) => 'port$' + password,
   verify: async (password: string, stored: string) => ({ ok: stored === 'port$' + password, rehashNeeded: false }),
 } satisfies PasswordHasher
-const engine = () => createCustomEngine({ db: pg.db as never, jwtSecrets: ['race-secret'], passwordHasher })
+const engine = () => createCustomEngine({ db: pg.db, jwtSecrets: ['race-secret'], passwordHasher })
 const PASSWORD = 'correct horse battery'
 
 let n = 0
@@ -113,6 +113,17 @@ describe('a sign-in against a session end that commits during its insert', () =>
     expect(await activeSessions(userId)).toEqual([])
   })
 
+  it('loses to a role change committed before its separate version bump', async () => {
+    const { email, userId } = await user()
+    const change = await holder()
+    await change.query('update auth_users set roles = $2 where id = $1', [userId, '["user"]'])
+    const signIn = outcome(engine().signIn({ email, password: PASSWORD }))
+    await someoneWaitsOn(change.pid)
+    await change.commit()
+    expect(await signIn).toBe('InvalidSessionError')
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
   it('wins against a change that is rolled back', async () => {
     const { email, userId } = await user()
     const change = await holder()
@@ -124,12 +135,13 @@ describe('a sign-in against a session end that commits during its insert', () =>
     expect(await activeSessions(userId)).toHaveLength(1)
   })
 })
-
 describe('a refresh-token replay', () => {
+  const versionOf = async (userId: string) => (await pg.db.select({ sv: authUsers.sessionVersion }).from(authUsers).where(eq(authUsers.id, userId)))[0]!.sv
+
   async function replayable() {
     const { email, userId } = await user()
     const { refreshToken } = await engine().signIn({ email, password: PASSWORD })
-    const rotated = await rotateRefreshToken(pg.db as never, customAuthSchema, refreshToken, ['race-secret'])
+    const rotated = await rotateRefreshToken(pg.db, customAuthSchema, refreshToken, ['race-secret'])
     expect(rotated.kind).toBe('rotated')
     await pg.db.update(userSessions)
       .set({ lastRefreshedAt: new Date(Date.now() - GRACE_WINDOW_MS - 1000) })
@@ -143,7 +155,7 @@ describe('a refresh-token replay', () => {
     // handling is waiting on it.
     const signIn = await holder()
     await signIn.query('select 1 from auth_users where id = $1 for share', [userId])
-    const replay = rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])
+    const replay = rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])
     await someoneWaitsOn(signIn.pid)
     await signIn.query("insert into user_sessions (id, user_id, refresh_token_hash, expires_at, status) values ($1, $2, 'late-hash', now() + interval '1 day', 'active')", [crypto.randomUUID(), userId])
     await signIn.commit()
@@ -153,9 +165,42 @@ describe('a refresh-token replay', () => {
 
   it('of a token whose session was already revoked leaves the sessions made since alone', async () => {
     const { email, userId, replayed } = await replayable()
-    expect((await rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).kind).toBe('reuse_detected')
+    expect((await rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])).kind).toBe('reuse_detected')
     await engine().signIn({ email, password: PASSWORD })
-    expect((await rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).kind).toBe('invalid')
+    expect((await rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])).kind).toBe('invalid')
+    expect(await activeSessions(userId)).toHaveLength(1)
+  })
+
+  it('rechecks the active session after waiting for another revocation', async () => {
+    const { userId, replayed } = await replayable()
+    const before = await versionOf(userId)
+    const revocation = await holder()
+    await revocation.query('update auth_users set session_version = session_version + 1 where id = $1', [userId])
+    await revocation.query("update user_sessions set status = 'revoked' where user_id = $1", [userId])
+    const replay = rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])
+    await someoneWaitsOn(revocation.pid)
+    await revocation.commit()
+    await expect(replay).resolves.toEqual({ kind: 'invalid' })
+    expect(await versionOf(userId)).toBe(before + 1)
+  })
+
+  it('revokes inside a caller transaction at read committed', async () => {
+    const { userId, replayed } = await replayable()
+    await expect(pg.db.transaction(
+      (tx) => rotateRefreshToken(tx, customAuthSchema, replayed, ['race-secret']),
+      { isolationLevel: 'read committed' },
+    )).resolves.toMatchObject({ kind: 'reuse_detected', userId })
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
+  it.each(['repeatable read', 'serializable'] as const)('rejects replay revocation inside a caller transaction at %s', async (isolationLevel) => {
+    const { userId, replayed } = await replayable()
+    const before = await versionOf(userId)
+    await expect(pg.db.transaction(
+      (tx) => rotateRefreshToken(tx, customAuthSchema, replayed, ['race-secret']),
+      { isolationLevel },
+    )).rejects.toMatchObject({ code: 'AUTH_REFRESH_TRANSACTION_ISOLATION' })
+    expect(await versionOf(userId)).toBe(before)
     expect(await activeSessions(userId)).toHaveLength(1)
   })
 
@@ -167,19 +212,16 @@ describe('a refresh-token replay', () => {
       : 'create trigger refuse_write before update on auth_users for each row when (new.session_version <> old.session_version) execute function refuse_write()')
     try { await work() } finally { await pg.pool.query(`drop trigger refuse_write on ${what === 'sweep' ? 'user_sessions' : 'auth_users'}`) }
   }
-  const versionOf = async (userId: string) => (await pg.db.select({ sv: authUsers.sessionVersion }).from(authUsers).where(eq(authUsers.id, userId)))[0]!.sv
-
   it('revokes and bumps in one transaction: a refused revocation leaves the version as it was', async () => {
     const { userId, replayed } = await replayable()
     const before = await versionOf(userId)
-    await refusing('sweep', () => expect(rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
+    await refusing('sweep', () => expect(rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
     expect(await versionOf(userId)).toBe(before)
   })
 
   it('revokes and bumps in one transaction: a refused bump leaves the sessions active', async () => {
     const { userId, replayed } = await replayable()
-    await refusing('bump', () => expect(rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
+    await refusing('bump', () => expect(rotateRefreshToken(pg.db, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
     expect(await activeSessions(userId)).toHaveLength(1)
   })
 })
-

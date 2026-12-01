@@ -15,15 +15,20 @@ vi.mock('./password.js', async (importOriginal) => {
 })
 
 import * as builtin from './password.js'
-import { authUsers, createCustomEngine, customAuthSchema, InvalidEngineConfigError, type PasswordHasher } from './index.js'
+import {
+  authUsers,
+  createCustomEngine,
+  customAuthSchema,
+  InvalidEngineConfigError,
+  isPasswordHasherError,
+  type PasswordHasher,
+  type PepperBinding,
+} from './index.js'
 import { CREATE_AUTH_USERS, CREATE_SERVICE_TOKENS, CREATE_USER_SESSIONS } from './test-ddl.js'
 
 const JWT_SECRET = 'engine-test-secret'
 
-/**
- * A port in its own format, like neogika's PasswordHashingPort: `verify` throws on any stored
- * value it did not make (neogika throws auth.invalid_hash_format before any key derivation).
- */
+/** A strict verifier for an independently encoded password hash. */
 function fakeHasher(opts: { rehashNeeded?: boolean } = {}) {
   let n = 0
   const hasher = {
@@ -37,12 +42,12 @@ function fakeHasher(opts: { rehashNeeded?: boolean } = {}) {
   return hasher
 }
 
-async function setup(passwordHasher: PasswordHasher) {
+async function setup(passwordHasher: PasswordHasher, pepper?: PepperBinding) {
   const db = createPgliteClient({ schema: customAuthSchema })
   await db.execute(CREATE_AUTH_USERS)
   await db.execute(CREATE_USER_SESSIONS)
   await db.execute(CREATE_SERVICE_TOKENS)
-  const engine = createCustomEngine({ db, jwtSecrets: [JWT_SECRET], passwordHasher })
+  const engine = createCustomEngine({ db, jwtSecrets: [JWT_SECRET], passwordHasher, pepper })
   return { db, engine }
 }
 
@@ -67,12 +72,32 @@ describe('createCustomEngine with passwordHasher', () => {
     const db = createPgliteClient({ schema: customAuthSchema })
     let caught: unknown
     try {
-      createCustomEngine({ db, jwtSecrets: [JWT_SECRET] })
+      Reflect.apply(createCustomEngine, undefined, [{ db, jwtSecrets: [JWT_SECRET] }])
     } catch (e) {
       caught = e
     }
     expect(caught).toBeInstanceOf(InvalidEngineConfigError)
     expect((caught as InvalidEngineConfigError).field).toBe('pepper')
+  })
+
+  it('rejects incomplete configuration and hash output reserved for the built-in verifier', async () => {
+    const hasher = fakeHasher()
+    const { db } = await setup(hasher)
+    const config = { db, jwtSecrets: [JWT_SECRET] }
+    expect(() => Reflect.apply(createCustomEngine, undefined, [{ ...config, passwordHasher: {} }]))
+      .toThrow(expect.objectContaining({ name: 'InvalidEngineConfigError', field: 'passwordHasher' }))
+    expect(() => createCustomEngine({
+      ...config, passwordHasher: hasher, pepper: { currentVersion: 'v2', secrets: { v1: 'legacy-secret' } },
+    })).toThrow(expect.objectContaining({ name: 'InvalidEngineConfigError', field: 'pepper' }))
+
+    const engine = createCustomEngine({
+      ...config, passwordHasher: hasher, pepper: { currentVersion: 'v1', secrets: { v1: 'legacy-secret' } },
+    })
+    hasher.hash.mockResolvedValueOnce(builtin.buildVerificationSentinel('v1'))
+    await expect(engine.createUser({ email: 'active@example.com', password: 'pw' })).rejects.toMatchObject({
+      code: 'AUTH_PASSWORD_HASH_FAILED',
+    })
+    expect(await storedHash(db, 'active@example.com')).toBeUndefined()
   })
 
   it('hashes on sign-up and verifies on sign-in through the port', async () => {
@@ -101,42 +126,142 @@ describe('createCustomEngine with passwordHasher', () => {
     const hasher = fakeHasher()
     const { db, engine } = await setup(hasher)
     const { userId } = await engine.createUser({ email: 'agent@example.com', password: 'old' })
+    const oldSession = await engine.signIn({ email: 'agent@example.com', password: 'old' })
 
     hasher.hash.mockClear()
     await engine.setPassword(userId, 'new')
     expect(hasher.hash).toHaveBeenCalledExactlyOnceWith('new')
     expect(await storedHash(db, 'agent@example.com')).toBe(await hasher.hash.mock.results[0]!.value)
+    await expect(engine.verifySession(oldSession.accessToken)).resolves.toBeNull()
+    await expect(engine.refresh(oldSession.refreshToken)).resolves.toBeNull()
     await expect(engine.signIn({ email: 'agent@example.com', password: 'new' })).resolves.toBeDefined()
     expectBuiltinUnused()
   })
 
-  it('unknown and disabled emails run exactly one port verify against the port-made dummy, never throw, and reject with bad_credentials', async () => {
+  it('initializes the same verifier once on cold sign-in for active, disabled and unknown accounts', async () => {
     vi.clearAllMocks()
     const hasher = fakeHasher()
     const { db, engine } = await setup(hasher)
     await engine.createUser({ email: 'off@example.com', password: 'pw' })
+    await engine.createUser({ email: 'active@example.com', password: 'pw' })
     await db.update(authUsers).set({ status: 'disabled' }).where(eq(authUsers.email, 'off@example.com'))
-    hasher.hash.mockClear()
+    const activeHash = await storedHash(db, 'active@example.com')
 
-    for (const email of ['ghost@example.com', 'other-ghost@example.com', 'off@example.com']) {
+    for (const email of ['ghost@example.com', 'off@example.com', 'active@example.com']) {
+      const cold = createCustomEngine({ db, jwtSecrets: [JWT_SECRET], passwordHasher: hasher })
+      hasher.hash.mockClear()
       hasher.verify.mockClear()
-      await expect(engine.signIn({ email, password: 'guess' })).rejects.toMatchObject({
+      await expect(cold.signIn({ email, password: 'guess' })).rejects.toMatchObject({
         name: 'InvalidSessionError',
         reason: 'bad_credentials',
       })
-      expect(hasher.verify).toHaveBeenCalledTimes(1)
-      const [password, stored] = hasher.verify.mock.calls[0]!
-      expect(password).toBe('guess')
-      // The dummy is the port's own hash of a random value, so verifying it costs a real verify.
-      expect(stored).toBe(await hasher.hash.mock.results[0]!.value)
-      expect(hasher.verify.mock.results[0]!.type).toBe('return')
-      await expect(hasher.verify.mock.results[0]!.value).resolves.toEqual({ ok: false, rehashNeeded: false })
-    }
+      expect(hasher.hash).toHaveBeenCalledTimes(1)
+      expect(hasher.hash.mock.calls[0]![0]).not.toBe('guess')
+      const sentinel = await hasher.hash.mock.results[0]!.value
+      const encodedHash = email === 'active@example.com' ? activeHash : sentinel
+      expect(hasher.verify).toHaveBeenCalledExactlyOnceWith('guess', encodedHash)
 
-    // The dummy is made once per engine: one port hash call across all three sign-ins.
-    expect(hasher.hash).toHaveBeenCalledTimes(1)
-    expect(hasher.hash.mock.calls[0]![0]).not.toBe('guess')
+      await expect(cold.signIn({ email, password: 'guess' })).rejects.toMatchObject({ reason: 'bad_credentials' })
+      expect(hasher.hash).toHaveBeenCalledTimes(1)
+      expect(hasher.verify).toHaveBeenCalledTimes(2)
+    }
     expectBuiltinUnused()
+  })
+
+  it('shares failed cold initialization and retries before verifying an account', async () => {
+    const hasher = fakeHasher()
+    const { engine } = await setup(hasher)
+    await engine.createUser({ email: 'active@example.com', password: 'pw' })
+    hasher.hash.mockClear().mockRejectedValueOnce(new Error('private adapter diagnostic'))
+
+    const attempts = await Promise.allSettled(['active@example.com', 'ghost@example.com'].map(email =>
+      engine.signIn({ email, password: 'pw' }),
+    ))
+    for (const attempt of attempts) {
+      expect(attempt).toMatchObject({
+        status: 'rejected',
+        reason: { code: 'AUTH_PASSWORD_HASH_FAILED', message: 'password hashing failed' },
+      })
+      expect(attempt.status === 'rejected' && isPasswordHasherError(attempt.reason)).toBe(true)
+    }
+    expect(isPasswordHasherError(new Error('unrelated'))).toBe(false)
+    expect(hasher.hash).toHaveBeenCalledTimes(1)
+    expect(hasher.verify).not.toHaveBeenCalled()
+    await expect(engine.signIn({ email: 'active@example.com', password: 'pw' })).resolves.toBeDefined()
+    expect(hasher.hash).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses the credential failure response when the port rejects verification', async () => {
+    const hasher = fakeHasher()
+    const { engine } = await setup(hasher)
+    await engine.createUser({ email: 'active@example.com', password: 'pw' })
+    hasher.verify.mockRejectedValue(new Error('private adapter diagnostic'))
+
+    for (const email of ['active@example.com', 'ghost@example.com']) {
+      await expect(engine.signIn({ email, password: 'pw' })).rejects.toMatchObject({
+        name: 'InvalidSessionError', message: 'invalid credentials', reason: 'bad_credentials',
+      })
+    }
+  })
+
+  it('keeps the built-in upgrade decision inside best-effort sign-in', async () => {
+    const { db } = await setup(fakeHasher())
+    const engine = createCustomEngine({
+      db, jwtSecrets: [JWT_SECRET], pepper: { currentVersion: 'v1', secrets: { v1: 'legacy-secret' } },
+    })
+    await engine.createUser({ email: 'native@example.com', password: 'pw' })
+    const stored = await storedHash(db, 'native@example.com')
+    const shouldUpgrade = vi.mocked(builtin.shouldUpgradeHash).mockClear().mockImplementationOnce(() => {
+      throw new Error('upgrade decision failed')
+    })
+
+    await expect(engine.verifyPassword('pw', stored!)).resolves.toBe(true)
+    expect(shouldUpgrade).not.toHaveBeenCalled()
+    await expect(engine.signIn({ email: 'native@example.com', password: 'pw' })).resolves.toBeDefined()
+    expect(shouldUpgrade).toHaveBeenCalledExactlyOnceWith(stored, 'v1')
+  })
+
+  it('checks both formats during migration, ignores sentinel success and upgrades an existing hash', async () => {
+    vi.clearAllMocks()
+    const hasher = fakeHasher()
+    const pepper = { currentVersion: 'v2', secrets: { v1: 'legacy-secret', v2: 'current-secret' } }
+    const { db, engine } = await setup(hasher, pepper)
+    const legacy = createCustomEngine({
+      db, jwtSecrets: [JWT_SECRET], pepper: { currentVersion: 'v1', secrets: pepper.secrets },
+    })
+    await legacy.createUser({ email: 'legacy@example.com', password: 'legacy-pw' })
+    await engine.createUser({ email: 'ported@example.com', password: 'ported-pw' })
+    const legacyHash = await storedHash(db, 'legacy@example.com')
+    const portHash = await storedHash(db, 'ported@example.com')
+    const legacySentinel = builtin.buildVerificationSentinel('v2')
+    hasher.hash.mockClear()
+
+    for (const email of ['legacy@example.com', 'ported@example.com', 'ghost@example.com']) {
+      vi.mocked(builtin.verifyPassword).mockClear()
+      hasher.verify.mockClear()
+      if (email !== 'ported@example.com') hasher.verify.mockResolvedValueOnce({ ok: true, rehashNeeded: true })
+      else vi.mocked(builtin.verifyPassword).mockResolvedValueOnce(true)
+      await expect(engine.signIn({ email, password: 'guess' })).rejects.toMatchObject({ reason: 'bad_credentials' })
+      const portSentinel = await hasher.hash.mock.results[0]!.value
+      expect(hasher.verify).toHaveBeenCalledExactlyOnceWith('guess', email === 'ported@example.com' ? portHash : portSentinel)
+      expect(builtin.verifyPassword).toHaveBeenCalledExactlyOnceWith(
+        'guess', email === 'legacy@example.com' ? legacyHash : legacySentinel, pepper,
+      )
+    }
+    expect(await storedHash(db, 'legacy@example.com')).toBe(legacyHash)
+    expect(await storedHash(db, 'ported@example.com')).toBe(portHash)
+
+    hasher.verify.mockRejectedValueOnce(new Error('private adapter diagnostic'))
+    await expect(engine.signIn({ email: 'legacy@example.com', password: 'legacy-pw' }))
+      .rejects.toMatchObject({ reason: 'bad_credentials' })
+    await expect(engine.verifyPassword('legacy-pw', legacyHash!)).resolves.toBe(true)
+
+    hasher.hash.mockClear()
+    await engine.signIn({ email: 'legacy@example.com', password: 'legacy-pw' })
+    expect(hasher.hash).toHaveBeenCalledExactlyOnceWith('legacy-pw')
+    expect(await storedHash(db, 'legacy@example.com')).toBe(await hasher.hash.mock.results[0]!.value)
+    const migrated = createCustomEngine({ db, jwtSecrets: [JWT_SECRET], passwordHasher: hasher })
+    await expect(migrated.signIn({ email: 'legacy@example.com', password: 'legacy-pw' })).resolves.toBeDefined()
   })
 
   it('rehashNeeded: true stores a new port hash', async () => {
@@ -145,6 +270,7 @@ describe('createCustomEngine with passwordHasher', () => {
     const { db, engine } = await setup(hasher)
     await engine.createUser({ email: 'agent@example.com', password: 'pw' })
     const before = await storedHash(db, 'agent@example.com')
+    await expect(engine.verifyPassword('wrong', before!)).resolves.toBe(false)
 
     hasher.hash.mockClear()
     await engine.signIn({ email: 'agent@example.com', password: 'pw' })
@@ -161,6 +287,7 @@ describe('createCustomEngine with passwordHasher', () => {
     const { db, engine } = await setup(hasher)
     await engine.createUser({ email: 'agent@example.com', password: 'pw' })
     const before = await storedHash(db, 'agent@example.com')
+    await expect(engine.verifyPassword('wrong', before!)).resolves.toBe(false)
 
     hasher.hash.mockClear()
     await engine.signIn({ email: 'agent@example.com', password: 'pw' })

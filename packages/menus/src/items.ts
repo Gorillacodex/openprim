@@ -12,6 +12,7 @@ import {
 import { MAX_ITEMS_PER_MENU, MAX_MENU_DEPTH } from './limits.js'
 import type { MenuItemRow, MenuTarget } from './model.js'
 import { menuItems, menus, type MenusSchema } from './schema.js'
+import { withMenuTreeLock } from './tree-lock.js'
 import { assertAllowedMenuUrl } from './url-scheme.js'
 
 function nowMs(): number {
@@ -186,40 +187,42 @@ export async function addMenuItem(
 ): Promise<MenuItemRow> {
   assertCanManageMenus(actor)
   validateTarget(input.target)
-  await assertMenuExists(db, menuId)
-  const count = await countItemsInMenu(db, menuId)
-  if (count >= MAX_ITEMS_PER_MENU) throw new MenuLimitExceededError(MAX_ITEMS_PER_MENU)
+  return withMenuTreeLock(db, menuId, async (q) => {
+    await assertMenuExists(q, menuId)
+    const count = await countItemsInMenu(q, menuId)
+    if (count >= MAX_ITEMS_PER_MENU) throw new MenuLimitExceededError(MAX_ITEMS_PER_MENU)
 
-  let depth = 0
-  const parentId = input.parentId ?? null
-  if (parentId) {
-    const parent = await getItem(db, parentId)
-    if (parent.menuId !== menuId) throw new MenuNotFoundError('item', parentId)
-    depth = parent.depth + 1
-  }
-  assertDepthAllowed(depth)
+    let depth = 0
+    const parentId = input.parentId ?? null
+    if (parentId !== null) {
+      const parent = await getItem(q, parentId)
+      if (parent.menuId !== menuId) throw new MenuNotFoundError('item', parentId)
+      depth = parent.depth + 1
+    }
+    assertDepthAllowed(depth)
 
-  const siblings = await getSiblings(db, menuId, parentId)
-  const position = siblings.length
-  const ts = nowMs()
-  const row = {
-    id: newId(),
-    menuId,
-    parentId,
-    position,
-    depth,
-    label: input.label,
-    ...targetColumns(input.target),
-    createdAtMs: ts,
-    updatedAtMs: ts,
-  }
-  try {
-    await db.insert(menuItems).values(row)
-  } catch (err) {
-    if (isForeignKeyViolation(err)) throw new MenuNotFoundError('menu', menuId)
-    throw err
-  }
-  return rowToItem(row)
+    const siblings = await getSiblings(q, menuId, parentId)
+    const position = siblings.length
+    const ts = nowMs()
+    const row = {
+      id: newId(),
+      menuId,
+      parentId,
+      position,
+      depth,
+      label: input.label,
+      ...targetColumns(input.target),
+      createdAtMs: ts,
+      updatedAtMs: ts,
+    }
+    try {
+      await q.insert(menuItems).values(row)
+    } catch (err) {
+      if (isForeignKeyViolation(err)) throw new MenuNotFoundError('menu', menuId)
+      throw err
+    }
+    return rowToItem(row)
+  })
 }
 
 export async function updateMenuItem(
@@ -243,15 +246,18 @@ export async function updateMenuItem(
 
 export async function removeMenuItem(db: Querier<MenusSchema>, actor: Actor, itemId: string): Promise<void> {
   assertCanManageMenus(actor)
-  const existing = await getItem(db, itemId)
-  await db.delete(menuItems).where(eq(menuItems.id, itemId))
-  const siblings = await getSiblings(db, existing.menuId, existing.parentId)
-  await resequenceSiblings(
-    db,
-    existing.menuId,
-    existing.parentId,
-    siblings.map((s) => s.id),
-  )
+  const { menuId } = await getItem(db, itemId)
+  await withMenuTreeLock(db, menuId, async (q) => {
+    const existing = await getItem(q, itemId)
+    await q.delete(menuItems).where(eq(menuItems.id, itemId))
+    const siblings = await getSiblings(q, existing.menuId, existing.parentId)
+    await resequenceSiblings(
+      q,
+      existing.menuId,
+      existing.parentId,
+      siblings.map((s) => s.id),
+    )
+  })
 }
 
 export async function moveMenuItem(
@@ -261,58 +267,63 @@ export async function moveMenuItem(
   input: { newParentId: string | null; newPosition: number },
 ): Promise<MenuItemRow> {
   assertCanManageMenus(actor)
-  const item = await getItem(db, itemId)
   const { newParentId, newPosition } = input
+  if (!Number.isInteger(newPosition)) throw new MenuValidationError('newPosition', 'must be an integer')
+  const { menuId } = await getItem(db, itemId)
+  return withMenuTreeLock(db, menuId, async (q) => {
+    const item = await getItem(q, itemId)
 
-  if (newParentId) {
-    const parent = await getItem(db, newParentId)
-    if (parent.menuId !== item.menuId) throw new MenuNotFoundError('item', newParentId)
-  }
+    let newDepth = 0
+    if (newParentId !== null) {
+      const parent = await getItem(q, newParentId)
+      if (parent.menuId !== item.menuId) throw new MenuNotFoundError('item', newParentId)
+      newDepth = parent.depth + 1
+    }
 
-  await assertNoCycle(db, itemId, newParentId)
+    await assertNoCycle(q, itemId, newParentId)
 
-  const subtreeExtra = await maxDescendantDepth(db, itemId)
-  const newDepth = newParentId ? (await getItem(db, newParentId)).depth + 1 : 0
-  assertDepthAllowed(newDepth)
-  if (newDepth + subtreeExtra >= MAX_MENU_DEPTH) throw new MenuDepthExceededError(MAX_MENU_DEPTH)
+    const subtreeExtra = await maxDescendantDepth(q, itemId)
+    assertDepthAllowed(newDepth)
+    if (newDepth + subtreeExtra >= MAX_MENU_DEPTH) throw new MenuDepthExceededError(MAX_MENU_DEPTH)
 
-  const oldParentId = item.parentId
-  const oldSiblings = (await getSiblings(db, item.menuId, oldParentId, itemId)).map((s) => s.id)
-  await resequenceSiblings(db, item.menuId, oldParentId, oldSiblings)
+    const oldParentId = item.parentId
+    const oldSiblings = (await getSiblings(q, item.menuId, oldParentId, itemId)).map((s) => s.id)
+    await resequenceSiblings(q, item.menuId, oldParentId, oldSiblings)
 
-  const newSiblings = (await getSiblings(db, item.menuId, newParentId, itemId)).map((s) => s.id)
-  const clamped = Math.max(0, Math.min(newPosition, newSiblings.length))
-  newSiblings.splice(clamped, 0, itemId)
-  await resequenceSiblings(db, item.menuId, newParentId, newSiblings)
+    const newSiblings = (await getSiblings(q, item.menuId, newParentId, itemId)).map((s) => s.id)
+    const clamped = Math.max(0, Math.min(newPosition, newSiblings.length))
+    newSiblings.splice(clamped, 0, itemId)
+    await resequenceSiblings(q, item.menuId, newParentId, newSiblings)
 
-  const depthDelta = newDepth - item.depth
-  const ts = nowMs()
-  await db
-    .update(menuItems)
-    .set({ parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
-    .where(eq(menuItems.id, itemId))
+    const depthDelta = newDepth - item.depth
+    const ts = nowMs()
+    await q
+      .update(menuItems)
+      .set({ parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+      .where(eq(menuItems.id, itemId))
 
-  if (depthDelta !== 0) {
-    const all = await db.select().from(menuItems).where(eq(menuItems.menuId, item.menuId))
-    const childrenByParent = new Map<string, typeof all>()
-    for (const row of all) {
-      if (row.parentId) {
-        const list = childrenByParent.get(row.parentId) ?? []
-        list.push(row)
-        childrenByParent.set(row.parentId, list)
+    if (depthDelta !== 0) {
+      const all = await q.select().from(menuItems).where(eq(menuItems.menuId, item.menuId))
+      const childrenByParent = new Map<string, typeof all>()
+      for (const row of all) {
+        if (row.parentId) {
+          const list = childrenByParent.get(row.parentId) ?? []
+          list.push(row)
+          childrenByParent.set(row.parentId, list)
+        }
+      }
+      const stack = [...(childrenByParent.get(itemId) ?? [])]
+      while (stack.length) {
+        const current = stack.pop()!
+        const nextDepth = current.depth + depthDelta
+        assertDepthAllowed(nextDepth)
+        await q.update(menuItems).set({ depth: nextDepth, updatedAtMs: ts }).where(eq(menuItems.id, current.id))
+        stack.push(...(childrenByParent.get(current.id) ?? []))
       }
     }
-    const stack = [...(childrenByParent.get(itemId) ?? [])]
-    while (stack.length) {
-      const current = stack.pop()!
-      const nextDepth = current.depth + depthDelta
-      assertDepthAllowed(nextDepth)
-      await db.update(menuItems).set({ depth: nextDepth, updatedAtMs: ts }).where(eq(menuItems.id, current.id))
-      stack.push(...(childrenByParent.get(current.id) ?? []))
-    }
-  }
 
-  return rowToItem({ ...item, parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+    return rowToItem({ ...item, parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+  })
 }
 
 export async function reorderMenuItems(
@@ -323,16 +334,18 @@ export async function reorderMenuItems(
   orderedIds: string[],
 ): Promise<void> {
   assertCanManageMenus(actor)
-  const siblings = await getSiblings(db, menuId, parentId)
-  const siblingIds = new Set(siblings.map((s) => s.id))
-  if (
-    orderedIds.length !== siblingIds.size ||
-    new Set(orderedIds).size !== orderedIds.length
-  ) {
-    throw new MenuValidationError('orderedIds', 'must include every sibling exactly once')
-  }
-  for (const id of orderedIds) {
-    if (!siblingIds.has(id)) throw new MenuValidationError('orderedIds', 'unknown sibling id')
-  }
-  await resequenceSiblings(db, menuId, parentId, orderedIds)
+  await withMenuTreeLock(db, menuId, async (q) => {
+    const siblings = await getSiblings(q, menuId, parentId)
+    const siblingIds = new Set(siblings.map((s) => s.id))
+    if (
+      orderedIds.length !== siblingIds.size ||
+      new Set(orderedIds).size !== orderedIds.length
+    ) {
+      throw new MenuValidationError('orderedIds', 'must include every sibling exactly once')
+    }
+    for (const id of orderedIds) {
+      if (!siblingIds.has(id)) throw new MenuValidationError('orderedIds', 'unknown sibling id')
+    }
+    await resequenceSiblings(q, menuId, parentId, orderedIds)
+  })
 }

@@ -16,35 +16,43 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./resend": {
       "types": "./dist/resend.d.ts",
-      "import": "./dist/resend.js"
+      "import": "./dist/resend.js",
+      "default": "./dist/resend.js"
     },
     "./ses": {
       "types": "./dist/ses.d.ts",
-      "import": "./dist/ses.js"
+      "import": "./dist/ses.js",
+      "default": "./dist/ses.js"
     },
     "./postmark": {
       "types": "./dist/postmark.d.ts",
-      "import": "./dist/postmark.js"
+      "import": "./dist/postmark.js",
+      "default": "./dist/postmark.js"
     },
     "./brevo": {
       "types": "./dist/brevo.d.ts",
-      "import": "./dist/brevo.js"
+      "import": "./dist/brevo.js",
+      "default": "./dist/brevo.js"
     },
     "./sendgrid": {
       "types": "./dist/sendgrid.d.ts",
-      "import": "./dist/sendgrid.js"
+      "import": "./dist/sendgrid.js",
+      "default": "./dist/sendgrid.js"
     },
     "./capture": {
       "types": "./dist/capture.d.ts",
-      "import": "./dist/capture.js"
+      "import": "./dist/capture.js",
+      "default": "./dist/capture.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.js"
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     }
   },
   "files": [
@@ -54,6 +62,9 @@
     "build": "tsdown",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openprim/util": "workspace:^"
   },
   "optionalDependencies": {
     "@openprim/record-store": "workspace:^"

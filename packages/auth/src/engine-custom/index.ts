@@ -1,9 +1,5 @@
 import { reactivateUser } from './reactivation.js'
-import { and, count, eq, gt, isNotNull, like, not, sql } from 'drizzle-orm'
-
-/** Rows a RETURNING statement gave, across drivers (node-postgres, Neon and PGlite answer { rows }; postgres-js an array). */
-const rowCount = (result: unknown): number =>
-  Array.isArray(result) ? result.length : ((result as { rows?: unknown[] } | null)?.rows?.length ?? 0)
+import { and, count, eq, gt, isNotNull, like, ne, not, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
@@ -14,7 +10,7 @@ import type {
   SignInResult,
   UserAdminEngine,
 } from '../index.js'
-import { InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
+import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
 import {
@@ -40,9 +36,8 @@ export type RateLimitHook = (
 ) => Promise<{ allowed: boolean }>
 
 /**
- * Host-supplied password hashing, the same shape as neogika's `PasswordHashingPort`. `verify`
- * reports whether the stored hash should be replaced (`rehashNeeded`), for example after a cost
- * or pepper change; the engine then re-hashes through `hash`.
+ * Host-supplied password hashing. `verify` performs a full check of the encoded hash and
+ * reports whether a successful check should upgrade it through `hash`.
  */
 export type PasswordHasher = {
   hash(password: string): Promise<string>
@@ -53,24 +48,35 @@ export type CustomEngineConfig<S extends Record<string, unknown> = typeof custom
   db: TransactionalDatabase<S> | PostgresTransaction<S>
   schema?: S
   jwtSecrets: string[]
-  /** Required unless `passwordHasher` is set; unused when it is. */
+  /** Supply all active built-in pepper secrets while migrating existing hashes through the port. */
   pepper?: PepperBinding
-  /**
-   * When set, every password hash and verify goes through it (sign-up, sign-in, password change,
-   * rehash) and the built-in PBKDF2 + pepper scheme is not used.
-   */
+  /** Host-managed password hashing. */
   passwordHasher?: PasswordHasher
   accessCookieName?: string
   refreshCookieName?: string
   rateLimit?: RateLimitHook
-}
+} & ({ pepper: PepperBinding } | { passwordHasher: PasswordHasher })
 
 export class InvalidEngineConfigError extends Error {
   override readonly name = 'InvalidEngineConfigError'
 
-  constructor(message: string, readonly field: 'jwtSecrets' | 'pepper') {
+  constructor(message: string, readonly field: 'jwtSecrets' | 'pepper' | 'passwordHasher') {
     super(message)
   }
+}
+
+export class PasswordHasherError extends AuthError {
+  override readonly name = 'PasswordHasherError'
+  readonly code = 'AUTH_PASSWORD_HASH_FAILED'
+
+  constructor() {
+    super('password hashing failed')
+  }
+}
+
+export function isPasswordHasherError(error: unknown): error is PasswordHasherError {
+  return typeof error === 'object' && error !== null &&
+    'code' in error && error.code === 'AUTH_PASSWORD_HASH_FAILED'
 }
 
 export type UserSessionState = {
@@ -129,38 +135,70 @@ async function assertUserExists<S extends Record<string, unknown>>(
   }
 }
 
+type PasswordVerification = { ok: boolean; rehashNeeded: boolean }
+
 type Passwords = {
   hash(password: string): Promise<string>
-  verify(password: string, stored: string): Promise<{ ok: boolean; rehashNeeded: boolean }>
-  /** Spends one verify's worth of work on the unknown/disabled-account branch; result ignored. */
+  verify(password: string, stored: string): Promise<PasswordVerification>
+  /** Runs the configured verifiers against sentinels for an unavailable account. */
   dummyVerify(password: string): Promise<void>
+  prepareLogin?: () => Promise<string>
 }
 
-/**
- * The dummy hash of each port, built once per port (not per engine) from a fresh random value that is stored nowhere. A host
- * that builds an engine per request over one port then spends one verify on an unknown address from its second request on,
- * exactly what a wrong password on a real account costs; a per-engine dummy cost a hash more on every engine's first.
- */
-const dummies = new WeakMap<PasswordHasher, Promise<string>>()
+const REJECTED_PASSWORD: Readonly<PasswordVerification> = { ok: false, rehashNeeded: false }
 
 function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding | undefined): Passwords {
   if (port) {
-    const getDummy = (): Promise<string> => {
-      let dummy = dummies.get(port)
-      if (dummy === undefined) {
-        dummy = port.hash(generateOpaqueToken()).catch((error: unknown) => {
-          dummies.delete(port)
-          throw error
-        })
-        dummies.set(port, dummy)
+    const builtInPrefix = `${SCHEME}$`
+    const hash = async (password: string): Promise<string> => {
+      try {
+        const stored = await port.hash(password)
+        if (typeof stored === 'string' && stored.trim() && (!pepper || !stored.startsWith(builtInPrefix))) {
+          return stored
+        }
+      } catch {
+        // The adapter may put credentials in its diagnostics.
       }
+      throw new PasswordHasherError()
+    }
+    let dummy: Promise<string> | undefined
+    const getDummy = (): Promise<string> => {
+      dummy ??= hash(generateOpaqueToken()).catch((error: unknown) => {
+        dummy = undefined
+        throw error
+      })
       return dummy
     }
+
+    const verifyPort = async (password: string, stored: string): Promise<PasswordVerification | undefined> => {
+      try {
+        const { ok, rehashNeeded } = await port.verify(password, stored)
+        if (typeof ok === 'boolean' && typeof rehashNeeded === 'boolean') return { ok, rehashNeeded }
+      } catch {
+        // Infrastructure errors and unsupported encodings both fail the credential check.
+      }
+      return undefined
+    }
+
+    const verify = async (password: string, stored?: string): Promise<PasswordVerification> => {
+      const sentinel = await getDummy()
+      const legacyHash = pepper && stored?.startsWith(builtInPrefix) ? stored : undefined
+      const portResult = await verifyPort(password, legacyHash === undefined && stored !== undefined ? stored : sentinel)
+      const legacyOk = pepper
+        ? await verifyPassword(password, legacyHash ?? buildVerificationSentinel(pepper.currentVersion), pepper)
+          .catch(() => undefined)
+        : false
+
+      if (!portResult || legacyOk === undefined || stored === undefined) return REJECTED_PASSWORD
+      if (legacyHash !== undefined) return { ok: legacyOk, rehashNeeded: legacyOk }
+      return portResult
+    }
     return {
-      hash: (password) => port.hash(password),
-      verify: (password, stored) => port.verify(password, stored),
+      hash,
+      verify,
+      prepareLogin: getDummy,
       async dummyVerify(password) {
-        await port.verify(password, await getDummy())
+        await verify(password)
       },
     }
   }
@@ -169,7 +207,7 @@ function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding
     hash: (password) => hashPassword(password, binding),
     async verify(password, stored) {
       const ok = await verifyPassword(password, stored, binding)
-      return { ok, rehashNeeded: ok && shouldUpgradeHash(stored, binding.currentVersion) }
+      return { ok, rehashNeeded: false }
     },
     async dummyVerify(password) {
       await verifyPassword(password, buildVerificationSentinel(binding.currentVersion), binding)
@@ -195,7 +233,11 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
     )
   }
   const pepper = config.pepper
-  if (!config.passwordHasher && !(pepper && pepper.secrets[pepper.currentVersion])) {
+  const port = config.passwordHasher
+  if (port !== undefined && (typeof port?.hash !== 'function' || typeof port?.verify !== 'function')) {
+    throw new InvalidEngineConfigError('createCustomEngine: passwordHasher must provide hash and verify', 'passwordHasher')
+  }
+  if ((port === undefined || pepper !== undefined) && !pepper?.secrets?.[pepper.currentVersion]) {
     throw new InvalidEngineConfigError(
       `createCustomEngine: pepper secret missing for currentVersion "${config.pepper?.currentVersion}"`,
       'pepper',
@@ -203,7 +245,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
   }
 
   const jwtSecrets = config.jwtSecrets
-  const passwords = createPasswords(config.passwordHasher, config.pepper)
+  const passwords = createPasswords(port, pepper)
 
   return {
     async signIn(credentials: SignInCredentials): Promise<SignInResult> {
@@ -214,6 +256,9 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
           throw err
         }
       }
+
+      // The first attempt initializes the port sentinel before checking whether the account exists.
+      if (passwords.prepareLogin) await passwords.prepareLogin()
 
       const [user] = await config.db
         .select()
@@ -227,8 +272,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         // Without this, the fast no-KDF path leaks which emails are registered admins.
         // The sentinel is built from the canonical ITERATIONS, so its cost can never drift from
         // the real-account verify path (iteration-parity is the property that closes the oracle).
-        // With a passwordHasher the dummy is the port's own hash of a random value, so it is in the
-        // port's format and costs exactly one real verify.
+        // The port uses its own sentinel encoding. In migration mode both verifiers do work.
         await passwords.dummyVerify(credentials.password)
         throw new InvalidSessionError('invalid credentials', 'bad_credentials')
       }
@@ -242,7 +286,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // Must not deny an authenticated login — DB hiccup is best-effort.
       let checkedHash = user.passwordHash
       try {
-        if (rehashNeeded) {
+        if (rehashNeeded || (!port && pepper && shouldUpgradeHash(user.passwordHash, pepper.currentVersion))) {
           const upgradedHash = await passwords.hash(credentials.password)
           const [upgraded] = await config.db
             .update(tables.authUsers)
@@ -263,28 +307,35 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       const sessionId = crypto.randomUUID()
       const refreshToken = generateOpaqueToken()
       const refreshTokenHash = await hashToken(refreshToken)
-      const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
       const roles = parseRoles(user.roles)
 
-      // One statement: the session is written only while the user is still the one whose password was just checked (same
-      // session version, same password hash, not disabled). A reset, a sign-out everywhere, a role change or a disable that
-      // commits between the check and this insert wins, and the sign-in fails. FOR SHARE locks the user's row: a change
-      // that is writing the row but has not committed makes the insert wait, and the insert then re-reads the committed row
-      // (READ COMMITTED), so a change committing DURING the insert wins too. A foreign key check alone would not wait for an
-      // ordinary update, and a statement snapshot would still see the old version. A change that ends sessions writes the
-      // user's row before it sweeps them, so a sign-in that got the lock first has its session swept.
-      const s = tables.userSessions
-      const u = tables.authUsers
-      const column = (c: { name: string }) => sql.identifier(c.name)
-      const written = await config.db.execute(sql`
-        insert into ${s} (${column(s.id)}, ${column(s.userId)}, ${column(s.refreshTokenHash)}, ${column(s.expiresAt)}, ${column(s.status)})
-        select ${sessionId}, ${u.id}, ${refreshTokenHash}, ${expiresAt.toISOString()}::timestamptz, 'active'
-        from ${u}
-        where ${u.id} = ${user.id} and ${u.sessionVersion} = ${user.sessionVersion}
-          and ${u.passwordHash} = ${checkedHash} and ${u.status} <> 'disabled'
+      const users = tables.authUsers
+      const sessions = tables.userSessions
+      // Hold a shared lock through issuance so a concurrent account update is rechecked after it commits.
+      const column = (field: { name: string }) => sql.identifier(field.name)
+      const matches = and(
+        eq(users.id, user.id),
+        eq(users.sessionVersion, user.sessionVersion),
+        eq(users.passwordHash, checkedHash),
+        eq(users.roles, user.roles),
+        ne(users.status, 'disabled'),
+      )
+      const result = await config.db.execute(sql`
+        insert into ${sessions} (
+          ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
+          ${column(sessions.expiresAt)}, ${column(sessions.status)}
+        )
+        select ${sessionId}, ${users.id}, ${refreshTokenHash}, ${expiresAt}::timestamptz, 'active'
+        from ${users}
+        where ${matches}
         for share
-        returning ${column(s.id)}`)
-      if (rowCount(written) === 0) throw new InvalidSessionError('the session ended during sign-in', 'session_ended')
+        returning ${column(sessions.id)}
+      `)
+      const rows = Array.isArray(result) ? result : (result as { rows?: unknown } | null)?.rows
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new InvalidSessionError('the session ended during sign-in', 'session_ended')
+      }
 
       const accessToken = await signSession(
         {
@@ -520,6 +571,7 @@ export {
 export type { PepperBinding } from './password.js'
 export { shouldUpgradeHash } from './password.js'
 export type { AccessClaims } from './session.js'
+export { RefreshTransactionIsolationError } from './refresh.js'
 
 export { UserActivationError, isUserActivationError } from '../user-activation.js'
 export type { UserActivationErrorCode } from '../user-activation.js'
