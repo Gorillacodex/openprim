@@ -1,5 +1,9 @@
 import { reactivateUser } from './reactivation.js'
-import { and, count, eq, gt, isNotNull, like, not } from 'drizzle-orm'
+import { and, count, eq, gt, isNotNull, like, not, sql } from 'drizzle-orm'
+
+/** Rows a RETURNING statement gave, across drivers (node-postgres, Neon and PGlite answer { rows }; postgres-js an array). */
+const rowCount = (result: unknown): number =>
+  Array.isArray(result) ? result.length : ((result as { rows?: unknown[] } | null)?.rows?.length ?? 0)
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
@@ -227,10 +231,11 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // removed from secrets. CAS on the WHERE clause prevents clobbering a concurrent
       // setPassword (if the hash changed between our read and this write, no-op is correct).
       // Must not deny an authenticated login — DB hiccup is best-effort.
+      let checkedHash = user.passwordHash
       try {
         if (rehashNeeded) {
           const upgradedHash = await passwords.hash(credentials.password)
-          await config.db
+          const [upgraded] = await config.db
             .update(tables.authUsers)
             .set({ passwordHash: upgradedHash })
             .where(
@@ -239,6 +244,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
                 eq(tables.authUsers.passwordHash, user.passwordHash),
               ),
             )
+            .returning({ id: tables.authUsers.id })
+          if (upgraded) checkedHash = upgradedHash
         }
       } catch {
         // transient failure benign — auth already succeeded; next login retries the upgrade
@@ -250,13 +257,20 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
       const roles = parseRoles(user.roles)
 
-      await config.db.insert(tables.userSessions).values({
-        id: sessionId,
-        userId: user.id,
-        refreshTokenHash,
-        expiresAt,
-        status: 'active',
-      })
+      // One statement: the session is written only while the user is still the one whose password was just checked (same
+      // session version, same password hash, not disabled). A reset, a sign-out everywhere, a role change or a disable that
+      // commits between the check and this insert wins, and the sign-in fails.
+      const s = tables.userSessions
+      const u = tables.authUsers
+      const column = (c: { name: string }) => sql.identifier(c.name)
+      const written = await config.db.execute(sql`
+        insert into ${s} (${column(s.id)}, ${column(s.userId)}, ${column(s.refreshTokenHash)}, ${column(s.expiresAt)}, ${column(s.status)})
+        select ${sessionId}, ${u.id}, ${refreshTokenHash}, ${expiresAt.toISOString()}::timestamptz, 'active'
+        from ${u}
+        where ${u.id} = ${user.id} and ${u.sessionVersion} = ${user.sessionVersion}
+          and ${u.passwordHash} = ${checkedHash} and ${u.status} <> 'disabled'
+        returning ${column(s.id)}`)
+      if (rowCount(written) === 0) throw new InvalidSessionError('the session ended during sign-in', 'session_ended')
 
       const accessToken = await signSession(
         {

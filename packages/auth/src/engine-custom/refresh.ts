@@ -133,10 +133,12 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       .limit(1)
 
     if (reuseRow) {
+      // A stolen token was replayed: every session of the user ends, not only the replayed one (the thief may hold a
+      // session rotated from it on another device).
       await db
         .update(tables.userSessions)
         .set({ status: 'revoked' })
-        .where(eq(tables.userSessions.id, reuseRow.sessionId))
+        .where(eq(tables.userSessions.userId, reuseRow.userId))
 
       const [bumped] = await db
         .update(tables.authUsers)

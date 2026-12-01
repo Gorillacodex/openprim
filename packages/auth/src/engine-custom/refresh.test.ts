@@ -86,6 +86,25 @@ describe('rotateRefreshToken (P2)', () => {
     ).resolves.toBeNull()
   })
 
+  it('revokes every session of the user on a consumed RT replay, not only the replayed one', async () => {
+    const db = await setupDb()
+    const rt = 'reuse-refresh-token-eeeeeeee'
+    const { userId } = await seedSession(db, rt)
+    await db.execute(sql`
+      INSERT INTO user_sessions (id, user_id, refresh_token_hash, expires_at, status)
+      VALUES ('session-2', ${userId}, 'other-device-hash', NOW() + INTERVAL '30 days', 'active')
+    `)
+    expect((await rotateRefreshToken(db, customAuthSchema, rt, [JWT_SECRET])).kind).toBe('rotated')
+    await db.execute(sql`
+      UPDATE user_sessions
+      SET last_refreshed_at = NOW() - (${GRACE_WINDOW_MS} + 1000) * INTERVAL '1 millisecond'
+      WHERE id = 'session-1'
+    `)
+    expect((await rotateRefreshToken(db, customAuthSchema, rt, [JWT_SECRET])).kind).toBe('reuse_detected')
+    const rows = await db.select().from(customAuthSchema.userSessions).where(eq(customAuthSchema.userSessions.userId, userId))
+    expect(rows.map((row) => [row.id, row.status]).sort()).toEqual([['session-1', 'revoked'], ['session-2', 'revoked']])
+  })
+
   it('does not family-revoke an ordinary expired current RT', async () => {
     const db = await setupDb()
     const rt = 'expired-never-rotated-dddddddd'
