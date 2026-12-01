@@ -47,3 +47,52 @@ describe('@openprim/seo/sitemap', () => {
     expect(index).not.toContain('<sitemap>')
   })
 })
+
+describe('@openprim/seo/sitemap image entries', () => {
+  it('renders image:image entries with image:loc and declares the image namespace', () => {
+    const xml = renderUrlSet([
+      buildUrlEntry('https://example.com/listings/1', {
+        lastmod: '2026-12-01',
+        images: [{ loc: 'https://cdn.example.com/1/a.jpg' }, { loc: 'https://cdn.example.com/1/b.jpg?w=1&h=2' }],
+      }),
+      buildUrlEntry('https://example.com/about'),
+    ])
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"')
+    expect(xml).toContain(
+      [
+        '  <url>',
+        '    <loc>https://example.com/listings/1</loc>',
+        '    <lastmod>2026-12-01</lastmod>',
+        '    <image:image>',
+        '      <image:loc>https://cdn.example.com/1/a.jpg</image:loc>',
+        '    </image:image>',
+        '    <image:image>',
+        '      <image:loc>https://cdn.example.com/1/b.jpg?w=1&amp;h=2</image:loc>',
+        '    </image:image>',
+        '  </url>',
+      ].join('\n'),
+    )
+    expect(xml).toContain('  <url>\n    <loc>https://example.com/about</loc>\n  </url>')
+  })
+
+  it('writes images after the hreflang alternates of the same URL', () => {
+    const xml = renderUrlSet([
+      buildUrlEntry('https://example.com/he/p', {
+        hrefLangs: [{ hreflang: 'en', href: 'https://example.com/en/p' }],
+        images: [{ loc: 'https://cdn.example.com/p.jpg' }],
+      }),
+    ])
+    expect(xml.indexOf('<xhtml:link')).toBeLessThan(xml.indexOf('<image:image>'))
+  })
+
+  it('omits images and the image namespace when no entry has images', () => {
+    const entry = buildUrlEntry('https://example.com/page', { images: [] })
+    expect(entry).toEqual({ loc: 'https://example.com/page' })
+    expect(renderUrlSet([entry])).not.toContain('sitemap-image')
+  })
+
+  it('rejects more than 1000 images on one URL', () => {
+    const images = Array.from({ length: 1001 }, (_, i) => ({ loc: `https://cdn.example.com/${i}.jpg` }))
+    expect(() => renderUrlSet([{ loc: 'https://example.com/p', images }])).toThrow(RangeError)
+  })
+})
