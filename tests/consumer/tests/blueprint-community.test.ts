@@ -1,5 +1,5 @@
 /**
- * Blueprint composition proof — community (preset: registry.json presets.community).
+ * Checks how the packages work together when a member publishes a post with an image.
  *
  * This is NOT a re-test of each module's surface (search.test.ts, uploads-authz.test.ts, audit.test.ts
  * already do that). It proves the ONE thing a blueprint exists to prove: that the preset's modules

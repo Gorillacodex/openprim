@@ -1,5 +1,5 @@
 /**
- * Blueprint composition proof — saas-admin (preset: registry.json presets.saas).
+ * Checks tenant-scoped member suspension across packages.
  *
  * This is NOT a re-test of each module's surface (audit.test.ts etc. already do that). It proves the
  * ONE thing a blueprint exists to prove: that the preset's modules COMPOSE into a real flow and the

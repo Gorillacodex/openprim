@@ -1,5 +1,5 @@
 /**
- * Blueprint composition proof — cms (preset: registry.json presets.cms / plugins.cms).
+ * Checks how the content, authentication, and SEO packages work together.
  *
  * This is NOT a re-test of each module's surface (content.test.ts, seo.test.ts already do that).
  * It proves the ONE thing a blueprint exists to prove: that the preset's modules COMPOSE into a real

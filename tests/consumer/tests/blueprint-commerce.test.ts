@@ -1,5 +1,5 @@
 /**
- * Blueprint composition proof — commerce (preset: registry.json presets.commerce).
+ * Checks how the packages work together when listing, pricing, and selling a product.
  *
  * This is NOT a re-test of each module's surface (billing/ledger/tax/uploads/search each have their own
  * tests). It proves the ONE thing a blueprint exists to prove: that the preset's modules COMPOSE into a
