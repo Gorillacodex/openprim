@@ -204,6 +204,23 @@ describe('createCustomEngine with passwordHasher', () => {
     }
   })
 
+  it('keeps the built-in upgrade decision inside best-effort sign-in', async () => {
+    const { db } = await setup(fakeHasher())
+    const engine = createCustomEngine({
+      db, jwtSecrets: [JWT_SECRET], pepper: { currentVersion: 'v1', secrets: { v1: 'legacy-secret' } },
+    })
+    await engine.createUser({ email: 'native@example.com', password: 'pw' })
+    const stored = await storedHash(db, 'native@example.com')
+    const shouldUpgrade = vi.mocked(builtin.shouldUpgradeHash).mockClear().mockImplementationOnce(() => {
+      throw new Error('upgrade decision failed')
+    })
+
+    await expect(engine.verifyPassword('pw', stored!)).resolves.toBe(true)
+    expect(shouldUpgrade).not.toHaveBeenCalled()
+    await expect(engine.signIn({ email: 'native@example.com', password: 'pw' })).resolves.toBeDefined()
+    expect(shouldUpgrade).toHaveBeenCalledExactlyOnceWith(stored, 'v1')
+  })
+
   it('checks both formats during migration, ignores sentinel success and upgrades an existing hash', async () => {
     vi.clearAllMocks()
     const hasher = fakeHasher()

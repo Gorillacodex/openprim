@@ -207,7 +207,7 @@ function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding
     hash: (password) => hashPassword(password, binding),
     async verify(password, stored) {
       const ok = await verifyPassword(password, stored, binding)
-      return { ok, rehashNeeded: ok && shouldUpgradeHash(stored, binding.currentVersion) }
+      return { ok, rehashNeeded: false }
     },
     async dummyVerify(password) {
       await verifyPassword(password, buildVerificationSentinel(binding.currentVersion), binding)
@@ -285,7 +285,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // setPassword (if the hash changed between our read and this write, no-op is correct).
       // Must not deny an authenticated login — DB hiccup is best-effort.
       try {
-        if (rehashNeeded) {
+        if (rehashNeeded || (!port && pepper && shouldUpgradeHash(user.passwordHash, pepper.currentVersion))) {
           const upgradedHash = await passwords.hash(credentials.password)
           await config.db
             .update(tables.authUsers)

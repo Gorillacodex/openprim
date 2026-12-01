@@ -28,12 +28,15 @@ Use `isPasswordHasherError` to recognize that error across package instances.
    operations so every instance can verify both formats.
 2. Every sign-in in this configuration runs the port verifier and the built-in verifier.
    Each receives either the matching stored hash or its sentinel. This runs both
-   password checks regardless of the account state or hash format. The port must emit
-   a format distinct from `pbkdf2sha512-pep$` and keep existing port-managed hashes
-   verifiable. Set the port's work factor and pepper policy for your deployment.
+   password checks regardless of the account state or hash format. Comparable timing
+   depends on each verifier performing the full check at compatible work factors for
+   stored hashes and sentinels. The port must emit a format distinct from
+   `pbkdf2sha512-pep$` and keep existing port-managed hashes verifiable. Set the
+   port's work factor and pepper policy for your deployment.
 3. Successful sign-in with a built-in hash upgrades it through the port. A password
    change or reset writes the new format and retains the engine's session revocation.
-   Check for remaining built-in hashes before removing `pepper`.
+   Check for remaining built-in hashes before removing `pepper`. This query uses the
+   default `auth_users` table. Substitute your table name if you use a custom schema.
 
    ```sql
    SELECT count(*) FROM auth_users WHERE password_hash LIKE 'pbkdf2sha512-pep$%';
