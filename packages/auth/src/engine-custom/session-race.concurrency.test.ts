@@ -1,0 +1,185 @@
+import { eq } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { hashToken } from '@openprim/util/tokens'
+import { startNativeProofDatabase } from '../../../../tools/native-financial-proof-db.mjs'
+import { authUsers, createCustomEngine, customAuthSchema, type PasswordHasher, userSessions } from './index.js'
+import { GRACE_WINDOW_MS, rotateRefreshToken } from './refresh.js'
+import { CREATE_AUTH_USERS, CREATE_SERVICE_TOKENS, CREATE_USER_SESSIONS } from './test-ddl.js'
+
+// The session-ending races on a real PostgreSQL with two connections. The competing change is made on its own connection
+// and left uncommitted; the sign-in (or the replay handling) is shown to be waiting on that connection's row lock with
+// pg_blocking_pids, and only then is the change committed. So the change commits DURING the statement under test, not
+// before it starts (a single-connection PGlite run can't produce this interleaving).
+
+type Harness = Awaited<ReturnType<typeof startNativeProofDatabase<typeof customAuthSchema>>>
+let pg: Harness
+beforeAll(async () => {
+  pg = await startNativeProofDatabase(customAuthSchema, async (db) => {
+    await db.execute(CREATE_AUTH_USERS)
+    await db.execute(CREATE_USER_SESSIONS)
+    await db.execute(CREATE_SERVICE_TOKENS)
+  })
+}, 120_000)
+afterAll(async () => { await pg?.stop() }, 30_000)
+
+const passwordHasher = {
+  hash: async (password: string) => 'port$' + password,
+  verify: async (password: string, stored: string) => ({ ok: stored === 'port$' + password, rehashNeeded: false }),
+} satisfies PasswordHasher
+const engine = () => createCustomEngine({ db: pg.db as never, jwtSecrets: ['race-secret'], passwordHasher })
+const PASSWORD = 'correct horse battery'
+
+let n = 0
+async function user() {
+  n += 1
+  const email = 'user' + n + '@example.com'
+  const { userId } = await engine().createUser({ email, password: PASSWORD, roles: ['agent'] })
+  return { email, userId }
+}
+
+const activeSessions = async (userId: string) =>
+  (await pg.db.select({ id: userSessions.id, status: userSessions.status }).from(userSessions).where(eq(userSessions.userId, userId)))
+    .filter((row) => row.status === 'active')
+
+const open = new Set<() => Promise<void>>()
+afterEach(async () => {
+  for (const end of open) await end()
+  open.clear()
+})
+
+/** A second connection with an open transaction; commit() or rollback() ends it (a failed test's is rolled back). */
+async function holder() {
+  const client = await pg.pool.connect()
+  await client.query('begin')
+  const pid = (await client.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid
+  const end = async (how: 'commit' | 'rollback') => {
+    open.delete(rollback)
+    try { await client.query(how) } finally { client.release() }
+  }
+  const rollback = () => end('rollback')
+  open.add(rollback)
+  return {
+    pid,
+    query: (text: string, values: unknown[] = []) => client.query(text, values),
+    commit: () => end('commit'),
+    rollback,
+  }
+}
+
+/** Waits until some other backend is blocked by `pid`. */
+async function someoneWaitsOn(pid: number) {
+  await vi.waitFor(async () => {
+    const { rows } = await pg.pool.query<{ n: string }>('select count(*) as n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))', [pid])
+    expect(Number(rows[0]!.n)).toBeGreaterThan(0)
+  }, { timeout: 10_000, interval: 10 })
+}
+
+const outcome = (work: Promise<unknown>) => work.then(() => 'signed in', (error: Error) => error.name)
+
+describe('a sign-in against a session end that commits during its insert', () => {
+  it('loses to a change that locked the user row (FOR UPDATE), swept the sessions and bumped the version', async () => {
+    const { email, userId } = await user()
+    const change = await holder()
+    await change.query('select 1 from auth_users where id = $1 for update', [userId])
+    await change.query("update user_sessions set status = 'revoked' where user_id = $1", [userId])
+    await change.query('update auth_users set session_version = session_version + 1 where id = $1', [userId])
+    const signIn = outcome(engine().signIn({ email, password: PASSWORD }))
+    await someoneWaitsOn(change.pid)
+    await change.commit()
+    expect(await signIn).toBe('InvalidSessionError')
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
+  it('loses to a plain UPDATE of the user row (no FOR UPDATE), which a foreign key check alone does not wait for', async () => {
+    const { email, userId } = await user()
+    const change = await holder()
+    await change.query("update user_sessions set status = 'revoked' where user_id = $1", [userId])
+    await change.query('update auth_users set session_version = session_version + 1 where id = $1', [userId])
+    const signIn = outcome(engine().signIn({ email, password: PASSWORD }))
+    await someoneWaitsOn(change.pid)
+    await change.commit()
+    expect(await signIn).toBe('InvalidSessionError')
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
+  it('loses to a disable that commits during the insert', async () => {
+    const { email, userId } = await user()
+    const change = await holder()
+    await change.query("update auth_users set status = 'disabled' where id = $1", [userId])
+    const signIn = outcome(engine().signIn({ email, password: PASSWORD }))
+    await someoneWaitsOn(change.pid)
+    await change.commit()
+    expect(await signIn).toBe('InvalidSessionError')
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
+  it('wins against a change that is rolled back', async () => {
+    const { email, userId } = await user()
+    const change = await holder()
+    await change.query('update auth_users set session_version = session_version + 1 where id = $1', [userId])
+    const signIn = outcome(engine().signIn({ email, password: PASSWORD }))
+    await someoneWaitsOn(change.pid)
+    await change.rollback()
+    expect(await signIn).toBe('signed in')
+    expect(await activeSessions(userId)).toHaveLength(1)
+  })
+})
+
+describe('a refresh-token replay', () => {
+  async function replayable() {
+    const { email, userId } = await user()
+    const { refreshToken } = await engine().signIn({ email, password: PASSWORD })
+    const rotated = await rotateRefreshToken(pg.db as never, customAuthSchema, refreshToken, ['race-secret'])
+    expect(rotated.kind).toBe('rotated')
+    await pg.db.update(userSessions)
+      .set({ lastRefreshedAt: new Date(Date.now() - GRACE_WINDOW_MS - 1000) })
+      .where(eq(userSessions.refreshTokenHash, await hashToken(rotated.kind === 'rotated' ? rotated.refreshToken : '')))
+    return { email, userId, replayed: refreshToken }
+  }
+
+  it('also ends a session whose sign-in commits while the replay is being handled', async () => {
+    const { userId, replayed } = await replayable()
+    // A sign-in holding the user row (its insert's lock), which writes its session and commits only once the replay
+    // handling is waiting on it.
+    const signIn = await holder()
+    await signIn.query('select 1 from auth_users where id = $1 for share', [userId])
+    const replay = rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])
+    await someoneWaitsOn(signIn.pid)
+    await signIn.query("insert into user_sessions (id, user_id, refresh_token_hash, expires_at, status) values ($1, $2, 'late-hash', now() + interval '1 day', 'active')", [crypto.randomUUID(), userId])
+    await signIn.commit()
+    expect((await replay).kind).toBe('reuse_detected')
+    expect(await activeSessions(userId)).toEqual([])
+  })
+
+  it('of a token whose session was already revoked leaves the sessions made since alone', async () => {
+    const { email, userId, replayed } = await replayable()
+    expect((await rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).kind).toBe('reuse_detected')
+    await engine().signIn({ email, password: PASSWORD })
+    expect((await rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).kind).toBe('invalid')
+    expect(await activeSessions(userId)).toHaveLength(1)
+  })
+
+  /** Runs `work` while a trigger refuses `what` (the sweep: a session's revocation; the bump: a session version change). */
+  async function refusing(what: 'sweep' | 'bump', work: () => Promise<unknown>) {
+    await pg.pool.query("create or replace function refuse_write() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$")
+    await pg.pool.query(what === 'sweep'
+      ? "create trigger refuse_write before update on user_sessions for each row when (new.status = 'revoked') execute function refuse_write()"
+      : 'create trigger refuse_write before update on auth_users for each row when (new.session_version <> old.session_version) execute function refuse_write()')
+    try { await work() } finally { await pg.pool.query(`drop trigger refuse_write on ${what === 'sweep' ? 'user_sessions' : 'auth_users'}`) }
+  }
+  const versionOf = async (userId: string) => (await pg.db.select({ sv: authUsers.sessionVersion }).from(authUsers).where(eq(authUsers.id, userId)))[0]!.sv
+
+  it('revokes and bumps in one transaction: a refused revocation leaves the version as it was', async () => {
+    const { userId, replayed } = await replayable()
+    const before = await versionOf(userId)
+    await refusing('sweep', () => expect(rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
+    expect(await versionOf(userId)).toBe(before)
+  })
+
+  it('revokes and bumps in one transaction: a refused bump leaves the sessions active', async () => {
+    const { userId, replayed } = await replayable()
+    await refusing('bump', () => expect(rotateRefreshToken(pg.db as never, customAuthSchema, replayed, ['race-secret'])).rejects.toThrow())
+    expect(await activeSessions(userId)).toHaveLength(1)
+  })
+})
+

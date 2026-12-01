@@ -136,15 +136,24 @@ type Passwords = {
   dummyVerify(password: string): Promise<void>
 }
 
+/**
+ * The dummy hash of each port, built once per port (not per engine) from a fresh random value that is stored nowhere. A host
+ * that builds an engine per request over one port then spends one verify on an unknown address from its second request on,
+ * exactly what a wrong password on a real account costs; a per-engine dummy cost a hash more on every engine's first.
+ */
+const dummies = new WeakMap<PasswordHasher, Promise<string>>()
+
 function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding | undefined): Passwords {
   if (port) {
-    // Built once per engine, on first need, from a fresh random value that is stored nowhere.
-    let dummy: Promise<string> | undefined
     const getDummy = (): Promise<string> => {
-      dummy ??= port.hash(generateOpaqueToken()).catch((error: unknown) => {
-        dummy = undefined
-        throw error
-      })
+      let dummy = dummies.get(port)
+      if (dummy === undefined) {
+        dummy = port.hash(generateOpaqueToken()).catch((error: unknown) => {
+          dummies.delete(port)
+          throw error
+        })
+        dummies.set(port, dummy)
+      }
       return dummy
     }
     return {
@@ -259,7 +268,11 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
 
       // One statement: the session is written only while the user is still the one whose password was just checked (same
       // session version, same password hash, not disabled). A reset, a sign-out everywhere, a role change or a disable that
-      // commits between the check and this insert wins, and the sign-in fails.
+      // commits between the check and this insert wins, and the sign-in fails. FOR SHARE locks the user's row: a change
+      // that is writing the row but has not committed makes the insert wait, and the insert then re-reads the committed row
+      // (READ COMMITTED), so a change committing DURING the insert wins too. A foreign key check alone would not wait for an
+      // ordinary update, and a statement snapshot would still see the old version. A change that ends sessions writes the
+      // user's row before it sweeps them, so a sign-in that got the lock first has its session swept.
       const s = tables.userSessions
       const u = tables.authUsers
       const column = (c: { name: string }) => sql.identifier(c.name)
@@ -269,6 +282,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         from ${u}
         where ${u.id} = ${user.id} and ${u.sessionVersion} = ${user.sessionVersion}
           and ${u.passwordHash} = ${checkedHash} and ${u.status} <> 'disabled'
+        for share
         returning ${column(s.id)}`)
       if (rowCount(written) === 0) throw new InvalidSessionError('the session ended during sign-in', 'session_ended')
 

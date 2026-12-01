@@ -1,5 +1,5 @@
 import { and, eq, gt, sql } from 'drizzle-orm'
-import type { Querier } from '@openprim/db'
+import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import { authUsers, userSessions } from './schema.js'
 import { signSession, ACCESS_TOKEN_TTL_SECS } from './session.js'
@@ -64,7 +64,7 @@ async function mintAccessToken(
 }
 
 export async function rotateRefreshToken<S extends Record<string, unknown>>(
-  db: Querier<S>,
+  db: TransactionalDatabase<S> | PostgresTransaction<S>,
   tables: { authUsers: typeof authUsers; userSessions: typeof userSessions },
   rawRefreshToken: string,
   jwtSecrets: string[],
@@ -122,35 +122,46 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       return { kind: 'grace', user, accessToken: await mintAccessToken(user, jwtSecrets) }
     }
 
-    // P2 — consumed RT replay past grace → family revoke (RFC 6819 §5.2.2.3).
+    // P2 — consumed RT replay past grace → family revoke (RFC 6819 §5.2.2.3). Only a session that is still active: once a
+    // replay (or anything else) has revoked it, a later delivery of the same old token is just invalid, and the sessions
+    // the user made since stay.
     const [reuseRow] = await db
       .select({
         sessionId: tables.userSessions.id,
         userId: tables.userSessions.userId,
       })
       .from(tables.userSessions)
-      .where(eq(tables.userSessions.previousRefreshTokenHash, oldHash))
+      .where(
+        and(
+          eq(tables.userSessions.previousRefreshTokenHash, oldHash),
+          eq(tables.userSessions.status, 'active'),
+        ),
+      )
       .limit(1)
 
     if (reuseRow) {
       // A stolen token was replayed: every session of the user ends, not only the replayed one (the thief may hold a
-      // session rotated from it on another device).
-      await db
-        .update(tables.userSessions)
-        .set({ status: 'revoked' })
-        .where(eq(tables.userSessions.userId, reuseRow.userId))
-
-      const [bumped] = await db
-        .update(tables.authUsers)
-        .set({ sessionVersion: sql`${tables.authUsers.sessionVersion} + 1` })
-        .where(eq(tables.authUsers.id, reuseRow.userId))
-        .returning({ sessionVersion: tables.authUsers.sessionVersion })
+      // session rotated from it on another device). One transaction, and the user's row first: the bump locks it, so a
+      // sign-in whose insert holds it (FOR SHARE) commits before the sweep, which then ends its session too, and a sign-in
+      // that comes after waits and finds the new version. Sweeping first would miss a session written in between.
+      const bumpedVersion = await db.transaction(async (tx) => {
+        const [bumped] = await tx
+          .update(tables.authUsers)
+          .set({ sessionVersion: sql`${tables.authUsers.sessionVersion} + 1` })
+          .where(eq(tables.authUsers.id, reuseRow.userId))
+          .returning({ sessionVersion: tables.authUsers.sessionVersion })
+        await tx
+          .update(tables.userSessions)
+          .set({ status: 'revoked' })
+          .where(eq(tables.userSessions.userId, reuseRow.userId))
+        return bumped?.sessionVersion ?? 0
+      })
 
       return {
         kind: 'reuse_detected',
         userId: reuseRow.userId,
         sessionId: reuseRow.sessionId,
-        newSessionVersion: bumped?.sessionVersion ?? 0,
+        newSessionVersion: bumpedVersion,
       }
     }
 
