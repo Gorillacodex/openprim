@@ -2,12 +2,12 @@ import { startNativeProofDatabase } from './native-financial-proof-db.mjs'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { withTransactionIdentity } from '@platform-modules/db'
+import { withTransactionIdentity } from '@openprim/db'
 import {
   accountsDbSchema, openAccount, getAccountBalance, creditAccount, reverseAccountCredit,
   reserveAccountFunds, restoreAccountFunds, consumeAccountReservation,
   matureAccountCredits, assertAccountPayoutReady, setAccountStatus, pushAccountsSchema,
-} from '@platform-modules/ledger/accounts'
+} from '@openprim/ledger/accounts'
 
 const past = new Date('2020-01-01T00:00:00.000Z')
 const future = new Date('2090-01-01T00:00:00.000Z')

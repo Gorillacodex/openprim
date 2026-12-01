@@ -3,7 +3,7 @@ import {
   createOrder,
   markPaid,
   type NewOrder,
-} from '@platform-modules/commerce-orders'
+} from '@openprim/commerce-orders'
 import { describe, it } from 'vitest'
 import type { CheckoutDeps } from './types.js'
 

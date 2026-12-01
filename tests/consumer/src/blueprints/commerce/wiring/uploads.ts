@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/uploads`.
+ * commerce blueprint · wiring seam for `@openprim/uploads`.
  *
  * uploads is a SUBPATH-ONLY module (no barrel). This seam composes
  * its two TRUST-BOUNDARY gates — `/magic-bytes` + `/size-limit` — into one validate() the host calls
@@ -13,8 +13,8 @@
  * same across app classes; only the noun differs, post-image vs product-image. A two-blueprint
  * convergence signal, delivery-stack §7.)
  */
-import { detectMimeFromMagicBytes, type DetectedImageMime } from '@platform-modules/uploads/magic-bytes'
-import { assertSizeLimit } from '@platform-modules/uploads/size-limit'
+import { detectMimeFromMagicBytes, type DetectedImageMime } from '@openprim/uploads/magic-bytes'
+import { assertSizeLimit } from '@openprim/uploads/size-limit'
 
 export class RejectedImageError extends Error {
   readonly name = 'RejectedImageError'

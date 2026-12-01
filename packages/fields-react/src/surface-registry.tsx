@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { FieldPath, ResolvedAnyFieldDefinition } from '@platform-modules/fields'
+import type { FieldPath, ResolvedAnyFieldDefinition } from '@openprim/fields'
 import type { FieldValidationIssue } from './complete-editor.js'
 
 export interface ReactFieldSurfaceProps {

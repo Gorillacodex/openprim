@@ -1,4 +1,4 @@
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { InvoiceIssuerScope } from '../issuers/types.js'
 import { keyring, provider as providerName } from '../issuers/validate.js'
 import { byId as issuerById, view as issuerView } from '../issuers/rows.js'

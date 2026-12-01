@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { StoredSubmission } from '@platform-modules/forms'
+import type { StoredSubmission } from '@openprim/forms'
 import { FormsClientError } from './errors.js'
 import type { SubmissionClient } from './seams.js'
 

@@ -7,16 +7,16 @@ a fresh child-reservation sum; do not replace them with a single-statement child
 
 ## Payment commitments
 
-The optional `@platform-modules/commerce-inventory/commitments` entrypoint adds
+The optional `@openprim/commerce-inventory/commitments` entrypoint adds
 `commitStockReservation`, `reconcileStockReservation` and holder-scoped `getStockReservation`.
 Register the root inventory schema and run its additive upgrade before using this runtime.
 Existing uncommitted holds keep their original deadlines and IDs.
 
 ```ts
-import { reserve } from '@platform-modules/commerce-inventory'
+import { reserve } from '@openprim/commerce-inventory'
 import { commitStockReservation, reconcileStockReservation,
   type StockCommitmentReader,
-} from '@platform-modules/commerce-inventory/commitments'
+} from '@openprim/commerce-inventory/commitments'
 
 // reserve and source-line linkage belong to one authoritative checkout transaction.
 const reservation = await db.transaction(async tx => {

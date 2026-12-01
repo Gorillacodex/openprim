@@ -29,7 +29,7 @@ Checkout and reservations remain the separate owners of those facts.
 
 ## Optional owner cart adoption
 
-`@platform-modules/commerce-cart/ownership/adoption` composes the existing owned-cart and
+`@openprim/commerce-cart/ownership/adoption` composes the existing owned-cart and
 native draft reducer/store. Install the original cart and ownership schemas first, then
 `pushCartAdoptionSchema`; use `cartAdoptionSchema` in the consuming database composition.
 The base ownership schema does not include this optional transfer metadata.

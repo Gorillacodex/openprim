@@ -7,7 +7,7 @@ import {
   pushSchema,
 } from './index.js'
 
-describe('@platform-modules/commerce-cart/store-db barrel', () => {
+describe('@openprim/commerce-cart/store-db barrel', () => {
   it('exports every named store-db symbol', () => {
     expect(typeof createDbCartStore).toBe('function')
     expect(typeof pushSchema).toBe('function')

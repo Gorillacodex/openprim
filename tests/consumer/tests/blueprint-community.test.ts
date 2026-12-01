@@ -22,8 +22,8 @@ import {
   requirePermission,
   type AuthEngine,
   type Principal,
-} from '@platform-modules/auth'
-import { listAudit, logAudit } from '@platform-modules/audit'
+} from '@openprim/auth'
+import { listAudit, logAudit } from '@openprim/audit'
 import { bearer, createFakeAuthEngine } from '../src/blueprints/community/wiring/auth'
 import {
   RejectedAttachmentError,

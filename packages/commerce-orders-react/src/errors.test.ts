@@ -7,7 +7,7 @@ import {
   isOrderNotFoundError,
   isOrderValidationError,
 } from './errors.js'
-import { OrderNotFoundError } from '@platform-modules/commerce-orders'
+import { OrderNotFoundError } from '@openprim/commerce-orders'
 
 describe('errors + structural guards (no instanceof)', () => {
   it('isOrdersProviderError matches by name, not instanceof', () => {

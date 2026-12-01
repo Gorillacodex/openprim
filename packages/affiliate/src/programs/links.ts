@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@openprim/db'
 import { referralLinksTable } from '../schema.js'
 import { ProgramError, safely } from './errors.js'
 import type { ProgramsDbSchema } from './schema.js'

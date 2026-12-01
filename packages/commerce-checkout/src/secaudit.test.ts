@@ -5,11 +5,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { ingestWebhook } from '@platform-modules/billing'
-import { claimForCharge, createOrder, order } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { EU_VAT_SCHEDULES, resolveVatRate } from '@platform-modules/tax/rates-table'
+import { ingestWebhook } from '@openprim/billing'
+import { claimForCharge, createOrder, order } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
+import { EU_VAT_SCHEDULES, resolveVatRate } from '@openprim/tax/rates-table'
 import { buildChargeKey } from './charge-key.js'
 import {
   isCheckoutValidationError,
@@ -44,7 +44,7 @@ import {
 import { validateCheckout } from './validate.js'
 import { makeSettlementDispatch } from './webhook/index.js'
 import pg from 'pg'
-import type { FulfillmentDbSchema } from '@platform-modules/commerce-fulfillment'
+import type { FulfillmentDbSchema } from '@openprim/commerce-fulfillment'
 
 const srcDir = join(fileURLToPath(new URL('.', import.meta.url)))
 

@@ -1,6 +1,6 @@
 import type { SQL } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
-import type { Querier, Schema } from '@platform-modules/db'
+import type { Querier, Schema } from '@openprim/db'
 
 export type LedgerRef = Record<string, unknown> | null
 

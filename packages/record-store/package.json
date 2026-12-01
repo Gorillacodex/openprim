@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/record-store",
-  "version": "0.1.7",
+  "name": "@openprim/record-store",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,7 +36,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -48,7 +52,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

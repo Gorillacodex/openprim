@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type Querier, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type Querier, type PostgresTransaction } from '@openprim/db'
 import { ImmutableFieldError, ProductValidationError, type ImmutableField } from './errors.js'
 import { getProductById, SLUG_RE, UUID_RE } from './reads.js'
 import { product, variant, variantPrice, type CatalogSchema } from './schema.js'

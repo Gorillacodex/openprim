@@ -21,8 +21,8 @@ export { reviveVendor, reviveOptionalVendor } from './revive.js'
 // Composed revive helpers re-exported so a host using only
 // marketplace-react can revive vendor order lists / product rows without
 // importing the orders-react / catalog-react siblings directly.
-export { reviveOrderPage } from '@platform-modules/commerce-orders-react'
-export { reviveProduct } from '@platform-modules/commerce-catalog-react'
+export { reviveOrderPage } from '@openprim/commerce-orders-react'
+export { reviveProduct } from '@openprim/commerce-catalog-react'
 
 export type { AsyncResource } from './useAsyncResource.js'
 

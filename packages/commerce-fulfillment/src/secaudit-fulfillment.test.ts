@@ -9,11 +9,11 @@
  */
 import { sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createOrder } from '@platform-modules/commerce-orders'
-import { pushSchema as pushOrdersSchema } from '@platform-modules/commerce-orders'
-import type { Order, ProductKind } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createOrder } from '@openprim/commerce-orders'
+import { pushSchema as pushOrdersSchema } from '@openprim/commerce-orders'
+import type { Order, ProductKind } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { grantDigitalAccess } from './digital/grant.js'
 import { issueDownloadToken } from './digital/token.js'
 import {

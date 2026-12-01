@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { MailMessage } from '@platform-modules/mail'
+import type { MailMessage } from '@openprim/mail'
 import {
   confirmDoubleOptIn,
   createMemoryComplianceStore,

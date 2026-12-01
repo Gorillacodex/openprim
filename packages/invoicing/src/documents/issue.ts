@@ -1,4 +1,4 @@
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { issueInvoice } from '../index.js'
 import type { InvoiceError } from '../errors.js'
 import type { InvoiceIssuerScope } from '../issuers/types.js'

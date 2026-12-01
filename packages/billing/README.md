@@ -1,4 +1,4 @@
-# `@platform-modules/billing`
+# `@openprim/billing`
 
 ## Morning
 

@@ -1,9 +1,9 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/search`.
+ * community blueprint · wiring seam for `@openprim/search`.
  *
  * register ONE entity provider ('post') backed by an in-memory
  * list and expose searchEntities over it. A real host's provider runs a Postgres FTS query — the
- * module sanitizes the user query into a prefix-tsquery internally (`@platform-modules/util/fts`)
+ * module sanitizes the user query into a prefix-tsquery internally (`@openprim/util/fts`)
  * before the provider sees it. This seam proves a published post becomes findable through the SAME
  * searchEntities the host federates across its other entity types.
  *
@@ -17,7 +17,7 @@ import {
   type SearchProvider,
   type SearchRegistry,
   type SearchResult,
-} from '@platform-modules/search'
+} from '@openprim/search'
 
 export type IndexedPost = { id: string; title: string; body: string }
 

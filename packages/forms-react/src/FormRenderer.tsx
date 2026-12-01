@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import type { FieldDef, FieldError, FormDef } from '@platform-modules/forms'
+import type { FieldDef, FieldError, FormDef } from '@openprim/forms'
 import {
   Field,
   Input,
@@ -7,7 +7,7 @@ import {
   Checkbox,
   RadioGroup,
   Radio,
-} from '@platform-modules/ui-primitives/radix'
+} from '@openprim/ui-primitives/radix'
 import { useFormSubmit } from './useFormSubmit.js'
 import type { SubmitFn } from './seams.js'
 

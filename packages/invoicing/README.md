@@ -2,7 +2,7 @@
 
 ## Verified issuer credential connections
 
-`@platform-modules/invoicing/issuers` stores encrypted, immutable provider-credential
+`@openprim/invoicing/issuers` stores encrypted, immutable provider-credential
 versions and exposes only safe connection metadata. The authenticated host derives an
 `InvoiceIssuerScope.ownerRef` for its platform or seller. Do not accept that scope from
 browser JSON as authorization. Exact owner predicates protect all reads and mutations.
@@ -27,7 +27,7 @@ that connection's availability, not its credential version or verification histo
 Run `pushInvoiceIssuersSchema` with the exported `invoiceIssuersSchema` in the host's normal
 migration process. Repeated setup preserves every original version.
 
-`createMorningIssuerVerifier` from `@platform-modules/invoicing/morning` performs the existing
+`createMorningIssuerVerifier` from `@openprim/invoicing/morning` performs the existing
 Morning token exchange and discards its token. It never creates a test invoice. Its safe
 credential reference identifies the authenticated API user without publishing the user or
 token. This verifies credential access only, not legal business identity, tax registration,
@@ -41,7 +41,7 @@ credentials, key material and unfiltered provider failures out of logs and API r
 
 ## Source-bound documents
 
-The optional `@platform-modules/invoicing/documents` entrypoint prepares an immutable
+The optional `@openprim/invoicing/documents` entrypoint prepares an immutable
 source document against an exact verified issuer version, then delegates issuance to the
 existing `issueInvoice` protocol. Register `invoiceDocumentsSchema` and apply the issuer
 migration before `pushInvoiceDocumentsSchema`. Existing issued IDs and claims are preserved.
@@ -81,7 +81,7 @@ supply and validate that actual source.
 
 ## Read an original Morning document after a lost response
 
-Import `createMorningDocumentReader` from `@platform-modules/invoicing/morning/read` and
+Import `createMorningDocumentReader` from `@openprim/invoicing/morning/read` and
 supply an explicit HTTPS API base plus the supported currencies' minor-unit digits. Pass it
 as `InvoiceDocumentRuntime.provider.reader`. It authenticates the original issuer, searches
 its bounded original-key description and retrieves the one current matching document before

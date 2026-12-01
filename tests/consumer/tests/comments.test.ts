@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   comments,
   commentsSchema,
@@ -24,7 +24,7 @@ import {
   type Actor,
   type CommentsSchema,
   type CommentTarget,
-} from '@platform-modules/comments'
+} from '@openprim/comments'
 
 type CommentsDb = Querier<CommentsSchema>
 

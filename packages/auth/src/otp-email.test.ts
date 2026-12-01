@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { MailMessage } from '@platform-modules/mail'
+import type { MailMessage } from '@openprim/mail'
 import { createOtpEmail, OtpAttemptsExceededError, OtpExpiredError, type OtpRecord } from './otp-email.js'
 
 function memoryStore() {

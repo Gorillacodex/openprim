@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 
 const statuses = {
   PROGRAM_INVALID_INPUT: 422,

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { BlockDocument, FieldBlockDefinition, FieldGroup } from '@platform-modules/fields'
+import type { BlockDocument, FieldBlockDefinition, FieldGroup } from '@openprim/fields'
 import { BlockDocumentEditor, FieldBlockDefinitionEditor } from './block-editor.js'
 
 const group:FieldGroup={key:'profile',title:'Profile',active:true,location:[[{parameter:'block',operator:'eq',value:'hero'}]],fields:[{key:'headline',name:'headline',label:'Headline',type:'text',settings:{}}]}

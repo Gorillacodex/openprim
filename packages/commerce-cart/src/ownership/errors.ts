@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 import { isCartValidationError, isMixedCurrencyError } from '../errors.js'
 
 const statuses = { OWNED_CART_INVALID_INPUT: 422, OWNED_CART_CONFLICT: 409, OWNED_CART_INTEGRITY: 500 } as const

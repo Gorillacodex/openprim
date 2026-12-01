@@ -1,5 +1,5 @@
 import { useCallback, useContext, useRef } from 'react'
-import { useConfirmPayment } from '@platform-modules/billing-react'
+import { useConfirmPayment } from '@openprim/billing-react'
 import { CheckoutContext } from './context.js'
 import { CheckoutProviderError, isPaymentConfirmError } from './errors.js'
 

@@ -1,5 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@platform-modules/db/sqlite/d1'
+import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { resolveRequiredContentCapabilities, type ContentPrincipal } from './authz.js'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
 import { normalizeContentTypeDefinition, type ContentTypeCapabilities, type ContentTypeDefinition } from './registry.js'

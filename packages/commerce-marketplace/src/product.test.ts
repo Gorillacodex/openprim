@@ -1,6 +1,6 @@
 import { count, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { getProductById, product } from '@platform-modules/commerce-catalog'
+import { getProductById, product } from '@openprim/commerce-catalog'
 import {
   VendorProductNotFoundError,
   VendorStateError,

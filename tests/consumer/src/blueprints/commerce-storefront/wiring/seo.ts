@@ -1,11 +1,11 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/seo` subpaths.
+ * commerce-storefront blueprint · wiring seam for `@openprim/seo` subpaths.
  *
  * No seo barrel — import jsonld + canonical directly and compose with host config.
  */
-import { buildLocaleUrl } from '@platform-modules/seo/canonical'
-import * as jsonld from '@platform-modules/seo/jsonld'
-import * as sitemap from '@platform-modules/seo/sitemap'
+import { buildLocaleUrl } from '@openprim/seo/canonical'
+import * as jsonld from '@openprim/seo/jsonld'
+import * as sitemap from '@openprim/seo/sitemap'
 
 export type SeoHelpersConfig = {
   baseUrl: string

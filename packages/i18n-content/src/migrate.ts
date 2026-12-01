@@ -1,6 +1,6 @@
 /** Idempotent DDL for locale and translation storage. */
 import { sql } from 'drizzle-orm'
-import type { Querier, Schema } from '@platform-modules/db'
+import type { Querier, Schema } from '@openprim/db'
 
 export const i18nContentMigrationSql = `
 CREATE TABLE IF NOT EXISTS languages (

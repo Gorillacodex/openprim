@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { FIELD_TYPES, FIELD_KEY_RE } from '@platform-modules/fields'
-import type { EntityType, LegacyFieldDefinition as FieldDefinition, LegacyFieldGroup as FieldGroup, FieldType } from '@platform-modules/fields'
+import { FIELD_TYPES, FIELD_KEY_RE } from '@openprim/fields'
+import type { EntityType, LegacyFieldDefinition as FieldDefinition, LegacyFieldGroup as FieldGroup, FieldType } from '@openprim/fields'
 import { useFieldGroupBuilder } from './hooks.js'
 
 export interface FieldGroupEditorProps {

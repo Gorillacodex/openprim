@@ -31,9 +31,9 @@ import {
   requirePermission,
   type AuthEngine,
   type Principal,
-} from '@platform-modules/auth'
-import { listAudit, logAudit } from '@platform-modules/audit'
-import { type ChargeRequest } from '@platform-modules/billing'
+} from '@openprim/auth'
+import { listAudit, logAudit } from '@openprim/audit'
+import { type ChargeRequest } from '@openprim/billing'
 // ── reused commerce wiring (the commerce half of the union — imported, NOT re-authored) ──
 import { validateProductImage, type ProductImage } from '../src/blueprints/commerce/wiring/uploads'
 import { createProductIndex, type ProductIndex } from '../src/blueprints/commerce/wiring/search'

@@ -1,5 +1,5 @@
 /**
- * Minimal host finalize fixture — NOT @platform-modules/uploads module conformance.
+ * Minimal host finalize fixture — NOT @openprim/uploads module conformance.
  *
  * Demonstrates a host CAN wire upload adoption with authz.md A1/A3/A4/A5 using an
  * in-memory ownership store (no DB, no real R2). Real hosts own bucket/key flow,

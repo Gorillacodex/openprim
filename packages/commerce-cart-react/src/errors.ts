@@ -1,7 +1,7 @@
 import {
   isCartValidationError,
   isMixedCurrencyError,
-} from '@platform-modules/commerce-cart'
+} from '@openprim/commerce-cart'
 
 /** Thrown when a cart hook is used outside <CartProvider> (§2). */
 export class CartProviderError extends Error {

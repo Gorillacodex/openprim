@@ -1,4 +1,4 @@
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { claim } from '../db-poll.js'
 import { jobLeasesTable, type LeasedJobsSchema } from './schema.js'
 import type { ClaimJobLeasesInput, LeasedJob } from './types.js'

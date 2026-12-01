@@ -1,5 +1,5 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/realtime`.
+ * community blueprint · wiring seam for `@openprim/realtime`.
  *
  * realtime's CORE barrel is TYPE-ONLY (the isomorphic wire contract); the built Workers
  * Durable-Object/Queue delivery lives behind the `/server` subpath, which is Workers-locked and
@@ -10,7 +10,7 @@
  * when a post goes live. The composition test asserts the ENVELOPE is well-formed (the contract the
  * browser pins against); it does NOT deliver — delivery is host-owned (`/server`, out of scope here).
  */
-import type { RealtimeEvent } from '@platform-modules/realtime'
+import type { RealtimeEvent } from '@openprim/realtime'
 
 export type PostPublishedPayload = { postId: string; authorId: string; title: string }
 export type PostPublishedEvent = RealtimeEvent<'post.published', PostPublishedPayload>

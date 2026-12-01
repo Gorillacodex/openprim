@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/fields",
-  "version": "0.2.3",
+  "name": "@openprim/fields",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,7 +36,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
@@ -40,7 +44,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
     "@embedded-postgres/linux-x64": "18.4.0-beta.17",
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@tooling/pg-template": "workspace:^",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { pushSchema as catalogSchema, getProductById } from '@platform-modules/commerce-catalog'
-import { pushSchema as inventorySchema, reserve } from '@platform-modules/commerce-inventory'
-import { applyAsVendor, approveVendor, pushSchema as marketplaceSchema } from '@platform-modules/commerce-marketplace'
-import { createVendorListing, getVendorListing, updateVendorListing, marketplaceListingDbSchema } from '@platform-modules/commerce-marketplace/listings'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { pushSchema as catalogSchema, getProductById } from '@openprim/commerce-catalog'
+import { pushSchema as inventorySchema, reserve } from '@openprim/commerce-inventory'
+import { applyAsVendor, approveVendor, pushSchema as marketplaceSchema } from '@openprim/commerce-marketplace'
+import { createVendorListing, getVendorListing, updateVendorListing, marketplaceListingDbSchema } from '@openprim/commerce-marketplace/listings'
 
 const db = createPgliteClient({ schema: marketplaceListingDbSchema })
 try {

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Transaction } from '@platform-modules/db'
+import type { Transaction } from '@openprim/db'
 import { FulfillmentValidationError } from '../errors.js'
 import type { FulfillmentSchema } from '../schema.js'
 import { assertPositiveInt, assertUuid, type Voucher } from '../types.js'

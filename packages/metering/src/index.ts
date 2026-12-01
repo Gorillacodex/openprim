@@ -11,7 +11,7 @@ export * from './sweep.js'
 export * from './usage.js'
 export * from './rate.js'
 
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import { commit as commitOperation } from './commit.js'
 import { expireStale as expireStaleOperation } from './sweep.js'
 import { release as releaseOperation } from './release.js'

@@ -1,12 +1,12 @@
 /**
- * cms blueprint · wiring seam for `@platform-modules/auth`.
+ * cms blueprint · wiring seam for `@openprim/auth`.
  *
  * instantiate auth's real exports with an in-memory engine.
  * A CMS is single-scope like community: the Principal carries capabilities directly and
  * requirePermission / getSession gate on them. A real host injects a JWT/DB-backed AuthEngine;
  * this proves only the seam (verifySession resolves a bearer token → Principal).
  */
-import type { AuthEngine, Principal } from '@platform-modules/auth'
+import type { AuthEngine, Principal } from '@openprim/auth'
 
 /** Thrown by engine methods this worked example deliberately does not exercise. */
 function outsideBlueprint(method: string): never {

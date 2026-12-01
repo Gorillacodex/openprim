@@ -1,5 +1,5 @@
 import * as drizzle from 'drizzle-orm'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import { assertCanManageTaxonomy, assertCanModify, type Actor } from './authz.js'
 import { UUID_RE, type TermRef } from './model.js'
 import { contentEntries, contentEntryTerms, contentTerms, type ContentSchema } from './schema.js'

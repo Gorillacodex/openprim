@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm'
-import { product, variant, variantPrice } from '@platform-modules/commerce-catalog'
-import { order } from '@platform-modules/commerce-orders'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+import { product, variant, variantPrice } from '@openprim/commerce-catalog'
+import { order } from '@openprim/commerce-orders'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import type { CheckoutDeps } from './types.js'
 import type { CheckoutDbSchema } from './schema.js'
-import type { FulfillmentDbSchema } from '@platform-modules/commerce-fulfillment'
+import type { FulfillmentDbSchema } from '@openprim/commerce-fulfillment'
 import {
   createFakeIntentStore,
   createFakePaymentProvider,

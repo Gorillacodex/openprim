@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertOrderIntegrity, isOrderIntegrityError } from '@platform-modules/commerce-orders'
+import { assertOrderIntegrity, isOrderIntegrityError } from '@openprim/commerce-orders'
 import { computeVendorSplits } from './splits.js'
 import { isSplitIntegrityError } from './errors.js'
 

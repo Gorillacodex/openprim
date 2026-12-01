@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { Principal } from '../index.js'
-import { generateOpaqueToken, hashToken } from '@platform-modules/util/tokens'
+import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import { authUsers, serviceTokens } from './schema.js'
 
 const LAST_USED_THROTTLE_MS = 60 * 60 * 1000 // ~hourly — avoid a write on every agent request

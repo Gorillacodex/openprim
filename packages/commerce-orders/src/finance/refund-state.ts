@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { orderFinanceRefund, type OrderFinanceSchema } from './schema.js'
 import { databaseNow, integrity, type RefundRow } from './rows.js'
 

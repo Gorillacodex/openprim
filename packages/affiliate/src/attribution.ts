@@ -7,7 +7,7 @@
  */
 
 import { eq, and } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { referralLinksTable, referralsTable, type Referral, type ReferralLink } from './schema.js'
 import type { FraudHostStore } from './fraud/host-store.js'
 import { FraudContextError } from './fraud/errors.js'

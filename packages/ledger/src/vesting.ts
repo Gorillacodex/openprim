@@ -1,12 +1,12 @@
 /**
- * `@platform-modules/ledger/vesting` — opt-in vesting and carried-debt projection.
+ * `@openprim/ledger/vesting` — opt-in vesting and carried-debt projection.
  */
 export * from './vesting-schema.js'
 
 export { VestingInvariantError, isVestingInvariantError } from './errors.js'
 
 import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
-import type { PostgresTransaction, Querier } from '@platform-modules/db'
+import type { PostgresTransaction, Querier } from '@openprim/db'
 import { VestingInvariantError } from './errors.js'
 import { ledgerEntryVesting, walletVesting, type VestingSchema } from './vesting-schema.js'
 

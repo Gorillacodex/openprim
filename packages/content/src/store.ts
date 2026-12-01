@@ -1,7 +1,7 @@
 import * as drizzle from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
-import * as db from "@platform-modules/db";
-import type { Querier, TransactionIdentity } from "@platform-modules/db";
+import * as db from "@openprim/db";
+import type { Querier, TransactionIdentity } from "@openprim/db";
 import {
   contentEntries,
   type ContentSchema,

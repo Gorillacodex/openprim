@@ -1,7 +1,7 @@
 import { isProgramConversionError } from '../conversions/errors.js'
-import { isTransactionCapabilityError } from '@platform-modules/db'
-import { isAccountError } from '@platform-modules/ledger/accounts'
-import { isPromotionLifecycleError } from '@platform-modules/commerce-promotions/lifecycle'
+import { isTransactionCapabilityError } from '@openprim/db'
+import { isAccountError } from '@openprim/ledger/accounts'
+import { isPromotionLifecycleError } from '@openprim/commerce-promotions/lifecycle'
 import { isReferralSettingsNotFoundError } from '../signup-screening.js'
 
 const statuses = {

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { ReviewNotFoundError, ReviewValidationError } from './errors.js'
 import { assertReviewId } from './ids.js'
 import { review, type ReviewsSchema } from './schema.js'

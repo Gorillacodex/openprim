@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { catalogSchema, product, variant, variantPrice } from './schema.js'
 import { pushSchema } from './migrate.js'
 import { getProductsByIds, getProductById } from './index.js'

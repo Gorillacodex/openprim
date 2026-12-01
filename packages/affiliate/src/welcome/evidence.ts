@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import type { FraudHostStore } from '../fraud/host-store.js'
 import { copyFraudConfiguration } from '../fraud/configuration.js'
 import { ReferralSettingsNotFoundError } from '../signup-screening.js'

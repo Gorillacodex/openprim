@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { MarketplaceMigrateError, pushSchema } from './migrate.js'
 import type { MarketplaceSchema } from './schema.js'
 import { freshDb, vendorCount } from './test-helpers.js'

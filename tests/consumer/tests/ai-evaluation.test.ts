@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { getAdapter, setAdapterFactories, type ModelOption } from '@platform-modules/ai'
-import { makeVercelEvaluationAdapter } from '@platform-modules/ai/vercel-evaluation'
-import { makeMockEvaluationAdapter } from '@platform-modules/ai/mock'
-import { isEvaluationError, type AIEvaluationAdapter, type EvaluationQuestions } from '@platform-modules/ai/evaluation'
+import { getAdapter, setAdapterFactories, type ModelOption } from '@openprim/ai'
+import { makeVercelEvaluationAdapter } from '@openprim/ai/vercel-evaluation'
+import { makeMockEvaluationAdapter } from '@openprim/ai/mock'
+import { isEvaluationError, type AIEvaluationAdapter, type EvaluationQuestions } from '@openprim/ai/evaluation'
 
 const consumerTimeoutMs = 5_000
 

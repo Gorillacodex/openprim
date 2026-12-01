@@ -18,10 +18,10 @@ function fixture(files) {
 test('rejects root, raw engine, and legacy engine-specific imports', () => {
   const root = fixture({
     'packages/fixture/src/demo.ts': [
-      "import { Button } from '@platform-modules/ui-primitives'",
+      "import { Button } from '@openprim/ui-primitives'",
       "import * as Dialog from '@radix-ui/react-dialog'",
       "import { TextInput } from '@astryxdesign/core/TextInput'",
-      "import { Tabs } from '@platform-modules/ui-primitives/Tabs'",
+      "import { Tabs } from '@openprim/ui-primitives/Tabs'",
     ].join('\n'),
   })
   try {
@@ -30,10 +30,10 @@ test('rejects root, raw engine, and legacy engine-specific imports', () => {
     assert.deepEqual(
       violations.map((v) => v.specifier),
       [
-        '@platform-modules/ui-primitives',
+        '@openprim/ui-primitives',
         '@radix-ui/react-dialog',
         '@astryxdesign/core/TextInput',
-        '@platform-modules/ui-primitives/Tabs',
+        '@openprim/ui-primitives/Tabs',
       ],
     )
   } finally {
@@ -44,10 +44,10 @@ test('rejects root, raw engine, and legacy engine-specific imports', () => {
 test('allows selected engine leaves, independent capabilities, Astryx CSS, and ui-primitives internals', () => {
   const root = fixture({
     'packages/fixture/src/demo.ts': [
-      "import { Button } from '@platform-modules/ui-primitives/radix'",
-      "import { TextInput } from '@platform-modules/ui-primitives/astryx'",
-      "import { EditorWidget } from '@platform-modules/ui-primitives/editor-widget'",
-      "import { QueryBoundary } from '@platform-modules/ui-primitives/QueryBoundary'",
+      "import { Button } from '@openprim/ui-primitives/radix'",
+      "import { TextInput } from '@openprim/ui-primitives/astryx'",
+      "import { EditorWidget } from '@openprim/ui-primitives/editor-widget'",
+      "import { QueryBoundary } from '@openprim/ui-primitives/QueryBoundary'",
       "import '@astryxdesign/core/astryx.css'",
     ].join('\n'),
     'packages/ui-primitives/src/internal.ts': "import * as Dialog from '@radix-ui/react-dialog'\nexport * from '@astryxdesign/core'",

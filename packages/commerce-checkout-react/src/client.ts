@@ -1,4 +1,4 @@
-import type { Order, StaleSplit } from '@platform-modules/commerce-checkout'
+import type { Order, StaleSplit } from '@openprim/commerce-checkout'
 
 /** Server status union — the source of money-truth. `Order['status']` from the core. */
 export type CheckoutStatus = Order['status']

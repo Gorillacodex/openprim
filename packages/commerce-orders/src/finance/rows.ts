@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { order, refundIntent } from '../schema.js'
 import { orderFinance, orderFinanceItem, orderFinanceRefund, orderFinanceRefundItem, type OrderFinanceSchema } from './schema.js'
 import { OrderFinanceError } from './errors.js'

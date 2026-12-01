@@ -7,12 +7,12 @@ export default defineConfig(
     neverBundle: [
       'react',
       'react-dom',
-      '@platform-modules/commerce-marketplace',
-      '@platform-modules/commerce-catalog',
-      '@platform-modules/commerce-orders',
-      '@platform-modules/commerce-orders-react',
-      '@platform-modules/commerce-catalog-react',
-      '@platform-modules/ledger',
+      '@openprim/commerce-marketplace',
+      '@openprim/commerce-catalog',
+      '@openprim/commerce-orders',
+      '@openprim/commerce-orders-react',
+      '@openprim/commerce-catalog-react',
+      '@openprim/ledger',
     ],
   }),
 )

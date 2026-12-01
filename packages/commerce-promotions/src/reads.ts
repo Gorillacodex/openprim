@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { promo, type PromotionsSchema } from './schema.js'
 import type { Promo, PromoEligibility, PromoFunder, PromoKind, PromoScope } from './types.js'
 

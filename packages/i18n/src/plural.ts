@@ -1,4 +1,4 @@
-import { memoize } from '@platform-modules/util/memo'
+import { memoize } from '@openprim/util/memo'
 
 export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>>
 

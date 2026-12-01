@@ -1,39 +1,45 @@
-# @platform-modules/commerce-checkout
+# @openprim/commerce-checkout
 
-## 0.2.2
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.2.2
+
+#### Patch Changes
 
 - Updated dependencies [44d1826]
-  - @platform-modules/db@0.8.0
-  - @platform-modules/billing@0.6.2
-  - @platform-modules/commerce-cart@0.1.2
-  - @platform-modules/commerce-catalog@0.3.2
-  - @platform-modules/commerce-fulfillment@0.1.4
-  - @platform-modules/commerce-orders@0.3.5
-  - @platform-modules/tax@0.2.3
+  - `db` (0.8.0)
+  - `billing` (0.6.2)
+  - `commerce-cart` (0.1.2)
+  - `commerce-catalog` (0.3.2)
+  - `commerce-fulfillment` (0.1.4)
+  - `commerce-orders` (0.3.5)
+  - `tax` (0.2.3)
 
-## 0.2.1
+### 0.2.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [0f39d07]
 - Updated dependencies [9dd4758]
-  - @platform-modules/db@0.7.0
-  - @platform-modules/billing@0.6.1
-  - @platform-modules/commerce-cart@0.1.1
-  - @platform-modules/commerce-catalog@0.3.1
-  - @platform-modules/commerce-fulfillment@0.1.3
-  - @platform-modules/commerce-orders@0.3.4
-  - @platform-modules/tax@0.2.2
+  - `db` (0.7.0)
+  - `billing` (0.6.1)
+  - `commerce-cart` (0.1.1)
+  - `commerce-catalog` (0.3.1)
+  - `commerce-fulfillment` (0.1.3)
+  - `commerce-orders` (0.3.4)
+  - `tax` (0.2.2)
 
-## 0.2.0
+### 0.2.0
 
-### Minor Changes
+#### Minor Changes
 
 - a8ba023: Expose read-only buyer-scoped recovery by the original preparation operation, preserving native purchase verification and all monetary state.
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [7caf0a0]
 - Updated dependencies [be0fc6b]
@@ -41,35 +47,35 @@
 - Updated dependencies [b82bab3]
 - Updated dependencies [ac9a443]
 - Updated dependencies [4dc87dd]
-  - @platform-modules/commerce-catalog@0.3.0
-  - @platform-modules/billing@0.6.0
-  - @platform-modules/commerce-cart@0.1.0
-  - @platform-modules/commerce-fulfillment@0.1.2
-  - @platform-modules/db@0.6.1
-  - @platform-modules/commerce-orders@0.3.2
+  - `commerce-catalog` (0.3.0)
+  - `billing` (0.6.0)
+  - `commerce-cart` (0.1.0)
+  - `commerce-fulfillment` (0.1.2)
+  - `db` (0.6.1)
+  - `commerce-orders` (0.3.2)
 
-## 0.1.1
+### 0.1.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [04866bc]
 - Updated dependencies [6193146]
-  - @platform-modules/db@0.6.0
-  - @platform-modules/billing@0.5.0
-  - @platform-modules/commerce-cart@0.0.4
-  - @platform-modules/commerce-catalog@0.2.1
-  - @platform-modules/commerce-fulfillment@0.1.1
-  - @platform-modules/commerce-orders@0.3.1
-  - @platform-modules/tax@0.2.1
+  - `db` (0.6.0)
+  - `billing` (0.5.0)
+  - `commerce-cart` (0.0.4)
+  - `commerce-catalog` (0.2.1)
+  - `commerce-fulfillment` (0.1.1)
+  - `commerce-orders` (0.3.1)
+  - `tax` (0.2.1)
 
-## 0.1.0
+### 0.1.0
 
-### Minor Changes
+#### Minor Changes
 
 - 5cfc433: Compose server-authoritative physical purchases with original stock, promotion, funding, referral and durable outcome records.
 - a917cb1: Add owner-scoped seller configuration and immutable settlement terms, with preserved original policy and per-seller payment/refund/confirmation source facts.
 
-### Patch Changes
+#### Patch Changes
 
 - 5f09180: Add immutable order funding and component-capped split-tender refunds, and isolate managed orders from legacy recovery paths.
 - Updated dependencies [5cfc433]
@@ -77,67 +83,67 @@
 - Updated dependencies [7e1eb26]
 - Updated dependencies [cee623c]
 - Updated dependencies [684b8b9]
-  - @platform-modules/commerce-orders@0.3.0
-  - @platform-modules/tax@0.2.0
-  - @platform-modules/commerce-fulfillment@0.1.0
-  - @platform-modules/billing@0.4.2
+  - `commerce-orders` (0.3.0)
+  - `tax` (0.2.0)
+  - `commerce-fulfillment` (0.1.0)
+  - `billing` (0.4.2)
 
-## 0.0.11
+### 0.0.11
 
-### Patch Changes
+#### Patch Changes
 
 - 889bb72: Preserve the original checkout identity and payment state across retries after catalog changes, with explicit conflict and legacy-recovery handling.
 - d5e833c: Add a transaction-checked variant lifecycle with stable SKU identities, exact prices and archival. Public reads and new checkout attempts exclude archived variants while committed payment recovery remains stable. Price replacement now requires an active database transaction; variant wire data carries an explicit status.
 - Updated dependencies [889bb72]
 - Updated dependencies [d5e833c]
-  - @platform-modules/commerce-orders@0.2.0
-  - @platform-modules/commerce-catalog@0.2.0
-  - @platform-modules/commerce-fulfillment@0.0.7
+  - `commerce-orders` (0.2.0)
+  - `commerce-catalog` (0.2.0)
+  - `commerce-fulfillment` (0.0.7)
 
-## 0.0.10
+### 0.0.10
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [2e832cc]
-  - @platform-modules/billing@0.4.0
-  - @platform-modules/commerce-orders@0.1.8
+  - `billing` (0.4.0)
+  - `commerce-orders` (0.1.8)
 
-## 0.0.9
+### 0.0.9
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [af6da2b]
-  - @platform-modules/billing@0.3.0
-  - @platform-modules/commerce-orders@0.1.7
+  - `billing` (0.3.0)
+  - `commerce-orders` (0.1.7)
 
-## 0.0.8
+### 0.0.8
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [34cfeef]
-  - @platform-modules/billing@0.2.0
-  - @platform-modules/commerce-orders@0.1.6
+  - `billing` (0.2.0)
+  - `commerce-orders` (0.1.6)
 
-## 0.0.7
+### 0.0.7
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [f498d41]
-  - @platform-modules/db@0.5.0
-  - @platform-modules/billing@0.1.3
-  - @platform-modules/commerce-cart@0.0.3
-  - @platform-modules/commerce-catalog@0.1.3
-  - @platform-modules/commerce-fulfillment@0.0.6
-  - @platform-modules/commerce-orders@0.1.5
-  - @platform-modules/tax@0.1.3
+  - `db` (0.5.0)
+  - `billing` (0.1.3)
+  - `commerce-cart` (0.0.3)
+  - `commerce-catalog` (0.1.3)
+  - `commerce-fulfillment` (0.0.6)
+  - `commerce-orders` (0.1.5)
+  - `tax` (0.1.3)
 
-## 0.0.6
+### 0.0.6
 
-### Patch Changes
+#### Patch Changes
 
 - 1fd8651: Make the D1 atomicity capability truthful and stop advertising an interactive transaction the driver does not have.
 
-  `@platform-modules/db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
+  `db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
 
   The transaction handle splits in two: `Transaction<S>` is now the dialect-neutral mutation handle (`execute()` only), while the Postgres query-builder surface (`select`/`insert`/`update`/`delete`) lives on `PostgresTransaction<S>`. Callers that use query builders inside a transaction must type against `PostgresTransaction<S>`.
 
@@ -147,68 +153,68 @@
 
   Two latent defects surfaced and are fixed, both the same shape — code reading one result shape through a cast that hid the mismatch from the compiler:
 
-  - `@platform-modules/content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
-  - `@platform-modules/affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
+  - `content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
+  - `affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
 
   Both now normalize both shapes rather than casting to one: `execute()` yields a plain row array inside a platform-wrapped transaction and the driver's `{ rows }` envelope on an unwrapped handle, and consuming code must tolerate either.
 
   Breaking at the seam, released as minor: these packages are pre-1.0.0 and stay 0.x until the deliberate public release.
 - 801cad3: Preserve adopter compatibility while validating the modernization against newer peer majors: Google GenAI 1/2, Cloudflare Workers types 4/5, ioredis 5/6, Postmark 4/5, and web-vitals 4-6. The implementation remains compatible with both the previous supported peer line and the newly tested line instead of forcing an unnecessary breaking peer floor.
 - Updated dependencies [1fd8651]
-  - @platform-modules/db@0.4.0
-  - @platform-modules/billing@0.1.2
-  - @platform-modules/commerce-cart@0.0.2
-  - @platform-modules/commerce-fulfillment@0.0.5
-  - @platform-modules/commerce-orders@0.1.4
-  - @platform-modules/commerce-catalog@0.1.2
-  - @platform-modules/tax@0.1.2
+  - `db` (0.4.0)
+  - `billing` (0.1.2)
+  - `commerce-cart` (0.0.2)
+  - `commerce-fulfillment` (0.0.5)
+  - `commerce-orders` (0.1.4)
+  - `commerce-catalog` (0.1.2)
+  - `tax` (0.1.2)
 
-## 0.0.5
+### 0.0.5
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [df32439]
-  - @platform-modules/db@0.3.0
-  - @platform-modules/billing@0.1.1
-  - @platform-modules/commerce-cart@0.0.1
-  - @platform-modules/commerce-catalog@0.1.1
-  - @platform-modules/commerce-fulfillment@0.0.4
-  - @platform-modules/commerce-orders@0.1.3
-  - @platform-modules/tax@0.1.1
+  - `db` (0.3.0)
+  - `billing` (0.1.1)
+  - `commerce-cart` (0.0.1)
+  - `commerce-catalog` (0.1.1)
+  - `commerce-fulfillment` (0.0.4)
+  - `commerce-orders` (0.1.3)
+  - `tax` (0.1.1)
 
-## 0.0.4
+### 0.0.4
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [560a46a]
-  - @platform-modules/billing@0.1.0
-  - @platform-modules/commerce-orders@0.1.2
+  - `billing` (0.1.0)
+  - `commerce-orders` (0.1.2)
 
-## 0.0.3
+### 0.0.3
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [b4ea296]
 - Updated dependencies [2626769]
 - Updated dependencies [a20f6f7]
-  - @platform-modules/billing@1.0.0
-  - @platform-modules/tax@0.1.0
-  - @platform-modules/commerce-orders@0.1.1
+  - `billing` (1.0.0)
+  - `tax` (0.1.0)
+  - `commerce-orders` (0.1.1)
 
-## 0.0.2
+### 0.0.2
 
-### Patch Changes
+#### Patch Changes
 
 - 34bcf42: Add INVALID_QTY error variant — validateCheckout now rejects non-integer or zero qty cart lines.
 - Updated dependencies [20802ce]
-  - @platform-modules/commerce-fulfillment@0.0.3
+  - `commerce-fulfillment` (0.0.3)
 
-## 0.0.1
+### 0.0.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [0b1a962]
 - Updated dependencies [a9f2873]
-  - @platform-modules/commerce-catalog@0.1.0
-  - @platform-modules/commerce-orders@0.1.0
-  - @platform-modules/commerce-fulfillment@0.0.2
+  - `commerce-catalog` (0.1.0)
+  - `commerce-orders` (0.1.0)
+  - `commerce-fulfillment` (0.0.2)

@@ -1,13 +1,13 @@
 import type { PlopTypes } from '@turbo/gen'
 
 /**
- * Platform module scaffolder — the single source of truth for `@platform-modules/*` STRUCTURE.
+ * Platform module scaffolder — the single source of truth for `@openprim/*` STRUCTURE.
  *
  * Code rules live in docs/standards/coding-standard.md; this only emits the
  * uniform package skeleton (the i18n / i18n-react shape) so every module starts
  * identical. Two generators:
- *   - `openprim-package`       a core @platform-modules/<name> (seam + optional capability subpaths)
- *   - `openprim-react-sibling` a flat @platform-modules/<core>-react adapter (never a subpath)
+ *   - `openprim-package`       a core @openprim/<name> (seam + optional capability subpaths)
+ *   - `openprim-react-sibling` a flat @openprim/<core>-react adapter (never a subpath)
  *
  * Run: `pnpm turbo gen openprim-package` / `pnpm turbo gen openprim-react-sibling`.
  * `packages/*` is a workspace glob, so a new package is auto-registered — no edit.
@@ -22,14 +22,14 @@ const splitList = (raw: unknown): string[] =>
 const KEBAB = /^[a-z][a-z0-9-]*$/
 
 export default function generator(plop: PlopTypes.NodePlopAPI): void {
-  // ---- core @platform-modules/<name> package -------------------------------------------
+  // ---- core @openprim/<name> package -------------------------------------------
   plop.setGenerator('openprim-package', {
-    description: 'Scaffold a new @platform-modules/<name> package (core seam + capability subpaths)',
+    description: 'Scaffold a new @openprim/<name> package (core seam + capability subpaths)',
     prompts: [
       {
         type: 'input',
         name: 'name',
-        message: "Module name without @platform-modules/ (e.g. 'db', 'rate-limit'):",
+        message: "Module name without @openprim/ (e.g. 'db', 'rate-limit'):",
         validate: (v: string) => KEBAB.test(v.trim()) || 'lowercase kebab-case (a-z, 0-9, -)',
       },
       {
@@ -61,14 +61,14 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
     },
   })
 
-  // ---- @platform-modules/<core>-react framework sibling (flat, never a /react subpath) --
+  // ---- @openprim/<core>-react framework sibling (flat, never a /react subpath) --
   plop.setGenerator('openprim-react-sibling', {
-    description: 'Scaffold a @platform-modules/<core>-react adapter (headless: hook + render-prop)',
+    description: 'Scaffold a @openprim/<core>-react adapter (headless: hook + render-prop)',
     prompts: [
       {
         type: 'input',
         name: 'core',
-        message: "Core module it adapts, without @platform-modules/ (e.g. 'i18n'):",
+        message: "Core module it adapts, without @openprim/ (e.g. 'i18n'):",
         validate: (v: string) => KEBAB.test(v.trim()) || 'lowercase kebab-case (a-z, 0-9, -)',
       },
     ],

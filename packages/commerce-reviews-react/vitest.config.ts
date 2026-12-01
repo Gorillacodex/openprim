@@ -7,13 +7,13 @@ export default vitestConfig.react({
     setupFiles: ['./vitest.setup.ts'],
     server: {
       deps: {
-        external: ['@platform-modules/db', 'drizzle-orm'],
+        external: ['@openprim/db', 'drizzle-orm'],
       },
     },
   },
   resolve: {
     alias: {
-      '@platform-modules/commerce-reviews': fileURLToPath(new URL('../commerce-reviews/src/index.ts', import.meta.url)),
+      '@openprim/commerce-reviews': fileURLToPath(new URL('../commerce-reviews/src/index.ts', import.meta.url)),
     },
   },
 })

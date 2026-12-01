@@ -1,8 +1,8 @@
 /**
- * `@platform-modules/notifications` — multi-channel delivery seam (zero channel code).
+ * `@openprim/notifications` — multi-channel delivery seam (zero channel code).
  */
 
-/** Mirrors `@platform-modules/jobs` `IdempotencyStore` — host wires one store to both. */
+/** Mirrors `@openprim/jobs` `IdempotencyStore` — host wires one store to both. */
 export interface DedupStore {
   seen(key: string): Promise<boolean>
   mark(key: string, ttl?: number): Promise<void>

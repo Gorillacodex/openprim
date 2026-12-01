@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
 import { cartReduce, isCartValidationError, isMixedCurrencyError, type CartAction } from './index.js'
 import { createDbCartStore, pushSchema, cart, cartLine } from './store-db/index.js'
 import { getOwnedCart, mutateOwnedCart, pushOwnedCartSchema, ownedCartSchema, ownedCart, ownedCartOperation,

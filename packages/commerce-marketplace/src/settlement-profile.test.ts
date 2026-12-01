@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
-import { openAccount, creditAccount, getAccountBalance, pushAccountsSchema } from '@platform-modules/ledger/accounts'
-import { quoteShipping } from '@platform-modules/commerce-fulfillment/shipping'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
+import { openAccount, creditAccount, getAccountBalance, pushAccountsSchema } from '@openprim/ledger/accounts'
+import { quoteShipping } from '@openprim/commerce-fulfillment/shipping'
 import { applyAsVendor, pushSchema } from './index.js'
 import { vendor } from './schema.js'
 import {

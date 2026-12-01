@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { I18nProvider, LanguageSwitcher, useLocale, useTranslations } from '@platform-modules/i18n-react';
-import { dir } from '@platform-modules/i18n/rtl';
+import { I18nProvider, LanguageSwitcher, useLocale, useTranslations } from '@openprim/i18n-react';
+import { dir } from '@openprim/i18n/rtl';
 import { i18n } from '../messages';
 
 function GreetingContent({

@@ -6,9 +6,9 @@ import { FraudContextError } from './fraud/errors.js'
  * the module commission/accrual seams. Host data routes through FraudHostStore only.
  */
 import { eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
-import type { LedgerSchema } from '@platform-modules/ledger'
-import type { VestingSchema } from '@platform-modules/ledger/vesting'
+import type { PostgresTransaction } from '@openprim/db'
+import type { LedgerSchema } from '@openprim/ledger'
+import type { VestingSchema } from '@openprim/ledger/vesting'
 import { accrueCommission, appendAffiliateLedgerEntry, type AccrueCommissionState } from './accrual.js'
 import { computeCommission, type CommissionPolicy } from './commission.js'
 import type { FraudHostStore } from './fraud/host-store.js'

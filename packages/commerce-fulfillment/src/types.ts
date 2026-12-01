@@ -6,7 +6,7 @@ export type {
   Order,
   OrderLine,
   ProductKind,
-} from '@platform-modules/commerce-orders'
+} from '@openprim/commerce-orders'
 
 export type FulfillmentKind = 'digital' | 'voucher' | 'physical'
 

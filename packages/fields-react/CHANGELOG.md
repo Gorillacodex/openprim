@@ -1,26 +1,32 @@
-# @platform-modules/fields-react
-
-## 0.1.2
-
-### Patch Changes
-
-- Updated dependencies [ff85e16]
-  - @platform-modules/ui-primitives@0.8.0
-
-## 0.1.1
-
-### Patch Changes
-
-- Updated dependencies [61d13d9]
-  - @platform-modules/ui-primitives@0.7.0
+# @openprim/fields-react
 
 ## 0.1.0
 
-### Minor Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.1.2
+
+#### Patch Changes
+
+- Updated dependencies [ff85e16]
+  - `ui-primitives` (0.8.0)
+
+### 0.1.1
+
+#### Patch Changes
+
+- Updated dependencies [61d13d9]
+  - `ui-primitives` (0.7.0)
+
+### 0.1.0
+
+#### Minor Changes
 
 - 44a0773: Add complete accessible React editing surfaces for all field families, async option sources, recursive definitions and values, Options Pages, Blocks, revision workflows, validation summaries, and adopter-defined custom field surfaces.
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [f498d41]
 - Updated dependencies [c14c95f]
@@ -28,15 +34,15 @@
 - Updated dependencies [d89b7e1]
 - Updated dependencies [6c1383f]
 - Updated dependencies [b781d60]
-  - @platform-modules/fields@0.2.0
+  - `fields` (0.2.0)
 
-## 0.0.2
+### 0.0.2
 
-### Patch Changes
+#### Patch Changes
 
 - 1fd8651: Make the D1 atomicity capability truthful and stop advertising an interactive transaction the driver does not have.
 
-  `@platform-modules/db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
+  `db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
 
   The transaction handle splits in two: `Transaction<S>` is now the dialect-neutral mutation handle (`execute()` only), while the Postgres query-builder surface (`select`/`insert`/`update`/`delete`) lives on `PostgresTransaction<S>`. Callers that use query builders inside a transaction must type against `PostgresTransaction<S>`.
 
@@ -46,8 +52,8 @@
 
   Two latent defects surfaced and are fixed, both the same shape — code reading one result shape through a cast that hid the mismatch from the compiler:
 
-  - `@platform-modules/content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
-  - `@platform-modules/affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
+  - `content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
+  - `affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
 
   Both now normalize both shapes rather than casting to one: `execute()` yields a plain row array inside a platform-wrapped transaction and the driver's `{ rows }` envelope on an unwrapped handle, and consuming code must tolerate either.
 
@@ -55,10 +61,10 @@
 - Updated dependencies [1fd8651]
 - Updated dependencies [ee63372]
 - Updated dependencies [d515db0]
-  - @platform-modules/fields@0.1.0
+  - `fields` (0.1.0)
 
-## 0.0.1
+### 0.0.1
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/fields@0.0.1
+- `fields` (0.0.1)

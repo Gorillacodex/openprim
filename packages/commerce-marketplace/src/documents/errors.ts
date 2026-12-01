@@ -1,9 +1,9 @@
-import { isPromotionLifecycleError } from '@platform-modules/commerce-promotions/lifecycle'
-import { isTransactionCapabilityError } from '@platform-modules/db'
-import { isInvoiceIssuerError } from '@platform-modules/invoicing/issuers'
-import { isInvoiceDocumentError } from '@platform-modules/invoicing/documents'
-import { isPurchaseError } from '@platform-modules/commerce-checkout/purchase'
-import { isOrderFinanceError } from '@platform-modules/commerce-orders/finance'
+import { isPromotionLifecycleError } from '@openprim/commerce-promotions/lifecycle'
+import { isTransactionCapabilityError } from '@openprim/db'
+import { isInvoiceIssuerError } from '@openprim/invoicing/issuers'
+import { isInvoiceDocumentError } from '@openprim/invoicing/documents'
+import { isPurchaseError } from '@openprim/commerce-checkout/purchase'
+import { isOrderFinanceError } from '@openprim/commerce-orders/finance'
 import { isSellerSettlementError } from '../settlement/errors.js'
 
 const statuses = {

@@ -1,7 +1,7 @@
 import { reactivateUser } from './reactivation.js'
 import { and, count, eq, gt, isNotNull, like, not } from 'drizzle-orm'
-import type { PostgresTransaction, Querier, TransactionalDatabase } from '@platform-modules/db'
-import { generateOpaqueToken, hashToken } from '@platform-modules/util/tokens'
+import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
+import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
   AuthEngine,
   Principal,

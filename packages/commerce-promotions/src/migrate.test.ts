@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { createPgliteClient } from '../../db/src/postgres/pglite.js'
 import { PromoMigrateError, isPromoMigrateError, pushSchema } from './migrate.js'
 import { promotionsSchema } from './schema.js'

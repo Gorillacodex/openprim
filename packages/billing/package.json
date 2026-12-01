@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/billing",
-  "version": "0.6.2",
+  "name": "@openprim/billing",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -45,10 +49,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/jobs": "workspace:^",
-    "@platform-modules/ledger": "workspace:^",
-    "@platform-modules/tax": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@openprim/jobs": "workspace:^",
+    "@openprim/ledger": "workspace:^",
+    "@openprim/tax": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:",
@@ -64,10 +68,10 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/jobs": "workspace:*",
-    "@platform-modules/ledger": "workspace:*",
-    "@platform-modules/tax": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/jobs": "workspace:*",
+    "@openprim/ledger": "workspace:*",
+    "@openprim/tax": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "drizzle-orm": "catalog:",

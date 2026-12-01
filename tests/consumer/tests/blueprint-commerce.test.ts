@@ -18,10 +18,10 @@
  *     BEFORE the product is listed or charged: nothing indexed, nothing in the ledger.
  *
  * Pattern A (invoice-on-charge) is shown as billing config: the provider's `emitsInvoiceOnCharge` flag
- * + the `documentUrls` invoice on the settled result — NOT a `@platform-modules/invoicing` module.
+ * + the `documentUrls` invoice on the settled result — NOT a `@openprim/invoicing` module.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { settleCharge, type ChargeRequest } from '@platform-modules/billing'
+import { settleCharge, type ChargeRequest } from '@openprim/billing'
 import {
   RejectedImageError,
   validateProductImage,

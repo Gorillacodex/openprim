@@ -12,15 +12,15 @@ import {
   buildChargeKey,
   isPaymentFailedError,
   PaymentFailedError,
-} from '@platform-modules/commerce-checkout'
-import { variant } from '@platform-modules/commerce-catalog'
-import { isOversoldError } from '@platform-modules/commerce-inventory'
-import { order } from '@platform-modules/commerce-orders'
-import type { PaymentProvider } from '@platform-modules/billing'
-import type { CheckoutSchema } from '@platform-modules/commerce-checkout'
-import { withTransactionIdentity, type Transaction, type Querier } from '@platform-modules/db'
-import type { InventorySchema } from '@platform-modules/commerce-inventory'
-import { createJobRegistry, type JobEnvelope } from '@platform-modules/jobs'
+} from '@openprim/commerce-checkout'
+import { variant } from '@openprim/commerce-catalog'
+import { isOversoldError } from '@openprim/commerce-inventory'
+import { order } from '@openprim/commerce-orders'
+import type { PaymentProvider } from '@openprim/billing'
+import type { CheckoutSchema } from '@openprim/commerce-checkout'
+import { withTransactionIdentity, type Transaction, type Querier } from '@openprim/db'
+import type { InventorySchema } from '@openprim/commerce-inventory'
+import { createJobRegistry, type JobEnvelope } from '@openprim/jobs'
 import { createCaptureProvider, type CaptureProvider } from '../src/blueprints/commerce/wiring/billing'
 import { createStorefrontCart, type StorefrontCart } from '../src/blueprints/commerce-storefront/wiring/cart'
 import { createStorefrontCatalog, type StorefrontCatalog } from '../src/blueprints/commerce-storefront/wiring/catalog'
@@ -126,7 +126,7 @@ describe('blueprint: commerce-storefront — catalog → cart → inventory → 
   beforeEach(async () => {
     client = new PGlite()
     const db = createStorefrontDb(client)
-    await import('@platform-modules/commerce-checkout').then((m) =>
+    await import('@openprim/commerce-checkout').then((m) =>
       m.pushSchema(db as unknown as Querier<CheckoutSchema>),
     )
     const catalog = await createStorefrontCatalog(db)

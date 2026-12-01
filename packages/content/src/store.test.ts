@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { createPgliteClient } from '../../db/src/postgres/pglite.js'
 import { contentSchema, type ContentSchema } from './schema.js'
 import { setupTaxonomyDb } from './taxonomy.test-helpers.js'

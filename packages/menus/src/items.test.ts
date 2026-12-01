@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { makePgHarness } from './pg-harness.js'
 import { menusMigrationSql } from './schema.js'
 import { menuItems, menus, type MenusSchema } from './schema.js'

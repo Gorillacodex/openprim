@@ -1,6 +1,6 @@
-import type { OrderListFilter } from '@platform-modules/commerce-orders'
-import type { ProductInput } from '@platform-modules/commerce-catalog'
-import type { ProductPatch } from '@platform-modules/commerce-marketplace'
+import type { OrderListFilter } from '@openprim/commerce-orders'
+import type { ProductInput } from '@openprim/commerce-catalog'
+import type { ProductPatch } from '@openprim/commerce-marketplace'
 
 /**
  * Injected, DB-free data seam for browser-side marketplace operations.

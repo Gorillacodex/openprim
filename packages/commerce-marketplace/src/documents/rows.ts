@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import { getInvoiceDocument, preparedInvoiceDocument, type PreparedInvoiceDocument } from '@platform-modules/invoicing/documents'
+import type { Querier } from '@openprim/db'
+import { getInvoiceDocument, preparedInvoiceDocument, type PreparedInvoiceDocument } from '@openprim/invoicing/documents'
 import { marketplaceInvoiceDocument, purchaseInvoicePlan, type MarketplaceDocumentsSchema } from './schema.js'
 import type { MarketplaceDocument, MarketplaceDocumentReceipt } from './types.js'
 import { issuerScope, refundSourceId } from './keys.js'

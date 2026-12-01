@@ -2,7 +2,7 @@ import React, { StrictMode } from 'react'
 import { QueryClient, QueryClientProvider, queryOptions } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createPreloader } from '@platform-modules/util/preload'
+import { createPreloader } from '@openprim/util/preload'
 import { createQueryPreloadTask, usePrefetchOnIntent, usePreloadIntent } from './prefetch'
 
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }

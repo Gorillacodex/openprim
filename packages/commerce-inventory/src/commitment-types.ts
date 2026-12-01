@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 
 export interface StockReservationTarget { reservationId: string; holderRef: string }

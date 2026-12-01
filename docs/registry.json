@@ -21,7 +21,7 @@
     "—": "pre-classification (i18n family) or sibling package"
   },
   "modules": {
-    "@platform-modules/util": {
+    "@openprim/util": {
       "layer": "L0",
       "tier": "infra",
       "status": "shipped",
@@ -201,13 +201,13 @@
         }
       ]
     },
-    "@platform-modules/db": {
+    "@openprim/db": {
       "layer": "L0",
       "tier": "infra",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/util"
+        "@openprim/util"
       ],
       "subpaths": [
         {
@@ -273,7 +273,7 @@
         "drizzle-orm"
       ]
     },
-    "@platform-modules/record-store": {
+    "@openprim/record-store": {
       "layer": "L0",
       "tier": "infra",
       "status": "shipped",
@@ -292,7 +292,7 @@
           "kind": "adapter",
           "layer": "L1",
           "deps": [
-            "@platform-modules/db"
+            "@openprim/db"
           ]
         },
         {
@@ -307,16 +307,16 @@
       "floor": "cross-backend faithfulness — EVERY adapter (incl. in-memory) implements keyset/cursor/order/payload-snapshot IDENTICALLY; one conformance suite vs all 3; a one-backend no-op = silent-data-loss defect (the listSuppressed→[] class). Silent-divergence axes swept: ordering(#1 numeric key) · createdAt(A derive-from-ms) · cursor-scope(B items-not-cursor-bytes) · payload(C in-memory JSON-snapshots to match jsonb/text-json backends). T is JSON-serializable (precondition); in-memory snapshots via JSON.parse(JSON.stringify) NOT structuredClone; cross-backend compares deep-equal",
       "non_members": "audit (compliance SUPERSET — do NOT refactor shipped code onto this) · jobs.outbox (work-queue, different verbs)",
       "consumers": [
-        "@platform-modules/mail (capture + testing)"
+        "@openprim/mail (capture + testing)"
       ]
     },
-    "@platform-modules/jobs": {
+    "@openprim/jobs": {
       "layer": "L1",
       "tier": "infra",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -334,7 +334,7 @@
           "name": "db-poll",
           "kind": "adapter",
           "deps": [
-            "@platform-modules/db"
+            "@openprim/db"
           ]
         },
         {
@@ -348,21 +348,21 @@
           "name": "outbox",
           "kind": "adapter",
           "deps": [
-            "@platform-modules/db"
+            "@openprim/db"
           ]
         },
         {
           "name": "db-poll/leases",
           "kind": "capability",
           "deps": [
-            "@platform-modules/db"
+            "@openprim/db"
           ],
           "status": "built"
         }
       ],
       "note": "Optional database-poll leases wrap unchanged claim/completion/backoff with renewable worker ownership and bounded crash recovery. Verified native four-worker proof and original import isolation; host handler idempotency and renewal remain required."
     },
-    "@platform-modules/mail": {
+    "@openprim/mail": {
       "layer": "L1",
       "tier": "chassis",
       "status": "shipped",
@@ -402,14 +402,14 @@
           "name": "capture",
           "kind": "capability",
           "peer": [
-            "@platform-modules/record-store (OPTIONAL — peerDependenciesMeta.optional, NOT a hard dep; a resend-only adopter never installs it)"
+            "@openprim/record-store (OPTIONAL — peerDependenciesMeta.optional, NOT a hard dep; a resend-only adopter never installs it)"
           ]
         },
         {
           "name": "testing",
           "kind": "test-double",
           "peer": [
-            "@platform-modules/record-store (optional; devDependency for mail's own tests)"
+            "@openprim/record-store (optional; devDependency for mail's own tests)"
           ]
         },
         {
@@ -424,15 +424,15 @@
         }
       ]
     },
-    "@platform-modules/auth": {
+    "@openprim/auth": {
       "layer": "L1",
       "tier": "chassis",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/util",
-        "@platform-modules/mail",
-        "@platform-modules/db"
+        "@openprim/util",
+        "@openprim/mail",
+        "@openprim/db"
       ],
       "emits": [
         "user.registered",
@@ -475,7 +475,7 @@
           "name": "otp-email",
           "kind": "capability",
           "deps": [
-            "@platform-modules/mail"
+            "@openprim/mail"
           ]
         },
         {
@@ -527,14 +527,14 @@
         }
       ]
     },
-    "@platform-modules/tenancy": {
+    "@openprim/tenancy": {
       "layer": "L1",
       "tier": "chassis",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/auth"
+        "@openprim/db",
+        "@openprim/auth"
       ],
       "subpaths": [
         {
@@ -574,13 +574,13 @@
         }
       ]
     },
-    "@platform-modules/ledger": {
+    "@openprim/ledger": {
       "layer": "L2",
       "tier": "—",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "consumed_by": [
         "billing",
@@ -616,13 +616,13 @@
         }
       ]
     },
-    "@platform-modules/tax": {
+    "@openprim/tax": {
       "layer": "L2",
       "tier": "—",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "consumed_by": [
         "billing",
@@ -654,15 +654,15 @@
         }
       ]
     },
-    "@platform-modules/notifications": {
+    "@openprim/notifications": {
       "layer": "L2",
       "tier": "chassis",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/util",
-        "@platform-modules/db",
-        "@platform-modules/mail"
+        "@openprim/util",
+        "@openprim/db",
+        "@openprim/mail"
       ],
       "peer": [
         "drizzle-orm"
@@ -676,7 +676,7 @@
           "name": "email",
           "kind": "adapter",
           "deps": [
-            "@platform-modules/mail"
+            "@openprim/mail"
           ]
         },
         {
@@ -698,20 +698,20 @@
           "kind": "capability",
           "build": "shipped",
           "deps": [
-            "@platform-modules/db",
+            "@openprim/db",
             "drizzle-orm"
           ]
         }
       ]
     },
-    "@platform-modules/uploads": {
+    "@openprim/uploads": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/util",
-        "@platform-modules/db"
+        "@openprim/util",
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -776,14 +776,14 @@
       ],
       "note": "Existing storage metadata and PutResult support optional opaque backend-issued per-write version. R2 put/get/head/list forward the same-operation generation, with body identity preserved and absent support unchanged. Not ETag/hash/time, historical reads or conditional writes; generation-required consumers reject absence and compare the body result."
     },
-    "@platform-modules/search": {
+    "@openprim/search": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/util"
+        "@openprim/db",
+        "@openprim/util"
       ],
       "subpaths": [
         {
@@ -792,7 +792,7 @@
         }
       ]
     },
-    "@platform-modules/seo": {
+    "@openprim/seo": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "shipped",
@@ -825,7 +825,7 @@
         }
       ]
     },
-    "@platform-modules/ai": {
+    "@openprim/ai": {
       "layer": "L1",
       "tier": "bolt-on",
       "status": "shipped",
@@ -910,7 +910,7 @@
         }
       ]
     },
-    "@platform-modules/realtime": {
+    "@openprim/realtime": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "shipped",
@@ -936,17 +936,17 @@
         }
       ]
     },
-    "@platform-modules/billing": {
+    "@openprim/billing": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/tax",
-        "@platform-modules/ledger"
+        "@openprim/db",
+        "@openprim/tax",
+        "@openprim/ledger"
       ],
-      "deps_corrected": "removed @platform-modules/events (dissolved) — prose row still lists it (ledger #2)",
+      "deps_corrected": "removed @openprim/events (dissolved) — prose row still lists it (ledger #2)",
       "emits": [
         "payment.succeeded",
         "subscription.*"
@@ -993,26 +993,26 @@
         }
       ]
     },
-    "@platform-modules/entitlements": {
+    "@openprim/entitlements": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "designed",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/util"
+        "@openprim/db",
+        "@openprim/util"
       ],
       "optional_deps": [
-        "@platform-modules/tenancy"
+        "@openprim/tenancy"
       ],
       "surface": "can(subject, capability): boolean · quota(subject, key): number · setTier(subject, tier): void"
     },
-    "@platform-modules/marketing": {
+    "@openprim/marketing": {
       "layer": "L3",
       "tier": "bolt-on",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/mail"
+        "@openprim/mail"
       ],
       "listens": [
         "domain events -> campaign triggers"
@@ -1039,7 +1039,7 @@
           "name": "self-managed",
           "kind": "adapter",
           "deps": [
-            "@platform-modules/mail"
+            "@openprim/mail"
           ]
         },
         {
@@ -1052,18 +1052,18 @@
         }
       ]
     },
-    "@platform-modules/invoicing": {
+    "@openprim/invoicing": {
       "layer": "L2",
       "tier": "—",
       "status": "designed",
       "program": "commerce-adjacent",
       "graduation_note": "Graduated L3->L2, issuer-agnostic: issueInvoice(provider,credential,documentSpec). NO commerce/order/vendor coupling in contract (donation-site test = acceptance gate). Unifies donor's two contracts into one InvoiceProvider; credential threaded explicitly. Sumit is an INVOICING provider here, never payment.",
       "deps": [
-        "@platform-modules/util",
-        "@platform-modules/db",
-        "@platform-modules/billing"
+        "@openprim/util",
+        "@openprim/db",
+        "@openprim/billing"
       ],
-      "deps_corrected": "removed @platform-modules/events (dissolved)",
+      "deps_corrected": "removed @openprim/events (dissolved)",
       "listens": [
         "called explicitly post-settle (issueInvoice) — NOT event-coupled; donation-site issues with no commerce installed"
       ],
@@ -1118,13 +1118,13 @@
         }
       ]
     },
-    "@platform-modules/helpdesk": {
+    "@openprim/helpdesk": {
       "layer": "L3",
       "tier": "bolt-on",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -1133,15 +1133,15 @@
         }
       ]
     },
-    "@platform-modules/affiliate-react": {
+    "@openprim/affiliate-react": {
       "program": "commerce",
       "layer": "sibling",
       "tier": "react-sibling",
       "status": "built",
       "deps": [
-        "@platform-modules/affiliate",
-        "@platform-modules/ledger",
-        "@platform-modules/util"
+        "@openprim/affiliate",
+        "@openprim/ledger",
+        "@openprim/util"
       ],
       "peer": [
         "react",
@@ -1155,17 +1155,17 @@
       ],
       "note": "Headless owner-scoped native program/link/conversion/welcome/account workspace with copied wire bounds and explicit original-operation recovery. Runtime React and the pure util/relative-url leaf only; no client financial or provider authority. Exact behavior/native/browser verification remains S9.A."
     },
-    "@platform-modules/affiliate": {
+    "@openprim/affiliate": {
       "layer": "L3",
       "tier": "bolt-on",
       "status": "shipped",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/ledger",
-        "@platform-modules/billing",
-        "@platform-modules/util"
+        "@openprim/db",
+        "@openprim/ledger",
+        "@openprim/billing",
+        "@openprim/util"
       ],
-      "deps_corrected": "removed @platform-modules/events (dissolved)",
+      "deps_corrected": "removed @openprim/events (dissolved)",
       "listens": [
         "payment.succeeded -> EARN gate"
       ],
@@ -1210,13 +1210,13 @@
       ],
       "programs_note": "Enrollment/consent, owner-scoped program links and visitor-bound first/last-click receipts. Implementation on PR217 awaits unit/native/public-export verification; purchase rewards and welcome promotions remain required follow-on work."
     },
-    "@platform-modules/audit": {
+    "@openprim/audit": {
       "layer": "L2",
       "tier": "infra-adjacent",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -1238,7 +1238,7 @@
           "kind": "capability",
           "build": "WATCH",
           "deps": [
-            "@platform-modules/jobs"
+            "@openprim/jobs"
           ]
         },
         {
@@ -1248,12 +1248,12 @@
         }
       ]
     },
-    "@platform-modules/cache": {
+    "@openprim/cache": {
       "layer": "L1",
       "tier": "infra",
       "status": "shipped",
       "deps": [
-        "@platform-modules/util"
+        "@openprim/util"
       ],
       "subpaths": [
         {
@@ -1295,7 +1295,7 @@
         }
       ]
     },
-    "@platform-modules/i18n": {
+    "@openprim/i18n": {
       "layer": "L0",
       "tier": "chassis",
       "status": "shipped",
@@ -1339,7 +1339,7 @@
         }
       ]
     },
-    "@platform-modules/ui-tokens": {
+    "@openprim/ui-tokens": {
       "layer": "L0",
       "tier": "chassis",
       "status": "shipped",
@@ -1368,13 +1368,13 @@
         }
       ]
     },
-    "@platform-modules/ui-primitives": {
+    "@openprim/ui-primitives": {
       "layer": "L0",
       "tier": "chassis",
       "status": "shipped",
       "deps": [
-        "@platform-modules/ui-tokens",
-        "@platform-modules/ui-editor (optional)"
+        "@openprim/ui-tokens",
+        "@openprim/ui-editor (optional)"
       ],
       "peer": [
         "react",
@@ -1419,12 +1419,12 @@
         }
       ]
     },
-    "@platform-modules/query-react": {
+    "@openprim/query-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "shipped",
       "deps": [
-        "@platform-modules/util"
+        "@openprim/util"
       ],
       "peer": [
         "react",
@@ -1463,7 +1463,7 @@
         }
       ]
     },
-    "@platform-modules/perf-react": {
+    "@openprim/perf-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "shipped",
@@ -1482,13 +1482,13 @@
         }
       ]
     },
-    "@platform-modules/i18n-react": {
+    "@openprim/i18n-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/i18n"
+        "@openprim/i18n"
       ],
       "peer": [
         "react"
@@ -1505,12 +1505,12 @@
         }
       ]
     },
-    "@platform-modules/auth-react": {
+    "@openprim/auth-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/auth"
+        "@openprim/auth"
       ],
       "peer": [
         "react",
@@ -1523,7 +1523,7 @@
         }
       ]
     },
-    "@platform-modules/uploads-react": {
+    "@openprim/uploads-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
@@ -1539,13 +1539,13 @@
         }
       ]
     },
-    "@platform-modules/realtime-react": {
+    "@openprim/realtime-react": {
       "layer": "— (sibling)",
       "tier": "—",
       "status": "shipped",
       "verified": true,
       "deps": [
-        "@platform-modules/realtime"
+        "@openprim/realtime"
       ],
       "peer": [
         "react"
@@ -1554,16 +1554,16 @@
         {
           "name": ".",
           "kind": "core",
-          "note": "React binding over @platform-modules/realtime/client; React owns hook subscription lifecycle, not socket ownership/reconnect/fan-out."
+          "note": "React binding over @openprim/realtime/client; React owns hook subscription lifecycle, not socket ownership/reconnect/fan-out."
         }
       ]
     },
-    "@platform-modules/content": {
+    "@openprim/content": {
       "layer": "L2",
       "tier": "infra-adjacent",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "peer": [
         "drizzle-orm"
@@ -1595,13 +1595,13 @@
         }
       ]
     },
-    "@platform-modules/comments": {
+    "@openprim/comments": {
       "layer": "L2",
       "tier": "infra-adjacent",
       "status": "built",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/ai"
+        "@openprim/db",
+        "@openprim/ai"
       ],
       "peer": [
         "drizzle-orm"
@@ -1621,17 +1621,17 @@
           "kind": "capability",
           "build": "implementation",
           "composes": [
-            "@platform-modules/ai/evaluation"
+            "@openprim/ai/evaluation"
           ]
         }
       ]
     },
-    "@platform-modules/fields": {
+    "@openprim/fields": {
       "layer": "L2",
       "tier": "domain-primitive",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "peer": [
         "drizzle-orm"
@@ -1655,12 +1655,12 @@
         }
       ]
     },
-    "@platform-modules/fields-react": {
+    "@openprim/fields-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/fields"
+        "@openprim/fields"
       ],
       "peer": [
         "react",
@@ -1673,12 +1673,12 @@
         }
       ]
     },
-    "@platform-modules/menus": {
+    "@openprim/menus": {
       "layer": "L2",
       "tier": "domain-primitive",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "peer": [
         "drizzle-orm"
@@ -1691,12 +1691,12 @@
         }
       ]
     },
-    "@platform-modules/menus-react": {
+    "@openprim/menus-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/menus"
+        "@openprim/menus"
       ],
       "peer": [
         "react",
@@ -1709,7 +1709,7 @@
         }
       ]
     },
-    "@platform-modules/ui-editor": {
+    "@openprim/ui-editor": {
       "layer": "L0",
       "tier": "chassis",
       "status": "built",
@@ -1727,12 +1727,12 @@
         }
       ]
     },
-    "@platform-modules/i18n-content": {
+    "@openprim/i18n-content": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "peer": [
         "drizzle-orm"
@@ -1752,15 +1752,15 @@
         }
       ]
     },
-    "@platform-modules/i18n-translator": {
+    "@openprim/i18n-translator": {
       "layer": "L2",
       "tier": "bolt-on",
       "status": "built",
       "deps": [
-        "@platform-modules/ai",
-        "@platform-modules/db",
-        "@platform-modules/i18n-content",
-        "@platform-modules/jobs"
+        "@openprim/ai",
+        "@openprim/db",
+        "@openprim/i18n-content",
+        "@openprim/jobs"
       ],
       "peer": [
         "drizzle-orm"
@@ -1776,13 +1776,13 @@
         }
       ]
     },
-    "@platform-modules/inventory": {
+    "@openprim/inventory": {
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/ledger"
+        "@openprim/db",
+        "@openprim/ledger"
       ],
       "peer": [
         "drizzle-orm"
@@ -1795,13 +1795,13 @@
       ],
       "note": "perpetual stock accounting primitive: immutable stock movements + FIFO cost layers + weighted-average running position; live on-hand + valuation (ex-VAT, unconditional accounting invariant) + COGS by period; multi-location with inter-location transfers. Composes ledger for concurrency-safe on-hand mutation (debitWithRead oversell-safe issue) rather than reinventing balance/locking; reuses tax/rates-table only to derive net-from-gross where an inbound cost arrives gross. Distinct from commerce-inventory (ATP/reservation primitive, incompatible shape — two modules not one, per §3 lookalike rule). Typed OversoldError/InventoryValidationError (structural guards); reverseMovement restores cost layers exactly (round-trip valuation invariant)."
     },
-    "@platform-modules/content-react": {
+    "@openprim/content-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/content",
-        "@platform-modules/ui-editor"
+        "@openprim/content",
+        "@openprim/ui-editor"
       ],
       "peer": [
         "react",
@@ -1814,13 +1814,13 @@
         }
       ]
     },
-    "@platform-modules/notifications-react": {
+    "@openprim/notifications-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/notifications",
-        "@platform-modules/ui-primitives"
+        "@openprim/notifications",
+        "@openprim/ui-primitives"
       ],
       "peer": [
         "react",
@@ -1830,17 +1830,17 @@
         {
           "name": ".",
           "kind": "core",
-          "note": "React binding over the notifications/inbox read-side. Injected NotificationClient (NO userId on any method — IDOR floor; route scopes to session). useNotifications (capture-only query list/unreadCount/loadMore + reload; awaitable optimistic markRead with mandatory rollback; opt-in bounded polling, single interval cleared on unmount; hasMore = next-cursor exists). NotificationBell (count Badge, aria-label carries count, keyboard-reachable). NotificationList (DataList + hasMore-gated cursor 'Load more' — NOT numbered Pagination, inbox read-side is keyset/cursor; aria-live=polite; per-item mark-read aria-label carries title). types-only NotificationRecord from @platform-modules/notifications/inbox. v0.0.0, no changeset. 17 tests."
+          "note": "React binding over the notifications/inbox read-side. Injected NotificationClient (NO userId on any method — IDOR floor; route scopes to session). useNotifications (capture-only query list/unreadCount/loadMore + reload; awaitable optimistic markRead with mandatory rollback; opt-in bounded polling, single interval cleared on unmount; hasMore = next-cursor exists). NotificationBell (count Badge, aria-label carries count, keyboard-reachable). NotificationList (DataList + hasMore-gated cursor 'Load more' — NOT numbered Pagination, inbox read-side is keyset/cursor; aria-live=polite; per-item mark-read aria-label carries title). types-only NotificationRecord from @openprim/notifications/inbox. v0.0.0, no changeset. 17 tests."
         }
       ]
     },
-    "@platform-modules/forms-react": {
+    "@openprim/forms-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/forms",
-        "@platform-modules/ui-primitives"
+        "@openprim/forms",
+        "@openprim/ui-primitives"
       ],
       "peer": [
         "react",
@@ -1850,16 +1850,16 @@
         {
           "name": ".",
           "kind": "core",
-          "note": "React binding over forms. TWO separated seams: public SubmitFn (intake — captures fieldErrors + resolves SubmitResult {ok,id}|{ok:false,errors}, rejects on transport throw) vs admin SubmissionClient (formId-scoped — IDOR floor, every method takes formId; no cross-form global read). Trust boundary stays SERVER-side: only `import type` from @platform-modules/forms (0 runtime; no validateSubmission/anti-spam in browser) — honeypot + signed renderToken pass through to the injected submit. FormRenderer covers the FULL 12-member FieldType union (text/email/url/tel/number/date→Input, textarea→Textarea, select→native <select>, multiselect→Checkbox group, checkbox→Checkbox, radio→RadioGroup, hidden) — NO custom ui-primitives Select (incomplete bare re-export, B2-deferred), exhaustive `never` default. a11y: Field-wrapped controls; group controls (radio/multiselect) carry role=group/radiogroup + aria-labelledby (a bare <label htmlFor> can't name a group container); honeypot aria-hidden+off-screen; focusable role=alert error-summary on validation+transport paths. useFormSubmit (pending toggle). useSubmissions (capture-only query; hasMore=next-cursor; optimistic remove with mandatory rollback+capture+reject; includeSpam passthrough — data-loss floor surfaces spam, never drops). SubmissionsTable (Table compose; textual Spam label not color-only; hasMore-gated cursor 'Load more' NOT numbered Pagination). FormsClientError + structural isFormsClientError. v0.0.0, no changeset. 18 tests."
+          "note": "React binding over forms. TWO separated seams: public SubmitFn (intake — captures fieldErrors + resolves SubmitResult {ok,id}|{ok:false,errors}, rejects on transport throw) vs admin SubmissionClient (formId-scoped — IDOR floor, every method takes formId; no cross-form global read). Trust boundary stays SERVER-side: only `import type` from @openprim/forms (0 runtime; no validateSubmission/anti-spam in browser) — honeypot + signed renderToken pass through to the injected submit. FormRenderer covers the FULL 12-member FieldType union (text/email/url/tel/number/date→Input, textarea→Textarea, select→native <select>, multiselect→Checkbox group, checkbox→Checkbox, radio→RadioGroup, hidden) — NO custom ui-primitives Select (incomplete bare re-export, B2-deferred), exhaustive `never` default. a11y: Field-wrapped controls; group controls (radio/multiselect) carry role=group/radiogroup + aria-labelledby (a bare <label htmlFor> can't name a group container); honeypot aria-hidden+off-screen; focusable role=alert error-summary on validation+transport paths. useFormSubmit (pending toggle). useSubmissions (capture-only query; hasMore=next-cursor; optimistic remove with mandatory rollback+capture+reject; includeSpam passthrough — data-loss floor surfaces spam, never drops). SubmissionsTable (Table compose; textual Spam label not color-only; hasMore-gated cursor 'Load more' NOT numbered Pagination). FormsClientError + structural isFormsClientError. v0.0.0, no changeset. 18 tests."
         }
       ]
     },
-    "@platform-modules/billing-react": {
+    "@openprim/billing-react": {
       "layer": "— (sibling)",
       "tier": "chassis",
       "status": "built",
       "deps": [
-        "@platform-modules/billing"
+        "@openprim/billing"
       ],
       "peer": [
         "react",
@@ -1871,18 +1871,18 @@
         {
           "name": ".",
           "kind": "core",
-          "note": "Client-confirm half of the Stripe card-payment flow. PSP-NEUTRAL seam (usePaymentElement/useConfirmPayment hooks + neutral PaymentUiContext + PaymentElement) with Stripe as the SINGLE shipped adapter (StripePaymentProvider wraps the OFFICIAL @stripe/react-stripe-js + @stripe/stripe-js — never a hand-rolled mount). ZERO business logic/secrets/authz: type-only `import type` from @platform-modules/billing (no runtime billing in the bundle, proven by no-server-imports purity test scanning src + dist). HARD-FLOOR §5 secret-isolation: assertPublishableKey rejects sk_/rk_ + anything not matching anchored `^pk_(test|live)_[A-Za-z0-9]+$`, assertClientSecretShape anchored, both fail closed BEFORE any Stripe call. Stale-intent wrong-charge PREVENTED by construction: internal `<Elements key={clientSecret}>` auto-remounts the card field on a new PaymentIntent — clientSecret is a normal prop, no adopter `key=` discipline (Tier-2 pass-2; the broken process/NODE_ENV dev-warn was deleted). PaymentConfirmResult 3-kind union (succeeded|requires_redirect|error); succeeded gated on `paymentIntent.status === 'succeeded'`; settlement≠client-success JSDoc on the type seam (succeeded member + useConfirmPayment status) — fulfillment is server-webhook truth, never rendered off the client result. redirect:'if_required'. PaymentProviderError/PaymentConfirmError with structural isPaymentProviderError/isPaymentConfirmError guards (NEVER instanceof — cross-package dedup-safe). double-submit synchronous inFlight ref guard. Gate-4 N/A (presentation) except the §5 secret-isolation deliberate hard-floor add. v0.0.0, no changeset. Tier-2 CLEAN (seam-reviewer + security-guard + advisor, pass-3). NOT yet shipped: embed/verify pending the checkout-template consumer."
+          "note": "Client-confirm half of the Stripe card-payment flow. PSP-NEUTRAL seam (usePaymentElement/useConfirmPayment hooks + neutral PaymentUiContext + PaymentElement) with Stripe as the SINGLE shipped adapter (StripePaymentProvider wraps the OFFICIAL @stripe/react-stripe-js + @stripe/stripe-js — never a hand-rolled mount). ZERO business logic/secrets/authz: type-only `import type` from @openprim/billing (no runtime billing in the bundle, proven by no-server-imports purity test scanning src + dist). HARD-FLOOR §5 secret-isolation: assertPublishableKey rejects sk_/rk_ + anything not matching anchored `^pk_(test|live)_[A-Za-z0-9]+$`, assertClientSecretShape anchored, both fail closed BEFORE any Stripe call. Stale-intent wrong-charge PREVENTED by construction: internal `<Elements key={clientSecret}>` auto-remounts the card field on a new PaymentIntent — clientSecret is a normal prop, no adopter `key=` discipline (Tier-2 pass-2; the broken process/NODE_ENV dev-warn was deleted). PaymentConfirmResult 3-kind union (succeeded|requires_redirect|error); succeeded gated on `paymentIntent.status === 'succeeded'`; settlement≠client-success JSDoc on the type seam (succeeded member + useConfirmPayment status) — fulfillment is server-webhook truth, never rendered off the client result. redirect:'if_required'. PaymentProviderError/PaymentConfirmError with structural isPaymentProviderError/isPaymentConfirmError guards (NEVER instanceof — cross-package dedup-safe). double-submit synchronous inFlight ref guard. Gate-4 N/A (presentation) except the §5 secret-isolation deliberate hard-floor add. v0.0.0, no changeset. Tier-2 CLEAN (seam-reviewer + security-guard + advisor, pass-3). NOT yet shipped: embed/verify pending the checkout-template consumer."
         }
       ]
     },
-    "@platform-modules/forms": {
+    "@openprim/forms": {
       "layer": "L2",
       "tier": "domain-primitive",
       "status": "built",
       "description": "Form definitions + input-field rendering/validation",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/util"
+        "@openprim/db",
+        "@openprim/util"
       ],
       "peer": [
         "drizzle-orm"
@@ -1897,7 +1897,7 @@
           "name": "antispam",
           "kind": "capability",
           "build": "shipped",
-          "note": "honeypot + signed-HMAC render-token time-trap (issueRenderToken/verifyRenderToken over @platform-modules/util/crypto) + challenge seam. Fail-closed verify-before-trust (forged/tampered token leaks no ageMs). Stateless = issued-by-us not used-once; single-use replay out of scope (spec §8)."
+          "note": "honeypot + signed-HMAC render-token time-trap (issueRenderToken/verifyRenderToken over @openprim/util/crypto) + challenge seam. Fail-closed verify-before-trust (forged/tampered token leaks no ageMs). Stateless = issued-by-us not used-once; single-use replay out of scope (spec §8)."
         },
         {
           "name": "store",
@@ -1907,13 +1907,13 @@
         }
       ]
     },
-    "@platform-modules/commerce-catalog": {
+    "@openprim/commerce-catalog": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -1930,13 +1930,13 @@
         }
       ]
     },
-    "@platform-modules/commerce-cart": {
+    "@openprim/commerce-cart": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -1963,13 +1963,13 @@
         "CartStore (host-injected; in-memory test double at /testing)"
       ]
     },
-    "@platform-modules/commerce-inventory": {
+    "@openprim/commerce-inventory": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -1986,16 +1986,16 @@
         }
       ],
       "adapters": [
-        "Transaction/Querier via @platform-modules/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
+        "Transaction/Querier via @openprim/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
       ]
     },
-    "@platform-modules/metering": {
+    "@openprim/metering": {
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "verified": true,
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -2004,17 +2004,17 @@
         }
       ],
       "adapters": [
-        "Transaction/Querier via @platform-modules/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
+        "Transaction/Querier via @openprim/db (host-injected driver); embedded-postgres real-PG + pglite test doubles"
       ],
       "note": "Host-agnostic metered quota reserve/commit/release/expire + usage against effective-dated policy; Postgres FOR-UPDATE multi-statement position-row atomicity; immutable usage events + rebuildable counters; typed structural errors; rating and ledger remain host-wired ports."
     },
-    "@platform-modules/commerce-promotions": {
+    "@openprim/commerce-promotions": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "subpaths": [
         {
@@ -2027,22 +2027,22 @@
         }
       ],
       "adapters": [
-        "Transaction/Querier via @platform-modules/db (host-injected driver); pglite + embedded-postgres real-PG test doubles"
+        "Transaction/Querier via @openprim/db (host-injected driver); pglite + embedded-postgres real-PG test doubles"
       ]
     },
-    "@platform-modules/commerce-reviews": {
+    "@openprim/commerce-reviews": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db"
+        "@openprim/db"
       ],
       "not_a_dep": [
-        "@platform-modules/commerce-orders",
-        "@platform-modules/ai",
-        "@platform-modules/comments",
-        "@platform-modules/util"
+        "@openprim/commerce-orders",
+        "@openprim/ai",
+        "@openprim/comments",
+        "@openprim/util"
       ],
       "not_a_dep_note": "VerifiedPurchasePort + ModerationAdapter are HOST-INJECTED ports — core never imports commerce-orders (the host wires the purchase oracle) nor any AI SDK (the host wires moderation). commerce-orders is the reference VerifiedPurchasePort adapter, wired at the host, not a package dep. comments/util unused. Actual runtime dep = db only (verified vs src imports + bundle-check WORKERS-SAFE externalization of drizzle/db).",
       "subpaths": [
@@ -2057,18 +2057,18 @@
         }
       ],
       "adapters": [
-        "VerifiedPurchasePort + ModerationAdapter (host-injected ports; /testing ships doubles). Querier via @platform-modules/db (host-injected driver); pglite test double."
+        "VerifiedPurchasePort + ModerationAdapter (host-injected ports; /testing ships doubles). Querier via @openprim/db (host-injected driver); pglite test double."
       ],
       "note": "Product reviews. submitReview (verified-purchase gate via VerifiedPurchasePort, rating ∈ {1..5} + body ≤ 5000 boundary-validated, moderation status via ModerationAdapter). getRatingAggregate (live AVG+count). moderateReview approve/reject. replyToReview (vendor reply). listReviews (keyset cursor, public-visibility WHERE status='approved'). Security-hardened: D6 cross-vendor reply IDOR closed via isConcrete both-sides + byte-identical ReviewNotFoundError (no existence/ownership oracle — null vendorId never authorizes); D9 canonical assertReviewId (src/ids.ts REVIEW_ID_RE) funnels every untrusted reviewId/cursor-id before the uuid column (non-uuid → typed ReviewValidationError, never raw PG throw); D7/D10 every untrusted text write bounded at boundary + DB CHECK defense-in-depth (body + vendorReply ≤ 5000). All errors typed with structural isXError guards (C5). 28/28 tests (incl 12 secaudit), WORKERS-SAFE."
     },
-    "@platform-modules/commerce-orders": {
+    "@openprim/commerce-orders": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/billing"
+        "@openprim/db",
+        "@openprim/billing"
       ],
       "subpaths": [
         {
@@ -2091,23 +2091,23 @@
         }
       ],
       "adapters": [
-        "Transaction/Querier via @platform-modules/db (host-injected driver); RefundPort/RefundResult via @platform-modules/billing (provider refund call made OUTSIDE the tx); pglite + embedded-postgres real-PG test doubles"
+        "Transaction/Querier via @openprim/db (host-injected driver); RefundPort/RefundResult via @openprim/billing (provider refund call made OUTSIDE the tx); pglite + embedded-postgres real-PG test doubles"
       ]
     },
-    "@platform-modules/commerce-fulfillment": {
+    "@openprim/commerce-fulfillment": {
       "program": "commerce",
       "layer": "L2",
       "tier": "—",
       "status": "built",
       "deps": [
-        "@platform-modules/db",
-        "@platform-modules/commerce-orders",
-        "@platform-modules/util"
+        "@openprim/db",
+        "@openprim/commerce-orders",
+        "@openprim/util"
       ],
       "not_a_dep": [
-        "@platform-modules/entitlements",
-        "@platform-modules/jobs",
-        "@platform-modules/mail"
+        "@openprim/entitlements",
+        "@openprim/jobs",
+        "@openprim/mail"
       ],
       "not_a_dep_note": "jobs/mail remain host-wired notifications. Optional manual fulfillment uses the existing util opaque-token primitives; core/digital/voucher remain independent of token execution. No carrier SDK or application framework in core.",
       "subpaths": [
@@ -2151,19 +2151,19 @@
         "StorageAdapter (CF-R2 first reference)"
       ]
     },
-    "@platform-modules/commerce-checkout": {
+    "@openprim/commerce-checkout": {
       "program": "commerce",
       "layer": "L3",
       "tier": "composite",
       "status": "built",
       "deps": [
-        "@platform-modules/billing",
-        "@platform-modules/commerce-cart",
-        "@platform-modules/commerce-catalog",
-        "@platform-modules/commerce-fulfillment",
-        "@platform-modules/commerce-orders",
-        "@platform-modules/db",
-        "@platform-modules/tax"
+        "@openprim/billing",
+        "@openprim/commerce-cart",
+        "@openprim/commerce-catalog",
+        "@openprim/commerce-fulfillment",
+        "@openprim/commerce-orders",
+        "@openprim/db",
+        "@openprim/tax"
       ],
       "subpaths": [
         {
@@ -2189,17 +2189,17 @@
         }
       ]
     },
-    "@platform-modules/commerce-marketplace": {
+    "@openprim/commerce-marketplace": {
       "program": "commerce",
       "layer": "L3",
       "tier": "composite",
       "status": "built",
       "deps": [
-        "@platform-modules/commerce-catalog",
-        "@platform-modules/commerce-orders",
-        "@platform-modules/db",
-        "@platform-modules/commerce-inventory",
-        "@platform-modules/commerce-fulfillment"
+        "@openprim/commerce-catalog",
+        "@openprim/commerce-orders",
+        "@openprim/db",
+        "@openprim/commerce-inventory",
+        "@openprim/commerce-fulfillment"
       ],
       "subpaths": [
         {
@@ -2232,13 +2232,13 @@
         }
       ]
     },
-    "@platform-modules/commerce-cart-react": {
+    "@openprim/commerce-cart-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "deps": [
-        "@platform-modules/commerce-cart"
+        "@openprim/commerce-cart"
       ],
       "peer": [
         "react",
@@ -2257,17 +2257,17 @@
       ],
       "note": "thin headless hooks over injected CartClient (CartProvider context, single-context v1); ZERO business logic/secrets/authz; shape follows auth-react. useCart (itemCount/subtotal-passthrough/byVendor) + useCartActions write hook — CALL-TIME OPTIMISM (spec §3): setQty/removeLine/clear optimistic via pure cartReduce SYNCHRONOUSLY at call time OUTSIDE the persist queue; only client.apply + monotonic-seq-gated reconcile/rollback serialized; addLine PESSIMISTIC (awaits server cart — closes the lineId-convergence hazard, core mints lineId); merge server-authoritative. reviveCart = wire trust boundary: bigint-only (subtotal + lines[].price.amount, NO Date leg), Number.isSafeInteger + ^-?\\d+$ guards, typed CartWireError (structural guard). Error re-exports isCartValidationError/isMixedCurrencyError + sibling-owned CartProviderError/CartWireError (structural is* by name, never instanceof). StrictMode-safe settled-key seed (ref-tag, not a boolean flag). no-server-imports bundle guard (no store-db/applyToCart leak in dist). Composes ui-* primitives (openprim-ui-enforcement). Gate-4 N/A (presentation). Gated GREEN: 6 files/34 tests + Tier-1 cursor audit CLEAN + Tier-2 seam-reviewer CLEAN (both load-bearing tests empirically proven discriminating) + advisor. NOT yet shipped: embed/verify pending a storefront-template consumer."
     },
-    "@platform-modules/commerce-checkout-react": {
+    "@openprim/commerce-checkout-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "pr": "feat/commerce-checkout-react (open — owner merges)",
       "deps": [
-        "@platform-modules/commerce-checkout",
-        "@platform-modules/billing-react",
-        "@platform-modules/util",
-        "@platform-modules/commerce-orders-react"
+        "@openprim/commerce-checkout",
+        "@openprim/billing-react",
+        "@openprim/util",
+        "@openprim/commerce-orders-react"
       ],
       "peer": [
         "react",
@@ -2286,13 +2286,13 @@
         }
       ]
     },
-    "@platform-modules/commerce-catalog-react": {
+    "@openprim/commerce-catalog-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "deps": [
-        "@platform-modules/commerce-catalog"
+        "@openprim/commerce-catalog"
       ],
       "peer": [
         "react",
@@ -2306,14 +2306,14 @@
       ],
       "note": "thin headless hooks over injected CatalogClient (CatalogProvider context); ZERO business logic/secrets/authz; shape follows auth-react. useProductBySlug/useProductById/useProductList with initialData SSR-seed (useState initializer, NOT useEffect — server HTML carries the seed; §0 SEO-critical, first SEO-grade -react sibling). reviveProduct/reviveProductPage = wire trust boundary: bigint Money + Date revival, safe-integer guard (amount + count) rejects JSON.parse ≥2^53 silent rounding, typed ProductWireError (structural guard). Composes ui-* primitives (openprim-ui-enforcement). Gate-4 N/A (presentation). NOT yet shipped: embed/verify pending a storefront-template consumer."
     },
-    "@platform-modules/commerce-reviews-react": {
+    "@openprim/commerce-reviews-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "pr": "feat/commerce-reviews-react PR #14 (open — owner merges)",
       "deps": [
-        "@platform-modules/commerce-reviews"
+        "@openprim/commerce-reviews"
       ],
       "peer": [
         "react",
@@ -2327,14 +2327,14 @@
       ],
       "note": "thin headless hooks over injected ReviewsClient; ZERO business logic/secrets/authz. useReviewList/useRatingAggregate SSR-seed; useSubmitReview own-review optimistic (last-write-wins queued path). Trust boundary: audience hard-coded public, userId not client-sendable (§1.2), PublicReview = Omit<Review,'userId'> & {userId?:string} (§1.3 PII-strip). reviveReview: rating 1-5 union + status enum + Date revival. Gate-0 green (38 tests); seam-reviewer + advisor gated. NOT yet shipped: embed/verify pending storefront-template consumer."
     },
-    "@platform-modules/commerce-orders-react": {
+    "@openprim/commerce-orders-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "pr": "feat/commerce-orders-react PR #13 (open — owner merges)",
       "deps": [
-        "@platform-modules/commerce-orders"
+        "@openprim/commerce-orders"
       ],
       "peer": [
         "react",
@@ -2348,17 +2348,17 @@
       ],
       "note": "thin headless hooks over injected OrdersClient; ZERO business logic/secrets/authz; shape follows auth-react. useOrderList/useOrderById SSR-seed (initialData). Trust boundary: actor re-derived server-side, never client-supplied. reviveOrder: bigint Money + Date revival. Gate-0 green; seam-reviewer + security-guard + advisor gated. NOT yet shipped: embed/verify pending storefront-template consumer."
     },
-    "@platform-modules/commerce-marketplace-react": {
+    "@openprim/commerce-marketplace-react": {
       "program": "commerce",
       "layer": "—",
       "tier": "react-sibling",
       "status": "built",
       "deps": [
-        "@platform-modules/commerce-marketplace",
-        "@platform-modules/commerce-catalog",
-        "@platform-modules/commerce-catalog-react",
-        "@platform-modules/commerce-orders",
-        "@platform-modules/commerce-orders-react"
+        "@openprim/commerce-marketplace",
+        "@openprim/commerce-catalog",
+        "@openprim/commerce-catalog-react",
+        "@openprim/commerce-orders",
+        "@openprim/commerce-orders-react"
       ],
       "peer": [
         "react",

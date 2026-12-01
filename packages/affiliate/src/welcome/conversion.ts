@@ -1,4 +1,4 @@
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { ProgramActor } from '../programs/types.js'
 import type { FreezeProgramConversionDependencies, ProgramConversion } from '../conversions/types.js'
 import { ProgramConversionError } from '../conversions/errors.js'

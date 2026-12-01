@@ -1,4 +1,4 @@
-import { sanitizeTsquery } from '@platform-modules/util/fts/sanitize-tsquery'
+import { sanitizeTsquery } from '@openprim/util/fts/sanitize-tsquery'
 
 export type Hit = {
   entityType: string

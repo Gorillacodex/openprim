@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { Miniflare } from 'miniflare'
 import { describe, expect, it } from 'vitest'
-import { createD1Client } from '@platform-modules/db/sqlite/d1'
+import { createD1Client } from '@openprim/db/sqlite/d1'
 import { startPg } from './pg-harness.js'
 import { canonicalContentMigrationHash, contentModelForwardMigrationSql } from './migrations/content-model.js'
 import { contentSchema } from './schema.js'

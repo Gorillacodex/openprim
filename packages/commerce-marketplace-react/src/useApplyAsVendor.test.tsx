@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_COMMISSION_BPS } from '@platform-modules/commerce-marketplace'
+import { DEFAULT_COMMISSION_BPS } from '@openprim/commerce-marketplace'
 import { MarketplaceProvider } from './MarketplaceProvider.js'
 import { useApplyAsVendor } from './useApplyAsVendor.js'
 import type { MarketplaceClient } from './client.js'

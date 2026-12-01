@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { SellerSettlementProvider, useSellerSettlement, reviveSellerWorkspace, isSellerBindingError } from '@platform-modules/commerce-marketplace-react/settlement'
+import { SellerSettlementProvider, useSellerSettlement, reviveSellerWorkspace, isSellerBindingError } from '@openprim/commerce-marketplace-react/settlement'
 import { marketplaceSettlementSchema, getSellerProfile, getSellerBalances, listSellerEarnings, listSellerPayouts,
   getSellerDestinations, reconcileMarketplaceEarnings, recordVerifiedSellerDestination, requestSellerPayout,
-  cancelSellerPayout, matureSellerAccount, reviewSeller } from '@platform-modules/commerce-marketplace/settlement'
+  cancelSellerPayout, matureSellerAccount, reviewSeller } from '@openprim/commerce-marketplace/settlement'
 import { setup, listing, prepare, pay, confirm, admin } from '../../commerce-marketplace/tools/settlement-fixture.mjs'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 

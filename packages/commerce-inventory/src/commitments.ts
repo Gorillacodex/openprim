@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { getTransactionIdentity, isTransactionCapabilityError, type PostgresTransaction, type Querier } from '@platform-modules/db'
+import { getTransactionIdentity, isTransactionCapabilityError, type PostgresTransaction, type Querier } from '@openprim/db'
 import { isInventoryItemNotFoundError, isInventoryValidationError, isOversoldError } from './errors.js'
 import { stockReservation, type InventorySchema } from './schema.js'
 import { StockReservationError, isStockReservationError } from './commitment-errors.js'

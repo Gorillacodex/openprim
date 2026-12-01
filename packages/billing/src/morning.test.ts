@@ -56,7 +56,7 @@ describe('Morning billing provider', () => {
         notifyUrl: 'https://host.test/webhooks/morning',
         successUrl: 'https://host.test/paid',
         failureUrl: 'https://host.test/failed',
-        pluginId: 'platform-modules-test',
+        pluginId: 'openprim-test',
         client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
       },
     }
@@ -79,7 +79,7 @@ describe('Morning billing provider', () => {
       currency: 'ILS',
       vatType: 0,
       maxPayments: 1,
-      pluginId: 'platform-modules-test',
+      pluginId: 'openprim-test',
       client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
       income: [{
         description: 'charge:charge-42',
@@ -111,7 +111,7 @@ describe('Morning billing provider', () => {
       amount: 100,
       currency: 'ILS',
       morning: {
-        pluginId: 'platform-modules-test',
+        pluginId: 'openprim-test',
         client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
         successUrl: 'https://host.test/paid',
         failureUrl: 'https://host.test/failed',
@@ -137,7 +137,7 @@ describe('Morning billing provider', () => {
       const fetchImpl = vi.fn<typeof fetch>()
       const provider = morning(credentials(fetchImpl))
       const morningExtras: Partial<NonNullable<MorningChargeRequest['morning']>> = {
-        pluginId: 'platform-modules-test',
+        pluginId: 'openprim-test',
         client: { name: 'Ada Buyer', emails: ['ada@example.test'] },
         successUrl: 'https://host.test/paid',
         failureUrl: 'https://host.test/failed',

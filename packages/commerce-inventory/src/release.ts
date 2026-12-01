@@ -1,4 +1,4 @@
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 import { assertUuid } from './types.js'
 import { StockReservationError } from './commitment-errors.js'

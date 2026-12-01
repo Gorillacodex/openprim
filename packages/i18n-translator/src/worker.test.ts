@@ -3,22 +3,22 @@ import { and, eq, sql } from 'drizzle-orm'
 import {
   setAdapterFactories,
   type AIRequest,
-} from '@platform-modules/ai'
+} from '@openprim/ai'
 import {
   extractMessageText,
   makeMockAdapter,
   resolveMockDirective,
   throwForMockDirective,
-} from '@platform-modules/ai/mock'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
-import { createJobRegistry, type IdempotencyStore } from '@platform-modules/jobs'
-import { pushSchema } from '@platform-modules/i18n-content/migrate'
+} from '@openprim/ai/mock'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
+import { createJobRegistry, type IdempotencyStore } from '@openprim/jobs'
+import { pushSchema } from '@openprim/i18n-content/migrate'
 import {
   setTranslation,
   translationValue,
   upsertLanguage,
   type I18nContentSchema,
-} from '@platform-modules/i18n-content'
+} from '@openprim/i18n-content'
 import { hashSource } from './hash.js'
 import type { SourceTextProvider, StaleUnit } from './model.js'
 import { makePgHarness } from './pg-harness.js'

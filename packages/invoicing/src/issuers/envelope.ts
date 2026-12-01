@@ -1,4 +1,4 @@
-import { decryptSecret, encryptSecret } from '@platform-modules/util/crypto'
+import { decryptSecret, encryptSecret } from '@openprim/util/crypto'
 import type { ConnectInvoiceIssuerInput, InvoiceIssuerKeyring } from './types.js'
 import type { IssuerRow } from './rows.js'
 import { view } from './rows.js'

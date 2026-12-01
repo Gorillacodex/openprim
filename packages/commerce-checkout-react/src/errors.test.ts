@@ -8,7 +8,7 @@ import {
   isOrderIdempotencyConflictError,
   isPaymentConfirmError,
 } from './errors.js'
-import type { StaleSplit } from '@platform-modules/commerce-checkout'
+import type { StaleSplit } from '@openprim/commerce-checkout'
 
 describe('CheckoutWireError', () => {
   it('carries an optional revived stale split', () => {

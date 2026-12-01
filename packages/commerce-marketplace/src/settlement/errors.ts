@@ -1,9 +1,9 @@
 import { isVendorNotFoundError, isVendorAuthorizationError, isVendorStateError, isVendorAlreadyExistsError, isCommissionRateError } from '../errors.js'
-import { isTransactionCapabilityError } from '@platform-modules/db'
-import { isAccountError } from '@platform-modules/ledger/accounts'
-import { isPayoutError } from '@platform-modules/billing/payouts'
-import { isPurchaseError } from '@platform-modules/commerce-checkout/purchase'
-import { isOrderFinanceError } from '@platform-modules/commerce-orders/finance'
+import { isTransactionCapabilityError } from '@openprim/db'
+import { isAccountError } from '@openprim/ledger/accounts'
+import { isPayoutError } from '@openprim/billing/payouts'
+import { isPurchaseError } from '@openprim/commerce-checkout/purchase'
+import { isOrderFinanceError } from '@openprim/commerce-orders/finance'
 
 const statuses = { SELLER_INVALID_INPUT: 422, SELLER_NOT_FOUND: 404, SELLER_FORBIDDEN: 403,
   SELLER_CONFLICT: 409, SELLER_UNCONFIGURED: 409, SELLER_INVALID_STATE: 409, SELLER_INTEGRITY: 500 } as const

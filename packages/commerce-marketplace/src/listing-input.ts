@@ -1,5 +1,5 @@
-import type { ProductInput } from '@platform-modules/commerce-catalog'
-import { prepareVariantInputs } from '@platform-modules/commerce-catalog/variants'
+import type { ProductInput } from '@openprim/commerce-catalog'
+import { prepareVariantInputs } from '@openprim/commerce-catalog/variants'
 import type { VendorVariantInput } from './listings.js'
 import type { ProductPatch } from './types.js'
 

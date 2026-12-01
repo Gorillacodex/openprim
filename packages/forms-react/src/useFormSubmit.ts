@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { FieldError } from '@platform-modules/forms'
+import type { FieldError } from '@openprim/forms'
 import { FormsClientError, isFormsClientError } from './errors.js'
 import type { SubmitFn, SubmitResult } from './seams.js'
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EntityRef } from '@platform-modules/content'
+import type { EntityRef } from '@openprim/content'
 
 type ApiErrorBody = { error?: { code?: string; message?: string } }
 

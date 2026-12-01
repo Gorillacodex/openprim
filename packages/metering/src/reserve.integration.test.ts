@@ -9,8 +9,8 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { initdbCached, postgresCommand, stopPostgres, trackPostgresPool } from '@tooling/pg-template'
 import pg from 'pg'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
 import {
   createMetering,
   isQuotaExhaustedError,

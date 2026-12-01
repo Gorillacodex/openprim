@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { MenuItemNode, MenuItemRow, MenuRow } from './model.js'
 import { menuItems, menus, type MenusSchema } from './schema.js'
 

@@ -7,8 +7,8 @@ import {
   type AIRequest,
   type AIResponse,
   type AIGenerationResponse,
-} from '@platform-modules/ai'
-import { makeGoogleAdapter } from '@platform-modules/ai/google'
+} from '@openprim/ai'
+import { makeGoogleAdapter } from '@openprim/ai/google'
 
 const request: AIRequest = { model: 'synthetic-selector', messages: [{ role: 'user', content: 'synthetic fixture' }] }
 

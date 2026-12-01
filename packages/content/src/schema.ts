@@ -14,7 +14,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { getTransactionIdentity, type Transaction } from "@platform-modules/db";
+import { getTransactionIdentity, type Transaction } from "@openprim/db";
 import type { ContentCommentStatus, ContentMediaRef, ContentPingStatus, ContentStatus, ContentVisibility } from "./model.js";
 
 /**

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import type { Database, PostgresTransaction } from '@platform-modules/db'
+import type { Database, PostgresTransaction } from '@openprim/db'
 import { describe, expect, it } from 'vitest'
 import { debit } from './debit.js'
 import { debitWithRead } from './debit-with-read.js'

@@ -1,8 +1,8 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/auth`.
+ * community blueprint · wiring seam for `@openprim/auth`.
  *
  * instantiate auth's real exports with an in-memory engine.
- * Unlike saas-admin — where capabilities are tenant-scoped through `@platform-modules/tenancy` — a
+ * Unlike saas-admin — where capabilities are tenant-scoped through `@openprim/tenancy` — a
  * community site is SINGLE-SCOPE: the Principal carries its capabilities directly and
  * requirePermission gates on them with no tenancy layer in between. A real host injects a JWT/DB-
  * backed AuthEngine; this proves only the seam (verifySession resolves a bearer token → Principal).
@@ -12,7 +12,7 @@
  * evidence a generator is earned. The ONLY difference is where capabilities come from (session here,
  * tenancy there), which is the host's wiring choice, not a different contract.
  */
-import type { AuthEngine, Principal } from '@platform-modules/auth'
+import type { AuthEngine, Principal } from '@openprim/auth'
 
 /** Thrown by engine methods this worked example deliberately does not exercise. */
 function outsideBlueprint(method: string): never {

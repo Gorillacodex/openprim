@@ -1,4 +1,4 @@
-import type { VariantPrice } from '@platform-modules/commerce-catalog'
+import type { VariantPrice } from '@openprim/commerce-catalog'
 import { expect, it } from 'vitest'
 import type { PriceSnapshot } from './types.js'
 

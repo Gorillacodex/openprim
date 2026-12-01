@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/billing-react",
-  "version": "0.0.8",
+  "name": "@openprim/billing-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,7 +28,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/billing": "workspace:^"
+    "@openprim/billing": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

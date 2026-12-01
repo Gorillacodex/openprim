@@ -1,5 +1,5 @@
-import type { Order, OrderListFilter, Page } from '@platform-modules/commerce-orders'
-import { reviveOrderPage } from '@platform-modules/commerce-orders-react'
+import type { Order, OrderListFilter, Page } from '@openprim/commerce-orders'
+import { reviveOrderPage } from '@openprim/commerce-orders-react'
 import { useMarketplaceContext } from './MarketplaceProvider.js'
 import { useAsyncResource } from './useAsyncResource.js'
 

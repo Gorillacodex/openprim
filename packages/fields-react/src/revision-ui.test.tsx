@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { FieldsRevision, FieldsRevisionDiff } from '@platform-modules/fields'
+import type { FieldsRevision, FieldsRevisionDiff } from '@openprim/fields'
 import { FieldValidationSummary, FieldsRevisionDiffView, FieldsRevisionRestorePanel } from './revision-ui.js'
 
 const revision:FieldsRevision={id:'r1',ref:{entityType:'content',entityId:'e1'},parentRevisionId:'parent-r1',kind:'revision',definitionVersions:{profile:2},values:{profile:{title:'Old'}},createdAt:new Date('2026-08-22T00:00:00Z'),createdBy:'editor-1',sourceVersion:'7'}

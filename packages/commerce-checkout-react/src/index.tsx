@@ -25,4 +25,4 @@ export {
   isPaymentConfirmError,
   type PaymentConfirmError,
 } from './errors.js'
-export type { StaleSplit } from '@platform-modules/commerce-checkout'
+export type { StaleSplit } from '@openprim/commerce-checkout'

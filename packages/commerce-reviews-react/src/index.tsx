@@ -35,4 +35,4 @@ export type {
   Review,
   ReviewRating,
   ReviewStatus,
-} from '@platform-modules/commerce-reviews'
+} from '@openprim/commerce-reviews'

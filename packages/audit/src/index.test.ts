@@ -18,7 +18,7 @@ import type {
   LogAuditResult,
 } from './index.js'
 
-describe('@platform-modules/audit barrel', () => {
+describe('@openprim/audit barrel', () => {
   it('exports runtime symbols', () => {
     expect(logAudit).toBeTypeOf('function')
     expect(listAudit).toBeTypeOf('function')

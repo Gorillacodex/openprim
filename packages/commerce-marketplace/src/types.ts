@@ -1,4 +1,4 @@
-import type { ProductInput } from '@platform-modules/commerce-catalog'
+import type { ProductInput } from '@openprim/commerce-catalog'
 
 export type VendorStatus = 'pending' | 'approved' | 'suspended'
 

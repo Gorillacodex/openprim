@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from 'vitest'
-import { getAdapter, setAdapterFactories, type ModelOption } from '@platform-modules/ai'
-import { makeSystemOneEvaluationAdapter } from '@platform-modules/ai/systemone-evaluation'
+import { getAdapter, setAdapterFactories, type ModelOption } from '@openprim/ai'
+import { makeSystemOneEvaluationAdapter } from '@openprim/ai/systemone-evaluation'
 
 it('serves classification and moderation through the public native-protocol export', async () => {
   const models: ModelOption[] = ['fixture/native-a','fixture/native-b'].map(id => ({ id,label:id,capabilities:{

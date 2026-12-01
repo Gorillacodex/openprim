@@ -1,6 +1,6 @@
 import { copyNewOrder } from './copy-new-order.js'
 import { eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import {
   OrderIdempotencyConflictError,
   OrderIntegrityError,

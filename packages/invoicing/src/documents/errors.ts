@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 import { isInvoiceIssuerError } from '../issuers/errors.js'
 
 const statuses = {

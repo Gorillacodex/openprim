@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
 import type { DocumentSpec, InvoiceDocumentResult } from './index.js'
 
 export async function createTestDb(): Promise<{ db: TransactionalDatabase; close(): Promise<void> }> {

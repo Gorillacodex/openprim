@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { withTransactionIdentity, isTransactionCapabilityError } from '@platform-modules/db'
+import { withTransactionIdentity, isTransactionCapabilityError } from '@openprim/db'
 import { createCustomEngine, customAuthSchema, authUsers, authUsersCreationSql, userSessionsCreationSql,
-  serviceTokensCreationSql, issueServiceToken, resolveServiceToken } from '@platform-modules/auth/engine-custom'
-import { isUserActivationError } from '@platform-modules/auth'
+  serviceTokensCreationSql, issueServiceToken, resolveServiceToken } from '@openprim/auth/engine-custom'
+import { isUserActivationError } from '@openprim/auth'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const schema = customAuthSchema

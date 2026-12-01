@@ -1,53 +1,59 @@
-# @platform-modules/invoicing
+# @openprim/invoicing
 
-## 0.5.3
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.5.3
+
+#### Patch Changes
 
 - Updated dependencies [44d1826]
-  - @platform-modules/db@0.8.0
+  - `db` (0.8.0)
 
-## 0.5.2
+### 0.5.2
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [0f39d07]
 - Updated dependencies [9dd4758]
-  - @platform-modules/db@0.7.0
+  - `db` (0.7.0)
 
-## 0.5.1
+### 0.5.1
 
-### Patch Changes
+#### Patch Changes
 
 - fb4bbe0: Reject in-range minor amounts that the existing Morning JSON-number boundary cannot preserve exactly, before any credential or document request. Keep representable amounts and original native source behavior unchanged.
 
-## 0.5.0
+### 0.5.0
 
-### Minor Changes
+#### Minor Changes
 
 - 838070b: Add bounded original-only Morning document observation for native reconciliation and searchable original-key metadata, without another issuance or copied money protocol.
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/db@0.6.1
+- `db` (0.6.1)
 
-## 0.4.1
+### 0.4.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [04866bc]
-  - @platform-modules/db@0.6.0
+  - `db` (0.6.0)
 
-## 0.4.0
+### 0.4.0
 
-### Minor Changes
+#### Minor Changes
 
 - 0341477: Bind documents to original issuer/source content, cap linked credit notes and support read-only uncertain-result recovery.
 - 23cbc81: Add verified encrypted issuer credential connections with original owner-scoped replay and redacted views.
 
-## 0.3.0
+### 0.3.0
 
-### Minor Changes
+#### Minor Changes
 
 - 46cf90b: Add core payment evidence types and validation for receipts and invoice-receipts, including exact bigint total checks and typed `PAYMENT_EVIDENCE_REQUIRED` and `PAYMENT_TOTAL_MISMATCH` errors. Morning receipt issuance now emits payment rows instead of returning the pre-1.0.0 `UNSUPPORTED` refusal.
   
@@ -55,20 +61,20 @@
   
   Document type codes there match the repo's existing 305/320/330/400 table (receipt = 400, tax invoice receipt = 320, receipt for donation = 405).
 
-## 0.2.3
+### 0.2.3
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [f498d41]
-  - @platform-modules/db@0.5.0
+  - `db` (0.5.0)
 
-## 0.2.2
+### 0.2.2
 
-### Patch Changes
+#### Patch Changes
 
 - 1fd8651: Make the D1 atomicity capability truthful and stop advertising an interactive transaction the driver does not have.
 
-  `@platform-modules/db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
+  `db` — `createD1Client` no longer exposes a `transaction` member or `TransactionIdentity`, and is no longer assignable to `TransactionalDatabase`. Cloudflare D1 has no interactive transaction callback API, so the previous shape was a false claim that failed at runtime with `Failed query: begin`; D1 gets a typed atomic batch seam over exactly one real `binding.batch(...)` call instead. Genuinely transactional adapters (Postgres) keep the callback-minted transaction, exact identity semantics and rollback.
 
   The transaction handle splits in two: `Transaction<S>` is now the dialect-neutral mutation handle (`execute()` only), while the Postgres query-builder surface (`select`/`insert`/`update`/`delete`) lives on `PostgresTransaction<S>`. Callers that use query builders inside a transaction must type against `PostgresTransaction<S>`.
 
@@ -78,41 +84,41 @@
 
   Two latent defects surfaced and are fixed, both the same shape — code reading one result shape through a cast that hid the mismatch from the compiler:
 
-  - `@platform-modules/content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
-  - `@platform-modules/affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
+  - `content` — `taxonomy.ts` read `result.rows` behind an `as { rows?: unknown[] }` cast, so `isInSubtree` always returned false and the depth-cap query never matched. `moveTerm` would accept a parent inside its own subtree (creating a cycle) and allow a subtree past the depth cap, raising no error.
+  - `affiliate` — `maturity-sweep.ts` cast every `execute()` result to `{ rows }`. Its opening probe short-circuits the sweep when empty, so on a handle returning the other shape the sweep silently promoted nothing and moved no money.
 
   Both now normalize both shapes rather than casting to one: `execute()` yields a plain row array inside a platform-wrapped transaction and the driver's `{ rows }` envelope on an unwrapped handle, and consuming code must tolerate either.
 
   Breaking at the seam, released as minor: these packages are pre-1.0.0 and stay 0.x until the deliberate public release.
 - Updated dependencies [1fd8651]
-  - @platform-modules/db@0.4.0
+  - `db` (0.4.0)
 
-## 0.2.1
+### 0.2.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [df32439]
-  - @platform-modules/db@0.3.0
+  - `db` (0.3.0)
 
-## 0.2.0
+### 0.2.0
 
-### Minor Changes
+#### Minor Changes
 
 - 15b26e8: M6 claim-release discipline: release only on definitively-not-issued failures (InvoiceError.issued discriminator), provider_called_at phase stamp gates stale-claim reclaim, ambiguous stale claims surface typed RECONCILE_REQUIRED instead of re-issuing. invoice_document consumers must add the provider_called_at timestamptz NULL and claim_token text NULL columns.
 - 999a616: BREAKING (mislabeled patch in 0.1.1): Morning provider now targets the real GreenInvoice v1 API — MorningCredentials drops companyId, createDocument drops the credentials parameter, default endpoints changed. This corrective minor adds: idempotency key stamped into document remarks (M3), legal serial mapped from response number, safe-range guard on bigint-to-decimal money conversion, fail-closed typed error for payment-bearing doc types (receipt/invoice_receipt), DocumentSpec.lang. Consumers of 0.1.x must drop companyId and upgrade to >=0.2.0.
 
-## 0.1.1
+### 0.1.1
 
-### Patch Changes
+#### Patch Changes
 
 - d2772f5: Use GreenInvoice v1 JWT authentication and document contracts for Morning invoicing.
 
-## 0.1.0
+### 0.1.0
 
-### Minor Changes
+#### Minor Changes
 
 - 97cb2f9: Add the new invoicing core package with idempotent invoice issuance and a mock provider.
 
-### Patch Changes
+#### Patch Changes
 
 - f07bf8b: Add the Morning invoicing adapter subpath with token exchange, document creation, and typed error handling.

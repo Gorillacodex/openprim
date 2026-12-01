@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { invalid, PromotionLifecycleError } from './errors.js'
 import type { PromotionLifecycleSchema } from './schema.js'
 import type { PromotionCheckoutFacts, PromotionCheckoutIdentity, PromotionCheckoutReader, ReservePromotionInput } from './types.js'

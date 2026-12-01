@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Page, Review } from '@platform-modules/commerce-reviews'
+import type { Page, Review } from '@openprim/commerce-reviews'
 import { ReviewsProvider } from './ReviewsProvider.js'
 import { useReviewList } from './useReviewList.js'
 import type { ReviewsClient } from './client.js'

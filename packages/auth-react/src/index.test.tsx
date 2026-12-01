@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Principal, SignInCredentials } from '@platform-modules/auth'
+import type { Principal, SignInCredentials } from '@openprim/auth'
 import {
   AuthProvider,
   AuthProviderError,

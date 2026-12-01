@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 
 const statuses = { JOB_LEASE_INVALID_INPUT: 422, JOB_LEASE_LOST: 409, JOB_LEASE_INTEGRITY: 500, JOB_LEASE_RETRY_LIMIT: 409 } as const
 export type JobLeaseErrorCode = keyof typeof statuses

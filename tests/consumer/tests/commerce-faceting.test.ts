@@ -4,7 +4,7 @@
  * Proves queryEntities → entityIds → listProducts wiring with capped propagation.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { resolveGroups, setEntityValues } from '@platform-modules/fields'
+import { resolveGroups, setEntityValues } from '@openprim/fields'
 import { seedProduct, type CatalogDb } from '../src/blueprints/commerce/wiring/catalog'
 import {
   createCommerceFacetingDb,

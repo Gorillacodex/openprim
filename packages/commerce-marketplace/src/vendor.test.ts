@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { product } from '@platform-modules/commerce-catalog'
+import { product } from '@openprim/commerce-catalog'
 import { DEFAULT_COMMISSION_BPS } from './types.js'
 import {
   VendorAlreadyExistsError,

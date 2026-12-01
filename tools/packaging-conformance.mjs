@@ -6,7 +6,7 @@ const ROOT = process.cwd()
 const PACKAGES_DIR = path.join(ROOT, 'packages')
 const ALLOWLIST_FILE = path.join(ROOT, 'tools', 'packaging-conformance.allowlist.json')
 const VOIDED_RELEASES_FILE = path.join(ROOT, 'tools', 'packaging-conformance.voided-releases.json')
-const SIBLING_PREFIX = '@platform-modules/'
+const SIBLING_PREFIX = '@openprim/'
 const packageDirs = fs
   .readdirSync(PACKAGES_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -179,6 +179,11 @@ function collectSiblingViolations(pkg, field, allowlist, violations) {
 function validatePackage(pkg, allowlist, releaseFloors) {
   const violations = []
 
+  if (pkg.private === true || pkg.publishConfig?.access !== 'public' ||
+    pkg.publishConfig?.registry !== 'https://registry.npmjs.org/') {
+    violations.push(`${pkg.name}: package must be configured for public npm publication`)
+  }
+
   if (pkg.type !== 'module' && !isAllowed(allowlist, pkg.name, 'type')) {
     violations.push(`${pkg.name}: package type must be "module"`)
   }
@@ -244,6 +249,7 @@ for (const dir of packageDirs) {
   }
   const pkg = readJson(manifestPath)
   if (typeof pkg.name !== 'string' || !pkg.name.startsWith(SIBLING_PREFIX)) {
+    violations.push(`${path.relative(ROOT, manifestPath)}: package name must use ${SIBLING_PREFIX}`)
     continue
   }
   violations.push(...validatePackage(pkg, allowlist, releaseFloors))

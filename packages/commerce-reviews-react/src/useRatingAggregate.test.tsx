@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import type { RatingAggregate } from '@platform-modules/commerce-reviews'
+import type { RatingAggregate } from '@openprim/commerce-reviews'
 import { ReviewsProvider } from './ReviewsProvider.js'
 import { useRatingAggregate } from './useRatingAggregate.js'
 import type { ReviewsClient } from './client.js'

@@ -3,7 +3,7 @@ import {
   isNotPurchasedError,
   isReviewNotFoundError,
   isReviewValidationError,
-} from '@platform-modules/commerce-reviews'
+} from '@openprim/commerce-reviews'
 
 /** Thrown when a reviews hook is used outside <ReviewsProvider> (§2). */
 export class ReviewsProviderError extends Error {

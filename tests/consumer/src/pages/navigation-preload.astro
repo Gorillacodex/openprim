@@ -14,8 +14,8 @@ import NavigationPreloadHarness from '../islands/NavigationPreloadHarness'
       <NavigationPreloadHarness client:load />
     </main>
     <script>
-      import { createPreloader } from '@platform-modules/util/preload'
-      import { bindPreloadIntent, installPreloadPolicy } from '@platform-modules/util/preload/browser'
+      import { createPreloader } from '@openprim/util/preload'
+      import { bindPreloadIntent, installPreloadPolicy } from '@openprim/util/preload/browser'
       const button = document.getElementById('native-prepare')!
       const status = document.getElementById('native-state')!
       const preloader = createPreloader({ ready: true })

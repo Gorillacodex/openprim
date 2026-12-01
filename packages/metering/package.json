@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/metering",
-  "version": "0.1.6",
+  "name": "@openprim/metering",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,7 +28,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -40,7 +44,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@tooling/pg-template": "workspace:^",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

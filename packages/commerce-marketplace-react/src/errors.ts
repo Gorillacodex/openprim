@@ -5,7 +5,7 @@ import {
   isVendorStateError,
   isCommissionRateError,
   isVendorAlreadyExistsError,
-} from '@platform-modules/commerce-marketplace'
+} from '@openprim/commerce-marketplace'
 
 /** Thrown when a marketplace hook is used outside <MarketplaceProvider>. */
 export class MarketplaceProviderError extends Error {

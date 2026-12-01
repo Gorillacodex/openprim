@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 
 const statuses = {
   ISSUER_INVALID_INPUT: 422, ISSUER_NOT_FOUND: 404, ISSUER_CONFLICT: 409,

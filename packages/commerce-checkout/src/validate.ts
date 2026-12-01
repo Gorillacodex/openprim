@@ -1,5 +1,5 @@
-import type { Cart, PriceSnapshot } from '@platform-modules/commerce-cart'
-import { applyVat, extractVat, type VatRate } from '@platform-modules/tax/rates-table'
+import type { Cart, PriceSnapshot } from '@openprim/commerce-cart'
+import { applyVat, extractVat, type VatRate } from '@openprim/tax/rates-table'
 import type { CatalogSnapshot, PricedLine, StaleSplit } from './types.js'
 
 export type ValidateCheckoutInput = {

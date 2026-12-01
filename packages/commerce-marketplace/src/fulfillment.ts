@@ -1,10 +1,10 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import {
   advanceManualShipment, getManualShipment, ManualShipmentError, manualShipment,
   manualFulfillmentDbSchema, type ManualFulfillmentDbSchema, type ManualShipment, type ManualShipmentCommand,
-} from '@platform-modules/commerce-fulfillment/manual'
+} from '@openprim/commerce-fulfillment/manual'
 import { requireVendorForActor } from './authz.js'
 import { VendorNotFoundError } from './errors.js'
 import { marketplaceDbSchema, vendor, type MarketplaceDbSchema } from './schema.js'

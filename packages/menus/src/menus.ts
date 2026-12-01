@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { Actor } from './authz.js'
 import { assertCanManageMenus } from './authz.js'
 import { MenuNotFoundError, MenuValidationError } from './errors.js'

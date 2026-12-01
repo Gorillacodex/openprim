@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/ledger`.
+ * commerce blueprint · wiring seam for `@openprim/ledger`.
  *
  * stand up the append-only ledger_entries journal on an in-memory
  * pglite and expose the module's real `appendEntry` as the `LedgerSeam` billing injects (PATTERN B:
@@ -18,9 +18,9 @@ import {
   ledgerEntries,
   ledgerSchema,
   type LedgerSchema,
-} from '@platform-modules/ledger'
-import type { Querier } from '@platform-modules/db'
-import type { LedgerSeam } from '@platform-modules/billing'
+} from '@openprim/ledger'
+import type { Querier } from '@openprim/db'
+import type { LedgerSeam } from '@openprim/billing'
 
 export type LedgerDb = Querier<LedgerSchema>
 

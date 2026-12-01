@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { connectInvoiceIssuer } from '@platform-modules/invoicing/issuers'
-import { createMorningIssuerVerifier, MorningProvider } from '@platform-modules/invoicing/morning'
-import { createMorningDocumentReader } from '@platform-modules/invoicing/morning/read'
-import { prepareInvoiceDocument, issuePreparedInvoiceDocument, reconcilePreparedInvoiceDocument, getInvoiceDocument } from '@platform-modules/invoicing/documents'
+import { connectInvoiceIssuer } from '@openprim/invoicing/issuers'
+import { createMorningIssuerVerifier, MorningProvider } from '@openprim/invoicing/morning'
+import { createMorningDocumentReader } from '@openprim/invoicing/morning/read'
+import { prepareInvoiceDocument, issuePreparedInvoiceDocument, reconcilePreparedInvoiceDocument, getInvoiceDocument } from '@openprim/invoicing/documents'
 
 /** Actual native issuer/document protocol, with external facts held independently by this offline HTTP source. */
 export async function verifyOriginalMorningDocumentRecovery(db) {

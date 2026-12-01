@@ -4,7 +4,7 @@ import { isPromoQuotaExhaustedError } from './errors.js'
 import { startPg } from './pg-harness.js'
 import { recordRedemption } from './record-redemption.js'
 import { promo, promoUserUsage, type PromotionsSchema } from './schema.js'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 
 const PROMO_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const USER_ID = 'user-11111111-1111-4111-8111-111111111111'

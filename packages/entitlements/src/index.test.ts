@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createEntitlements, EntitlementExpiryError, isEntitlementExpiryError, isEntitlementError } from './index.js'
 import { createTestDb, getGrant, listGrants, seedGrant, seedTierGrant, setTestNow } from './test-fixture.js'
 
-describe('@platform-modules/entitlements', () => {
+describe('@openprim/entitlements', () => {
   it('can returns true for a live grant', async () => {
     const db = await createTestDb()
     const entitlements = createEntitlements({ db })

@@ -1,4 +1,4 @@
-import type { PostgresTransaction, Querier, Schema, TransactionalDatabase } from '@platform-modules/db'
+import type { PostgresTransaction, Querier, Schema, TransactionalDatabase } from '@openprim/db'
 
 export type EntitlementGrant = typeof import('./schema.js').entitlements.$inferSelect
 export type EntitlementTierGrant = typeof import('./schema.js').entitlementTierGrants.$inferSelect

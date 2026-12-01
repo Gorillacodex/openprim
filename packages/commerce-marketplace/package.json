@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-marketplace",
-  "version": "0.4.2",
+  "name": "@openprim/commerce-marketplace",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -44,11 +48,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-catalog": "workspace:^",
-    "@platform-modules/commerce-orders": "workspace:^",
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/commerce-inventory": "workspace:^",
-    "@platform-modules/commerce-fulfillment": "workspace:^"
+    "@openprim/commerce-catalog": "workspace:^",
+    "@openprim/commerce-orders": "workspace:^",
+    "@openprim/db": "workspace:^",
+    "@openprim/commerce-inventory": "workspace:^",
+    "@openprim/commerce-fulfillment": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -56,9 +60,9 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
-    "@platform-modules/commerce-catalog": "workspace:*",
-    "@platform-modules/commerce-orders": "workspace:*",
-    "@platform-modules/db": "workspace:*",
+    "@openprim/commerce-catalog": "workspace:*",
+    "@openprim/commerce-orders": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "@types/node": "catalog:",
@@ -68,11 +72,11 @@
     "vitest": "catalog:"
   },
   "optionalDependencies": {
-    "@platform-modules/commerce-checkout": "workspace:^",
-    "@platform-modules/ledger": "workspace:^",
-    "@platform-modules/affiliate": "workspace:^",
-    "@platform-modules/billing": "workspace:^",
-    "@platform-modules/invoicing": "workspace:^",
-    "@platform-modules/tax": "workspace:^"
+    "@openprim/commerce-checkout": "workspace:^",
+    "@openprim/ledger": "workspace:^",
+    "@openprim/affiliate": "workspace:^",
+    "@openprim/billing": "workspace:^",
+    "@openprim/invoicing": "workspace:^",
+    "@openprim/tax": "workspace:^"
   }
 }

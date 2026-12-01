@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { getOrderFinance } from '@platform-modules/commerce-orders/finance'
-import { pushInvoiceIssuersSchema, setInvoiceIssuerActive } from '@platform-modules/invoicing/issuers'
-import { pushInvoiceDocumentsSchema } from '@platform-modules/invoicing/documents'
+import { withTransactionIdentity } from '@openprim/db'
+import { getOrderFinance } from '@openprim/commerce-orders/finance'
+import { pushInvoiceIssuersSchema, setInvoiceIssuerActive } from '@openprim/invoicing/issuers'
+import { pushInvoiceDocumentsSchema } from '@openprim/invoicing/documents'
 import { connectMarketplaceInvoiceIssuer, selectSellerInvoiceIssuer, getSellerInvoiceSelections,
   prepareMarketplacePurchase, prepareMarketplaceSaleDocuments, prepareMarketplaceRefundDocuments,
   issueMarketplaceDocument, reconcileMarketplaceDocument, getMarketplaceDocument, listMarketplaceDocuments,
-  pushMarketplaceDocumentsSchema, marketplaceDocumentsSchema } from '@platform-modules/commerce-marketplace/documents'
+  pushMarketplaceDocumentsSchema, marketplaceDocumentsSchema } from '@openprim/commerce-marketplace/documents'
 import { setup, listing, customer, pay, refund, composition, origin, attribution, admin } from './settlement-fixture.mjs'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 

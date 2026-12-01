@@ -1,14 +1,14 @@
 # Affiliate programs and reviewed payouts
 
-This package provides attribution, commission/accrual and fraud capabilities over Platform's ledger. The optional `@platform-modules/affiliate/payouts` entrypoint also supplies the shared reviewed outgoing-payout lifecycle. A seller account is a real monetary account, not a fabricated affiliate enrollment.
+This package provides attribution, commission/accrual and fraud capabilities over Platform's ledger. The optional `@openprim/affiliate/payouts` entrypoint also supplies the shared reviewed outgoing-payout lifecycle. A seller account is a real monetary account, not a fabricated affiliate enrollment.
 
 ## Membership, program links and visitor attribution
 
-The opt-in `@platform-modules/affiliate/programs` entrypoint supplies enrollment/consent history, owner-scoped links and server-timed click receipts. Register `programsDbSchema`, apply the existing affiliate base migration, then explicitly run `pushProgramsSchema(db)` to add the capability metadata/tables. Legacy links remain unassigned to a program; they are not silently reinterpreted.
+The opt-in `@openprim/affiliate/programs` entrypoint supplies enrollment/consent history, owner-scoped links and server-timed click receipts. Register `programsDbSchema`, apply the existing affiliate base migration, then explicitly run `pushProgramsSchema(db)` to add the capability metadata/tables. Legacy links remain unassigned to a program; they are not silently reinterpreted.
 
 ```ts
 import { enrollAffiliate, createProgramLink, recordProgramClick,
-  resolveProgramAttribution } from '@platform-modules/affiliate/programs'
+  resolveProgramAttribution } from '@openprim/affiliate/programs'
 
 const enrollment = await db.transaction(tx => enrollAffiliate(tx, authenticatedActor, {
   accepted: true,
@@ -45,7 +45,7 @@ Persist the selected attribution snapshot atomically before payment commitment. 
 
 ## Reviewed payout setup
 
-Register `reviewedPayoutsDbSchema` with the host's PostgreSQL database adapter. It composes the existing affiliate and ledger account metadata; registering metadata does not apply migrations. Install the affiliate schema through the host's migration process, then call `migrateReviewedPayoutFunding(db)` as an explicit operator operation when upgrading an existing payout schema. Account-funded consumers additionally apply `pushAccountsSchema(db)` from `@platform-modules/ledger/accounts`.
+Register `reviewedPayoutsDbSchema` with the host's PostgreSQL database adapter. It composes the existing affiliate and ledger account metadata; registering metadata does not apply migrations. Install the affiliate schema through the host's migration process, then call `migrateReviewedPayoutFunding(db)` as an explicit operator operation when upgrading an existing payout schema. Account-funded consumers additionally apply `pushAccountsSchema(db)` from `@openprim/ledger/accounts`.
 
 The migration preserves existing affiliate payout rows and their source identity. It removes only the obsolete payout-journal foreign key to affiliate-only entry metadata and adds a constraint for exactly one complete funding source. It does not reclassify old balances or assign them guessed currencies. Deploy schema changes before the new runtime.
 
@@ -54,12 +54,12 @@ The migration preserves existing affiliate payout rows and their source identity
 The host supplies an authenticated owner, a current administrator for approval, and a configured `PayoutProvider`. Given a registered `db`, the public operations are:
 
 ```ts
-import { openAccount } from '@platform-modules/ledger/accounts'
+import { openAccount } from '@openprim/ledger/accounts'
 import {
   requestReviewedPayout,
   sendReviewedPayout,
   reconcileReviewedPayout,
-} from '@platform-modules/affiliate/payouts'
+} from '@openprim/affiliate/payouts'
 
 const account = await db.transaction(tx => openAccount(tx, {
   ownerRef: sellerOwnerRef,
@@ -97,7 +97,7 @@ Genuine affiliate funding uses `{ kind: 'affiliate', ownerId, enrollmentId }` in
 
 An unknown outcome without a reference requires investigation. A server-authorized recovery reference can be passed to reconciliation, but the provider must validate its original amount, currency, recipient and request identity before it is bound. Do not issue another payout to discover whether an earlier one succeeded.
 
-Use `isPayoutError` from `@platform-modules/billing/payouts`, `isAccountError` from `@platform-modules/ledger/accounts`, and `isPayoutFundingMigrationError` from the payouts entrypoint. Cross-package error handling uses structural guards, not `instanceof`. Provider errors and returned state must not expose credentials or raw financial payloads in client responses.
+Use `isPayoutError` from `@openprim/billing/payouts`, `isAccountError` from `@openprim/ledger/accounts`, and `isPayoutFundingMigrationError` from the payouts entrypoint. Cross-package error handling uses structural guards, not `instanceof`. Provider errors and returned state must not expose credentials or raw financial payloads in client responses.
 
 ## Verification
 
@@ -105,12 +105,12 @@ The payout tests cover both funding sources, migration, replay, refund and freez
 
 ## Verified purchase conversions
 
-`@platform-modules/affiliate/conversions` composes the existing program attribution and ledger accounts into a purchase-reward lifecycle. Install the programs and account schemas first, register the exported `programConversionsSchema`, and run `pushProgramConversionsSchema` through the host's explicit migration process. This capability does not invent a balance, charge a payment, or send a payout.
+`@openprim/affiliate/conversions` composes the existing program attribution and ledger accounts into a purchase-reward lifecycle. Install the programs and account schemas first, register the exported `programConversionsSchema`, and run `pushProgramConversionsSchema` through the host's explicit migration process. This capability does not invent a balance, charge a payment, or send a payout.
 
 ```ts
 import { freezeProgramConversion, reconcileProgramConversion,
   type ProgramPurchaseReader, type ProgramFraudHostStore,
-} from '@platform-modules/affiliate/conversions'
+} from '@openprim/affiliate/conversions'
 
 // source implements ProgramPurchaseReader over the host's authoritative SQL data.
 // It locks the buyer identity and original checkout, and reads real payment/refund evidence.
@@ -176,7 +176,7 @@ one-time grant. No coupon or credit is issued by this option itself.
 
 ## Signup welcome grants
 
-`@platform-modules/affiliate/welcome` composes the existing signup binder, required screening and promotion lifecycle. Install the owned prerequisite schemas, include `welcomeDbSchema` in the host's combined schema, then apply `pushWelcomeSchema`. Promotions is an optional sibling dependency of this capability, not a requirement of the ordinary attribution or commission imports.
+`@openprim/affiliate/welcome` composes the existing signup binder, required screening and promotion lifecycle. Install the owned prerequisite schemas, include `welcomeDbSchema` in the host's combined schema, then apply `pushWelcomeSchema`. Promotions is an optional sibling dependency of this capability, not a requirement of the ordinary attribution or commission imports.
 
 ```ts
 const grant = await db.transaction(tx => issueReferralWelcome(tx, {

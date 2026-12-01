@@ -1,8 +1,8 @@
-import type { WebhookDispatch } from '@platform-modules/billing'
+import type { WebhookDispatch } from '@openprim/billing'
 import { parseOrderId } from '../charge-key.js'
 import { settleCheckout } from '../settle.js'
 import type { CheckoutDeps } from '../types.js'
-import type { OrdersSchema } from '@platform-modules/commerce-orders'
+import type { OrdersSchema } from '@openprim/commerce-orders'
 
 export function makeSettlementDispatch<S extends OrdersSchema>(
   deps: CheckoutDeps<S>,

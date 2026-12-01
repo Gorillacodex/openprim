@@ -1,4 +1,4 @@
-import { promotionLifecycleSchema, type PromotionLifecycleSchema } from '@platform-modules/commerce-promotions/lifecycle'
+import { promotionLifecycleSchema, type PromotionLifecycleSchema } from '@openprim/commerce-promotions/lifecycle'
 import { programConversionsSchema, type ProgramConversionsSchema } from '../conversions/schema.js'
 import { welcomeGrant, welcomeReview } from './tables.js'
 

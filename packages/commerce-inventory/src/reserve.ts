@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Transaction } from '@platform-modules/db'
+import type { Transaction } from '@openprim/db'
 import {
   InventoryItemNotFoundError,
   InventoryValidationError,

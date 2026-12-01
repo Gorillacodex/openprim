@@ -20,7 +20,7 @@ const BARE_FTYP = new Uint8Array([
   0x00, 0x00, 0x00, 0x00, 0x6d, 0x70, 0x34, 0x31,
 ])
 
-describe('@platform-modules/uploads/magic-bytes', () => {
+describe('@openprim/uploads/magic-bytes', () => {
   it('accepts real JPEG/PNG/WebP/AVIF/GIF headers', () => {
     expect(detectMimeFromMagicBytes(JPEG_HEADER)).toBe('image/jpeg')
     expect(detectMimeFromMagicBytes(PNG_HEADER)).toBe('image/png')

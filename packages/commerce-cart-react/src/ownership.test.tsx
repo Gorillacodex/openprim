@@ -2,8 +2,8 @@ import { StrictMode, useLayoutEffect, type ReactNode } from 'react'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { cartReduce, type CartAction } from '@platform-modules/commerce-cart'
-import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@platform-modules/commerce-cart/ownership'
+import { cartReduce, type CartAction } from '@openprim/commerce-cart'
+import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@openprim/commerce-cart/ownership'
 import { OwnedCartProvider, useOwnedCart, reviveOwnedCart, OwnedCartBindingError, isOwnedCartBindingError,
   type OwnedCartBrowserClient } from './ownership.js'
 

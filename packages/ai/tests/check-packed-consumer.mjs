@@ -21,7 +21,7 @@ try {
     '--out-dir', join(stagedPackage, 'dist')], { cwd: packageRoot, stdio: 'inherit' })
   const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', workspace],
     { cwd: stagedPackage, encoding: 'utf8' }))
-  const artifact = Array.isArray(packed) ? packed[0] : packed['@platform-modules/ai']
+  const artifact = Array.isArray(packed) ? packed[0] : packed['@openprim/ai']
   if (!artifact?.filename || !artifact?.integrity) throw new Error('npm pack omitted artifact metadata')
   const manifest = JSON.parse(readFileSync(join(stagedPackage, 'package.json'), 'utf8'))
   if (manifest.dependencies?.['@google/genai'] || manifest.peerDependencies?.['@google/genai']) {
@@ -35,7 +35,7 @@ try {
       }
     }
   }
-  const installed = join(workspace, 'node_modules', '@platform-modules', 'ai')
+  const installed = join(workspace, 'node_modules', '@openprim', 'ai')
   mkdirSync(installed, { recursive: true })
   execFileSync('tar', ['-xzf', join(workspace, artifact.filename), '--strip-components=1', '-C', installed])
   copyFileSync(join(packageRoot, 'tests', 'fixtures', 'generation-consumer.ts'), join(workspace, 'consumer.ts'))

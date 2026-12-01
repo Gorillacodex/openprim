@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import * as contract from '@platform-modules/commerce-orders/contract'
-import * as root from '@platform-modules/commerce-orders'
-import * as returns from '@platform-modules/commerce-orders/returns'
+import * as contract from '@openprim/commerce-orders/contract'
+import * as root from '@openprim/commerce-orders'
+import * as returns from '@openprim/commerce-orders/returns'
 
 const original = { ...root, ...returns }
 assert.equal(contract.ORDER_STATUSES, root.ORDER_STATUSES)

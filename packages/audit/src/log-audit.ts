@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { auditLog } from './schema.js'
 import type { AuditSchema } from './schema.js'
 import type { AuditEvent, LogAuditResult } from './types.js'

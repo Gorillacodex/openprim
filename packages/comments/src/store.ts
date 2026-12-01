@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { assertCanModerate, assertCanModify } from './authz.js'
 import { clampLimit, decodeCursor, encodeCursor, type Keyset } from './cursor.js'
 import { deriveCreatedAt } from './derive.js'

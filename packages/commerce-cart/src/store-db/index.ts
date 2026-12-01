@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import type { Querier, PostgresTransaction, TransactionalDatabase } from '@platform-modules/db'
+import type { Querier, PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { MixedCurrencyError } from '../errors.js'
 import { cartReduce } from '../reduce.js'
 import type { CartStore } from '../store.js'

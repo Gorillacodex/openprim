@@ -1,6 +1,6 @@
 import { and, eq, gt, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import { generateOpaqueToken, hashToken } from '@platform-modules/util/tokens'
+import type { Querier } from '@openprim/db'
+import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import { authUsers, userSessions } from './schema.js'
 import { signSession, ACCESS_TOKEN_TTL_SECS } from './session.js'
 

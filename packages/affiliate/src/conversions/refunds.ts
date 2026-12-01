@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { ProgramConversionError } from './errors.js'
 import type { ConversionRow } from './rows.js'
 import { programConversionLine } from './tables.js'

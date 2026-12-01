@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { parseConsent } from '@platform-modules/content/privacy'
+import { parseConsent } from '@openprim/content/privacy'
 import {
   useConsent,
   createLocalStorageConsentStorage,

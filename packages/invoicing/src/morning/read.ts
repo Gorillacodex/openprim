@@ -1,4 +1,4 @@
-import { parsePayoutAmount } from '@platform-modules/billing/payouts'
+import { parsePayoutAmount } from '@openprim/billing/payouts'
 import type { InvoiceDocumentReader, InvoiceDocumentReadRequest } from '../documents/types.js'
 import type { InvoiceDocumentResult } from '../types.js'
 import type { MorningCredentials } from './types.js'

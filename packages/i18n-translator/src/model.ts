@@ -1,4 +1,4 @@
-import type { FallbackChainEntry } from '@platform-modules/ai'
+import type { FallbackChainEntry } from '@openprim/ai'
 
 export interface SourceTextProvider {
   getSourceText(args: {

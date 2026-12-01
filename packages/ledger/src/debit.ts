@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { appendEntry } from './append.js'
 import { getBalance, guardedDebitUpdate } from './balance.js'
 import { InsufficientBalanceError } from './errors.js'

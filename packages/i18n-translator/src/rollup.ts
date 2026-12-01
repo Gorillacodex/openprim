@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import { translationValue, type I18nContentSchema } from '@platform-modules/i18n-content'
+import type { Querier } from '@openprim/db'
+import { translationValue, type I18nContentSchema } from '@openprim/i18n-content'
 import type {
   EntityTranslationStatus,
   GetEntityTranslationStatusArgs,

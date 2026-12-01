@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { and, eq, getTableColumns, gte, sql } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 import type { LedgerSchema } from './schema.js'

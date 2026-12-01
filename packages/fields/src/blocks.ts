@@ -1,5 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import type { TransactionIdentity } from '@platform-modules/db'
+import type { TransactionIdentity } from '@openprim/db'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import {
   assertActiveFieldsTransaction,

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq, sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { priceTaxedLines } from '@platform-modules/tax/line-pricing'
+import { withTransactionIdentity } from '@openprim/db'
+import { priceTaxedLines } from '@openprim/tax/line-pricing'
 import { createOrder, assertOrderIntegrity, getOrderById, listOrders, pushSchema,
-  order, orderLine, ordersSchema, vendorSplit } from '@platform-modules/commerce-orders'
+  order, orderLine, ordersSchema, vendorSplit } from '@openprim/commerce-orders'
 import { startNativeProofDatabase } from './native-financial-proof-db.mjs'
 
 const buyer = crypto.randomUUID(), sellerA = crypto.randomUUID(), sellerB = crypto.randomUUID()

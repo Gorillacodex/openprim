@@ -4,16 +4,16 @@ The root entrypoint provides the existing signed-delta journal and guarded debit
 
 ## Monetary accounts
 
-`@platform-modules/ledger/accounts` keeps one immutable identity for each owner, purpose and currency. A seller's proceeds, an affiliate's cash earnings and a customer's referral credit can therefore use different accounts even when their owner is the same person.
+`@openprim/ledger/accounts` keeps one immutable identity for each owner, purpose and currency. A seller's proceeds, an affiliate's cash earnings and a customer's referral credit can therefore use different accounts even when their owner is the same person.
 
 Each account delegates balance changes to the existing journal and `wallet_vesting` projection. Account metadata identifies original earnings, capped reversals and spending reservations. It does not maintain another competing account-balance column.
 
 ```ts
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import {
   accountsDbSchema, pushAccountsSchema, openAccount, creditAccount,
   getAccountBalance, reserveAccountFunds, consumeAccountReservation,
-} from '@platform-modules/ledger/accounts'
+} from '@openprim/ledger/accounts'
 
 const db = createPgliteClient({ schema: accountsDbSchema })
 await pushAccountsSchema(db) // Explicit setup, never an import-time side effect.
@@ -42,7 +42,7 @@ PGlite is convenient for local examples and single-connection tests. Real conten
 
 ## Financial guarantees and responsibilities
 
-Account operations require an authentic active transaction from `@platform-modules/db`; reads require the matching account ID and owner reference. The authenticated application supplies the owner and business authorization. Never accept a client-selected owner, earning amount or eligibility event without checking its domain authority.
+Account operations require an authentic active transaction from `@openprim/db`; reads require the matching account ID and owner reference. The authenticated application supplies the owner and business authorization. Never accept a client-selected owner, earning amount or eligibility event without checking its domain authority.
 
 Amounts are positive bigint minor units, bounded to signed 64-bit storage. Currency is explicit and cannot be changed on an account. There is no implicit currency conversion or legacy-balance migration. A credit account is not convertible into a cash account by reopening it.
 

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import type { Order, OrderLine } from '@platform-modules/commerce-orders'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+import type { Order, OrderLine } from '@openprim/commerce-orders'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import type {
   ChargeRequest,
   ChargeResult,
@@ -9,13 +9,13 @@ import type {
   PaymentProvider,
   RefundRequest,
   RefundResult,
-} from '@platform-modules/billing'
+} from '@openprim/billing'
 import type {
   FulfillmentDbSchema,
   FulfillmentNotification,
   FulfillmentPorts,
   StorageAdapter,
-} from '@platform-modules/commerce-fulfillment'
+} from '@openprim/commerce-fulfillment'
 import type pg from 'pg'
 
 export type FakeProviderMode =

@@ -1,5 +1,5 @@
 import { and, asc, eq, exists, lte, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { jobsTable, requeueAfterFailure, type JobRow } from '../db-poll.js'
 import { jobLeasesTable, type LeasedJobsSchema } from './schema.js'
 import type { RecoverJobLeasesInput } from './types.js'

@@ -1,5 +1,5 @@
 // packages/commerce-cart-react/src/revive.ts
-import type { Cart, CartLine, PriceSnapshot } from '@platform-modules/commerce-cart'
+import type { Cart, CartLine, PriceSnapshot } from '@openprim/commerce-cart'
 import { CartWireError } from './errors.js'
 
 function asObject(v: unknown, ctx: string): Record<string, unknown> {

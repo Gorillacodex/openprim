@@ -4,7 +4,7 @@ Headless, owner-scoped program participation over injected authenticated server 
 No browser earnings, account funding, destination verification or payout approval logic.
 
 ```tsx
-import { ProgramProvider, usePrograms } from '@platform-modules/affiliate-react'
+import { ProgramProvider, usePrograms } from '@openprim/affiliate-react'
 
 function ProgramControls() {
   const state = usePrograms()

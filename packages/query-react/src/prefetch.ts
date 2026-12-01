@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { useQueryClient, type QueryClient, type FetchQueryOptions, type QueryKey, type DefaultError } from '@tanstack/react-query'
-import { createPreloader, PreloadError, type Preloader, type PreloadTask } from '@platform-modules/util/preload'
-import { createPreloadIntent, type PreloadIntentOptions } from '@platform-modules/util/preload/browser'
+import { createPreloader, PreloadError, type Preloader, type PreloadTask } from '@openprim/util/preload'
+import { createPreloadIntent, type PreloadIntentOptions } from '@openprim/util/preload/browser'
 
 export interface PrefetchIntentHandlers {
   onPointerEnter(): void

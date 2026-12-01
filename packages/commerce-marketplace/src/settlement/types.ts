@@ -1,5 +1,5 @@
-import type { Address } from '@platform-modules/commerce-fulfillment'
-import type { ShippingService } from '@platform-modules/commerce-fulfillment/shipping'
+import type { Address } from '@openprim/commerce-fulfillment'
+import type { ShippingService } from '@openprim/commerce-fulfillment/shipping'
 import type { VendorStatus } from '../types.js'
 
 export interface SellerSettlementRule {

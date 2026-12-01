@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/marketing",
-  "version": "0.1.3",
+  "name": "@openprim/marketing",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -44,12 +48,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/mail": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@openprim/mail": "workspace:^"
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/mail": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/mail": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
     "typescript": "catalog:",

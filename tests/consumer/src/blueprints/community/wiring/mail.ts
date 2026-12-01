@@ -1,14 +1,14 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/mail`.
+ * community blueprint · wiring seam for `@openprim/mail`.
  *
  * wrap a capture adapter in createMail. In THIS blueprint mail is
- * consumed indirectly — it backs the 'email' channel of `@platform-modules/notifications` (see
+ * consumed indirectly — it backs the 'email' channel of `@openprim/notifications` (see
  * wiring/notifications.ts), proving notifications composes ABOVE mail rather than beside it. The
  * capture array lets the composition test assert an email was actually emitted past both gates.
  *
  * (Structurally identical to saas-admin/wiring/mail.ts — another two-blueprint convergence signal.)
  */
-import { createMail, type MailAdapter, type MailMessage } from '@platform-modules/mail'
+import { createMail, type MailAdapter, type MailMessage } from '@openprim/mail'
 
 export type CaptureMail = {
   mail: ReturnType<typeof createMail>

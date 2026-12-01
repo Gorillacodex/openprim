@@ -9,7 +9,7 @@ import {
   MixedCurrencyError,
 } from './index.js'
 
-describe('@platform-modules/commerce-cart public barrel', () => {
+describe('@openprim/commerce-cart public barrel', () => {
   it('exports every named core symbol', () => {
     expect(typeof applyToCart).toBe('function')
     expect(typeof cartReduce).toBe('function')

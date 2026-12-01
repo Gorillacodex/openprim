@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
-import { accountsDbSchema, type AccountsDbSchema } from '@platform-modules/ledger/accounts'
+import { accountsDbSchema, type AccountsDbSchema } from '@openprim/ledger/accounts'
 import { order, orderLine, refundIntent, ordersSchema, type OrdersSchema } from '../schema.js'
 import type { OrderFinanceRefundState } from './types.js'
 

@@ -14,7 +14,7 @@
  * difference between a private payout notice and a public broadcast. Getting it wrong leaks one
  * seller's revenue to every connected client — exactly the trust-boundary the hard floor protects.
  */
-import type { RealtimeEvent } from '@platform-modules/realtime'
+import type { RealtimeEvent } from '@openprim/realtime'
 
 export type OrderSettledPayload = {
   orderId: string

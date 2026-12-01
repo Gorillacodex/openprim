@@ -1,6 +1,6 @@
 # i18n consumer integration harness
 
-## Pattern 1 (DEFAULT) — per-locale SSR routing via `@platform-modules/i18n` core (framework-free)
+## Pattern 1 (DEFAULT) — per-locale SSR routing via `@openprim/i18n` core (framework-free)
 
 Most sites (including pure Astro, no React) should use this. SEO-correct: each locale is a real URL (`/`, `/en/`).
 
@@ -8,9 +8,9 @@ On the server:
 
 ```astro
 ---
-import { resolveLocale, t } from '@platform-modules/i18n';
-import { dir } from '@platform-modules/i18n/rtl';
-import { parseLocalePath, buildLocalePath } from '@platform-modules/i18n/routing';
+import { resolveLocale, t } from '@openprim/i18n';
+import { dir } from '@openprim/i18n/rtl';
+import { parseLocalePath, buildLocalePath } from '@openprim/i18n/routing';
 import { i18n } from '../messages';
 
 const locale = resolveLocale(i18n, Astro.request); // path → cookie → Accept-Language → default
@@ -27,13 +27,13 @@ const { rest } = parseLocalePath(Astro.url.pathname, i18n.locales);
 ```
 
 - `resolveLocale(i18n, Astro.request)` — path → cookie → Accept-Language → default.
-- Set `<html lang={locale} dir={dir(locale)}>` using `@platform-modules/i18n/rtl`.
-- Build locale-aware links with `parseLocalePath` + `buildLocalePath(locale, rest, defaultLocale)` from `@platform-modules/i18n/routing`. Derive `rest` via `parseLocalePath(Astro.url.pathname, i18n.locales)` first — `parseLocalePath` strips the current locale segment; passing the raw pathname would double-prefix (e.g. `/en/en/about`). A language switcher is just `<a href={...}>` to the other locale's URL — a full SSR navigation re-renders everything in the new locale. No React required.
+- Set `<html lang={locale} dir={dir(locale)}>` using `@openprim/i18n/rtl`.
+- Build locale-aware links with `parseLocalePath` + `buildLocalePath(locale, rest, defaultLocale)` from `@openprim/i18n/routing`. Derive `rest` via `parseLocalePath(Astro.url.pathname, i18n.locales)` first — `parseLocalePath` strips the current locale segment; passing the raw pathname would double-prefix (e.g. `/en/en/about`). A language switcher is just `<a href={...}>` to the other locale's URL — a full SSR navigation re-renders everything in the new locale. No React required.
 - Render text server-side with `t(i18n, locale, key, vars)`.
 
 **Verified:** `/` renders Hebrew (`שלום, Dana`), `<html dir="rtl">`; `/en/` renders English (`Hello, Dana`), `<html dir="ltr">`.
 
-## Pattern 2 — `@platform-modules/i18n-react` context kit (within-island reactivity ONLY)
+## Pattern 2 — `@openprim/i18n-react` context kit (within-island reactivity ONLY)
 
 Use when a single React island needs to switch locale live without navigation (e.g. a self-contained widget).
 

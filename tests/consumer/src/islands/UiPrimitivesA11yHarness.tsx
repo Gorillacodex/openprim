@@ -13,7 +13,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@platform-modules/ui-primitives/radix'
+} from '@openprim/ui-primitives/radix'
 
 export type HarnessMode = 'clean' | 'bad'
 

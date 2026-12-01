@@ -1,6 +1,18 @@
 # Consuming OpenPrim packages
 
-Packages use the `@platform-modules` scope. Check your registry for the version you intend to install. Install the packages and providers your application uses.
+## Install from npm
+
+After the release, install the primitives your application uses from the public npm registry. For example, add the localization package at version `0.1.0`.
+
+```sh
+npm install @openprim/i18n@0.1.0
+```
+
+```ts
+import { formatCurrency } from '@openprim/i18n/format'
+
+formatCurrency('en-US', 1234.50, 'USD')
+```
 
 ## Develop from source
 
@@ -8,7 +20,7 @@ Clone the repository, install dependencies, and build the package and its worksp
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec turbo run build --filter=@platform-modules/i18n...
+pnpm exec turbo run build --filter=@openprim/i18n...
 ```
 
 Within this repository, declare packages as workspace dependencies.
@@ -16,7 +28,7 @@ Within this repository, declare packages as workspace dependencies.
 ```json
 {
   "dependencies": {
-    "@platform-modules/i18n": "workspace:^"
+    "@openprim/i18n": "workspace:^"
   }
 }
 ```
@@ -24,3 +36,5 @@ Within this repository, declare packages as workspace dependencies.
 ## Integrate a package
 
 Use the entry points listed in the package’s `exports` field. Select the adapter for your provider or runtime and install its peers. Your application supplies configuration, connects storage, and mounts routes.
+
+For the UI package, choose a Radix or Astryx entry point and install its peers. [UI primitives installation](../packages/ui-primitives/README.md)

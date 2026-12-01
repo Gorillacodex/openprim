@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-cart-react",
+  "name": "@openprim/commerce-cart-react",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -28,7 +32,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-cart": "workspace:^"
+    "@openprim/commerce-cart": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

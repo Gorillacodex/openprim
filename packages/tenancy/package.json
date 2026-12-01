@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/tenancy",
-  "version": "0.0.8",
+  "name": "@openprim/tenancy",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -40,7 +44,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
@@ -51,7 +55,7 @@
     }
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { Principal } from '@platform-modules/auth'
+import type { Principal } from '@openprim/auth'
 import type { AuthClient } from './client.js'
 import { AuthProviderError } from './errors.js'
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { eq, sql } from 'drizzle-orm'
 import { integer, pgTable, text, uuid } from 'drizzle-orm/pg-core'
-import { pushSchema as pushPromotionsSchema } from '@platform-modules/commerce-promotions'
-import { pushPromotionLifecycleSchema } from '@platform-modules/commerce-promotions/lifecycle'
-import { createProgramLink, recordProgramClick } from '@platform-modules/affiliate/programs'
-import { welcomeDbSchema, pushWelcomeSchema } from '@platform-modules/affiliate/welcome'
+import { pushSchema as pushPromotionsSchema } from '@openprim/commerce-promotions'
+import { pushPromotionLifecycleSchema } from '@openprim/commerce-promotions/lifecycle'
+import { createProgramLink, recordProgramClick } from '@openprim/affiliate/programs'
+import { welcomeDbSchema, pushWelcomeSchema } from '@openprim/affiliate/welcome'
 import { schema as conversionSchema, prepare, users, fraudHost, addUser, rows } from './conversion-proof-source.mjs'
 
 export const signup = pgTable('welcome_proof_signup', {

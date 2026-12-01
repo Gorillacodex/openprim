@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { AnyFieldDefinition, FieldGroup } from '@platform-modules/fields'
+import type { AnyFieldDefinition, FieldGroup } from '@openprim/fields'
 import { COMPLETE_FIELD_TYPES, FieldDefinitionListBuilder, FieldGroupDefinitionBuilder } from './definition-builder.js'
 
 const text: AnyFieldDefinition = { key:'title', name:'title', label:'Title', type:'text', settings:{} }

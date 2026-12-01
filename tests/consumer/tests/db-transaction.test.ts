@@ -1,5 +1,5 @@
-import { getTransactionIdentity, type Transaction } from '@platform-modules/db'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { getTransactionIdentity, type Transaction } from '@openprim/db'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { describe, expect, it } from 'vitest'
 
 type ContentSchema = { content: unknown }

@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-orders",
-  "version": "0.3.5",
+  "name": "@openprim/commerce-orders",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -36,16 +40,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/billing": "workspace:^",
-    "@platform-modules/db": "workspace:^"
+    "@openprim/billing": "workspace:^",
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
-    "@platform-modules/billing": "workspace:*",
-    "@platform-modules/db": "workspace:*",
+    "@openprim/billing": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "@tooling/pg-template": "workspace:^",
@@ -59,7 +63,7 @@
     "vitest": "catalog:"
   },
   "optionalDependencies": {
-    "@platform-modules/ledger": "workspace:^",
-    "@platform-modules/tax": "workspace:^"
+    "@openprim/ledger": "workspace:^",
+    "@openprim/tax": "workspace:^"
   }
 }

@@ -1,7 +1,7 @@
 import { sql, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { hashToken } from '@platform-modules/util/tokens'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { hashToken } from '@openprim/util/tokens'
 import {
   issueServiceToken,
   listServiceTokensForUser,

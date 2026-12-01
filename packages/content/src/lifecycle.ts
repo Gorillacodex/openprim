@@ -1,5 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import type { D1Client, D1PreparedContribution } from '@platform-modules/db/sqlite/d1'
+import type { D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { authorizeContentAction, ContentAuthorizationError, type ContentPrincipal } from './authz.js'
 import { ContentHierarchyError, preparePermanentContentDelete, validateContentParent, type ContentPermanentDeletePlan } from './hierarchy.js'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'

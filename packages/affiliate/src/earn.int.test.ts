@@ -4,8 +4,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { sql, eq } from 'drizzle-orm'
-import { ledgerEntries } from '@platform-modules/ledger'
-import { getVesting, ledgerEntryVesting } from '@platform-modules/ledger/vesting'
+import { ledgerEntries } from '@openprim/ledger'
+import { getVesting, ledgerEntryVesting } from '@openprim/ledger/vesting'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import {
   createUser,
@@ -18,7 +18,7 @@ import type { FraudAdapter } from './fraud/types.js'
 import type { CommissionPolicy } from './commission.js'
 import { computeAffiliateCommission, resolveAffiliateTierPct } from './commission.js'
 import type { ReferralSettings } from './settings.js'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import type { HarnessSchema } from './test/harness-schema.js'
 
 let testDb: TestDb

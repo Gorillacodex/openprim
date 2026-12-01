@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { bigint, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import { pushAccountsSchema } from '@platform-modules/ledger/accounts'
-import { pushProgramsSchema } from '@platform-modules/affiliate/programs'
-import { programConversionsSchema, pushProgramConversionsSchema } from '@platform-modules/affiliate/conversions'
+import { pushAccountsSchema } from '@openprim/ledger/accounts'
+import { pushProgramsSchema } from '@openprim/affiliate/programs'
+import { programConversionsSchema, pushProgramConversionsSchema } from '@openprim/affiliate/conversions'
 
 export const users = pgTable('conversion_proof_user', {
   id: uuid('id').primaryKey(), phoneIndex: text('phone_index'), emailIndex: text('email_index'),

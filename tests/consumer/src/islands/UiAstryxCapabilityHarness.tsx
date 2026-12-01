@@ -1,4 +1,4 @@
-import { Button, TextInput } from '@platform-modules/ui-primitives/astryx'
+import { Button, TextInput } from '@openprim/ui-primitives/astryx'
 
 export default function UiAstryxCapabilityHarness() {
   return (

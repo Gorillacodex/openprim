@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { I18nContentError, isI18nContentError } from './errors.js'
 import {
   getDefaultLocale,

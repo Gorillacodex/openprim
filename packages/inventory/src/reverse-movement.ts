@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Database, PostgresTransaction } from '@platform-modules/db'
+import type { Database, PostgresTransaction } from '@openprim/db'
 import { MovementNotFoundError } from './errors.js'
 import type { InventorySchema } from './schema.js'
 import type { Movement, MovementResult } from './types.js'

@@ -1,5 +1,5 @@
 import { and, eq, gt, sql } from 'drizzle-orm'
-import type { PostgresTransaction, Querier } from '@platform-modules/db'
+import type { PostgresTransaction, Querier } from '@openprim/db'
 import { jobsTable, type JobRow } from '../db-poll.js'
 import { jobLeasesTable, type LeasedJobsSchema } from './schema.js'
 import type { JobLease, JobLeaseTarget } from './types.js'

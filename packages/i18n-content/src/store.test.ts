@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { and, eq, sql } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { InvalidFieldKeyError, UnknownLocaleError } from './errors.js'
 import { upsertLanguage } from './languages.js'
 import { pushSchema } from './migrate.js'

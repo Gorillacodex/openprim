@@ -1,4 +1,4 @@
-import type { Principal, SignInCredentials } from '@platform-modules/auth'
+import type { Principal, SignInCredentials } from '@openprim/auth'
 
 /** Minimal sign-up payload; host routes may extend with additional fields. */
 export type SignUpInput = { email: string; password: string }

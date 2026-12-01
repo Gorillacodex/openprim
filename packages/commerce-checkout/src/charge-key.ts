@@ -1,4 +1,4 @@
-import { idempotencyKey } from '@platform-modules/billing'
+import { idempotencyKey } from '@openprim/billing'
 import { CheckoutValidationError } from './errors.js'
 
 const UUID_RE =

@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-checkout",
-  "version": "0.2.2",
+  "name": "@openprim/commerce-checkout",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -40,13 +44,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/billing": "workspace:^",
-    "@platform-modules/commerce-cart": "workspace:^",
-    "@platform-modules/commerce-catalog": "workspace:^",
-    "@platform-modules/commerce-fulfillment": "workspace:^",
-    "@platform-modules/commerce-orders": "workspace:^",
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/tax": "workspace:^"
+    "@openprim/billing": "workspace:^",
+    "@openprim/commerce-cart": "workspace:^",
+    "@openprim/commerce-catalog": "workspace:^",
+    "@openprim/commerce-fulfillment": "workspace:^",
+    "@openprim/commerce-orders": "workspace:^",
+    "@openprim/db": "workspace:^",
+    "@openprim/tax": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -68,10 +72,10 @@
     "@standard-schema/spec": "catalog:"
   },
   "optionalDependencies": {
-    "@platform-modules/affiliate": "workspace:^",
-    "@platform-modules/commerce-inventory": "workspace:^",
-    "@platform-modules/commerce-promotions": "workspace:^",
-    "@platform-modules/jobs": "workspace:^",
-    "@platform-modules/ledger": "workspace:^"
+    "@openprim/affiliate": "workspace:^",
+    "@openprim/commerce-inventory": "workspace:^",
+    "@openprim/commerce-promotions": "workspace:^",
+    "@openprim/jobs": "workspace:^",
+    "@openprim/ledger": "workspace:^"
   }
 }

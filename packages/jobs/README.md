@@ -7,7 +7,7 @@ delivery or authenticate HTTP requests.
 
 ## Optional database leases
 
-`@platform-modules/jobs/db-poll/leases` composes the existing native database poller with
+`@openprim/jobs/db-poll/leases` composes the existing native database poller with
 renewable worker ownership and expired-attempt recovery. Register `leasedJobsSchema`, install
 the original jobs table, then run `pushJobLeasesSchema` during explicit database setup.
 It adds only `job_lease`; original job storage and old entrypoints are unchanged. Imports of

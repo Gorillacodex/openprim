@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
-import { order, orderLine, recordStep, type Actor } from '@platform-modules/commerce-orders'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
+import { order, orderLine, recordStep, type Actor } from '@openprim/commerce-orders'
 import { createShipment } from '../physical/shipment.js'
 import { fulfillmentLineStepId } from '../line-step.js'
 import { shipment } from '../schema.js'

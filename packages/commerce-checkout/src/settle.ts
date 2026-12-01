@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm'
-import { fulfillOrder } from '@platform-modules/commerce-fulfillment'
+import { fulfillOrder } from '@openprim/commerce-fulfillment'
 import {
   getOrderById,
   order as orderTable,
   markPaid,
   type Order,
   type OrdersSchema,
-} from '@platform-modules/commerce-orders'
-import type { PostgresTransaction } from '@platform-modules/db'
+} from '@openprim/commerce-orders'
+import type { PostgresTransaction } from '@openprim/db'
 import { FulfillmentIncompleteError, OrderNotChargeableError } from './errors.js'
 import type { CheckoutDeps } from './types.js'
 

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { ordersSchema } from '@platform-modules/commerce-orders'
+import { ordersSchema } from '@openprim/commerce-orders'
 import {
   check,
   integer,

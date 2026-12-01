@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import Stripe from 'stripe'
-import { readOriginalStripeCharge, isStripeChargeReadError } from '@platform-modules/billing/stripe'
+import { readOriginalStripeCharge, isStripeChargeReadError } from '@openprim/billing/stripe'
 
 const original = { chargeKey: 'charge:11111111-1111-4111-8111-111111111111', providerRef: null,
   amountMinor: 7300n, currency: 'EUR', livemode: false }

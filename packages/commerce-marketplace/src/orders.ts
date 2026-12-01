@@ -1,6 +1,6 @@
-import type { Querier } from '@platform-modules/db'
-import type { Actor, Order, OrderListFilter, OrdersSchema, Page } from '@platform-modules/commerce-orders'
-import { listOrders } from '@platform-modules/commerce-orders'
+import type { Querier } from '@openprim/db'
+import type { Actor, Order, OrderListFilter, OrdersSchema, Page } from '@openprim/commerce-orders'
+import { listOrders } from '@openprim/commerce-orders'
 import { requireVendorForActor } from './authz.js'
 import type { MarketplaceDbSchema } from './schema.js'
 

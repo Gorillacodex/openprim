@@ -4,7 +4,7 @@ Exact discount calculation and quota enforcement, with opt-in recipient-bound ma
 
 ## Pure computation
 
-Import `validatePromo` and `applyPromo` from `@platform-modules/commerce-promotions`. Discount amounts are bigint minor units, with explicit currency and funding. Classification comes from the consumer's authoritative catalog/cart mapping. Missing scope data does not match. The core does not import a cart, catalog, authentication, payment provider or framework.
+Import `validatePromo` and `applyPromo` from `@openprim/commerce-promotions`. Discount amounts are bigint minor units, with explicit currency and funding. Classification comes from the consumer's authoritative catalog/cart mapping. Missing scope data does not match. The core does not import a cart, catalog, authentication, payment provider or framework.
 
 ## Managed promotions and checkout lifecycle
 
@@ -13,7 +13,7 @@ import {
   createPromotion, reservePromotion, commitPromotion, reconcilePromotion,
   promotionLifecycleSchema, pushPromotionLifecycleSchema,
   type PromotionCheckoutReader,
-} from '@platform-modules/commerce-promotions/lifecycle'
+} from '@openprim/commerce-promotions/lifecycle'
 
 // Register the module's schema in the host's combined schema and migrations.
 // The host authenticates the caller and derives this namespace; do not accept it from JSON.

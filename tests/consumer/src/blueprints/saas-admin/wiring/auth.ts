@@ -1,12 +1,12 @@
 /**
- * saas-admin blueprint · wiring seam for `@platform-modules/auth`.
+ * saas-admin blueprint · wiring seam for `@openprim/auth`.
  *
  * this file ONLY instantiates auth's real exports with a
  * consumer-side fake engine. A real host injects a JWT/DB-backed AuthEngine; the blueprint proves
  * the SEAM — getSession reads a bearer/cookie token, the engine resolves it to a Principal, and
  * requirePermission gates on that Principal's capabilities. Nothing here is product logic.
  */
-import type { AuthEngine, Principal } from '@platform-modules/auth'
+import type { AuthEngine, Principal } from '@openprim/auth'
 
 /** Thrown by engine methods this worked example deliberately does not exercise. */
 function outsideBlueprint(method: string): never {

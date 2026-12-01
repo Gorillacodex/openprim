@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { describe, expect, it } from 'vitest'
 import { debitWithRead } from './debit-with-read.js'
 import {

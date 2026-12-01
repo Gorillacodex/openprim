@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { getProductById, product, setVariantPrices } from '@platform-modules/commerce-catalog'
-import { replaceProductVariants, type VariantInput } from '@platform-modules/commerce-catalog/variants'
+import { getProductById, product, setVariantPrices } from '@openprim/commerce-catalog'
+import { replaceProductVariants, type VariantInput } from '@openprim/commerce-catalog/variants'
 import { startPg } from './pg-harness.js'
 
 function deferred() {

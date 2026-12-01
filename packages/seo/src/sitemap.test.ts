@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildUrlEntry, renderSitemapIndex, renderUrlSet } from './sitemap.js'
 
-describe('@platform-modules/seo/sitemap', () => {
+describe('@openprim/seo/sitemap', () => {
   it('renderSitemapIndex emits valid XML with entity-escaped loc values', () => {
     const xml = renderSitemapIndex([
       { loc: 'https://example.com/sitemap-posts.xml', lastmod: '2026-06-01' },

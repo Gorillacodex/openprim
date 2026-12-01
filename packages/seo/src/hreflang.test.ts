@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildHrefLangs, LOCALE_BCP47 } from './hreflang.js'
 
-describe('@platform-modules/seo/hreflang', () => {
+describe('@openprim/seo/hreflang', () => {
   it('buildHrefLangs emits x-default and per-locale BCP47 tags', () => {
     const links = buildHrefLangs(['en', 'he'], 'he', (locale) => `https://shop.test/${locale}/deals`)
     expect(links).toEqual(

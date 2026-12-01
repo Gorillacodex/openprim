@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import type { CatalogFilter, Page, Product } from '@platform-modules/commerce-catalog'
+import type { CatalogFilter, Page, Product } from '@openprim/commerce-catalog'
 import { CatalogProvider } from './CatalogProvider.js'
 import { useProductList } from './useProductList.js'
 import type { CatalogClient } from './client.js'

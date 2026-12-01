@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Cart, CartLine } from '@platform-modules/commerce-cart'
+import type { Cart, CartLine } from '@openprim/commerce-cart'
 import { CartProvider } from './CartProvider.js'
 import { useCart } from './useCart.js'
 

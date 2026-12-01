@@ -1,6 +1,6 @@
-import type { MailAdapter } from '@platform-modules/mail'
-import { createMail } from '@platform-modules/mail'
-import { hashToken, verifyToken } from '@platform-modules/util/tokens'
+import type { MailAdapter } from '@openprim/mail'
+import { createMail } from '@openprim/mail'
+import { hashToken, verifyToken } from '@openprim/util/tokens'
 
 export type OtpRecord = {
   codeHash: string

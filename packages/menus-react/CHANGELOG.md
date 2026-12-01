@@ -1,37 +1,43 @@
-# @platform-modules/menus-react
+# @openprim/menus-react
 
-## 0.0.6
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
 
-- @platform-modules/menus@0.0.6
+## Before the npm release
 
-## 0.0.5
+### 0.0.6
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/menus@0.0.5
+- `menus` (0.0.6)
 
-## 0.0.4
+### 0.0.5
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/menus@0.0.4
+- `menus` (0.0.5)
 
-## 0.0.3
+### 0.0.4
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/menus@0.0.3
+- `menus` (0.0.4)
 
-## 0.0.2
+### 0.0.3
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/menus@0.0.2
+- `menus` (0.0.3)
 
-## 0.0.1
+### 0.0.2
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/menus@0.0.1
+- `menus` (0.0.2)
+
+### 0.0.1
+
+#### Patch Changes
+
+- `menus` (0.0.1)

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import type { CartAction } from '@platform-modules/commerce-cart'
-import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@platform-modules/commerce-cart/ownership'
+import type { CartAction } from '@openprim/commerce-cart'
+import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@openprim/commerce-cart/ownership'
 import type { OwnedCartBindingError } from './errors.js'
 
 export interface OwnedCartCommand { operationId: string; action: CartAction }

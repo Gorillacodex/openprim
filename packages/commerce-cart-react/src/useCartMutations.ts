@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { cartReduce, type Cart, type CartAction, type PriceSnapshot } from '@platform-modules/commerce-cart'
+import { cartReduce, type Cart, type CartAction, type PriceSnapshot } from '@openprim/commerce-cart'
 import type { CartClient } from './client.js'
 
 export interface CartMutations {

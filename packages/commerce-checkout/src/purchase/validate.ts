@@ -1,6 +1,6 @@
-import type { Address } from '@platform-modules/commerce-fulfillment'
-import type { ManualShipmentCommand, ShipmentRequester } from '@platform-modules/commerce-fulfillment/manual'
-import type { OrderPaymentEvidence, OrderRefundEvidence } from '@platform-modules/commerce-orders/finance'
+import type { Address } from '@openprim/commerce-fulfillment'
+import type { ManualShipmentCommand, ShipmentRequester } from '@openprim/commerce-fulfillment/manual'
+import type { OrderPaymentEvidence, OrderRefundEvidence } from '@openprim/commerce-orders/finance'
 import type { PreparePurchaseInput, PurchaseActor, PurchaseAttributionFacts, PurchaseChange, PurchaseCursor, PurchaseOutcome } from './types.js'
 import { invalid } from './errors.js'
 

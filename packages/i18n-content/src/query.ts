@@ -1,5 +1,5 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { getDefaultLocale } from './languages.js'
 import type { GetTranslationsArgs, GetTranslationsForArgs } from './model.js'
 import { translationValue, type I18nContentSchema } from './schema.js'

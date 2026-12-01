@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ContentEntry, ContentInput, ContentVisibility, EntityRef } from '@platform-modules/content'
+import type { ContentEntry, ContentInput, ContentVisibility, EntityRef } from '@openprim/content'
 import type { ContentClient } from './client.js'
 import { ContentEntryNotSavedError } from './errors.js'
 

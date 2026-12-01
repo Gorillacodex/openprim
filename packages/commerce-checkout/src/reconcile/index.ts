@@ -1,6 +1,6 @@
 import { and, asc, eq, lt } from 'drizzle-orm'
-import { getOrderById, order, type Order, type OrdersSchema } from '@platform-modules/commerce-orders'
-import type { Querier } from '@platform-modules/db'
+import { getOrderById, order, type Order, type OrdersSchema } from '@openprim/commerce-orders'
+import type { Querier } from '@openprim/db'
 import type { CheckoutDeps } from '../types.js'
 
 const DEFAULT_OLDER_THAN_MS = 15 * 60 * 1000

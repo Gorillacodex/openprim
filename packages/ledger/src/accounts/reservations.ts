@@ -1,5 +1,5 @@
 import { and, eq, gte } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@openprim/db'
 import { appendEntry } from '../append.js'
 import { debitWithRead } from '../debit-with-read.js'
 import { walletVesting } from '../vesting-schema.js'

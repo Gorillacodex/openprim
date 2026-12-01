@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { FIELD_TYPES } from '@platform-modules/fields'
+import { FIELD_TYPES } from '@openprim/fields'
 import { FieldsProvider } from './provider.js'
 import type { FieldsClient, ResolvedFieldGroup } from './client.js'
 import { FieldGroupEditor } from './group-editor.js'

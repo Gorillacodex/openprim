@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { FormRenderer } from './FormRenderer.js'
-import type { FormDef } from '@platform-modules/forms'
+import type { FormDef } from '@openprim/forms'
 import type { SubmitFn } from './seams.js'
 
 const form: FormDef = {

@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
 import { auditLog, auditSchema } from './schema.js'
 import type { AuditEvent } from './types.js'
 

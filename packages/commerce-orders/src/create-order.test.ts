@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { createOrder } from './create-order.js'
 import { OrderIntegrityError, OrderValidationError, isOrderIdempotencyConflictError, isOrderIntegrityError, isOrderValidationError } from './errors.js'
 import { assertOrderIntegrity } from './integrity.js'

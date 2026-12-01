@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { ContentEntry } from './model.js'
 import type { ContentSchema } from './schema.js'
 import { list, type ListQuery, type StoreOpts } from './store.js'

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { OrderMigrateError } from './errors.js'
 import type { OrdersSchema } from './schema.js'
 

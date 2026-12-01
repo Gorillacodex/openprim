@@ -1,8 +1,8 @@
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { bigint, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import type { PostgresTransaction } from '@platform-modules/db'
-import { pushAccountsSchema } from '@platform-modules/ledger/accounts'
+import { createPgliteClient } from '@openprim/db/pglite'
+import type { PostgresTransaction } from '@openprim/db'
+import { pushAccountsSchema } from '@openprim/ledger/accounts'
 import { pushProgramsSchema } from '../programs.js'
 import { createPgliteFraudHostStore, hostHarnessTables, usersTable } from './host-store-fixture.js'
 import { programConversionsSchema, pushProgramConversionsSchema,

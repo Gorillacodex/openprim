@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/commerce-catalog`.
+ * commerce blueprint · wiring seam for `@openprim/commerce-catalog`.
  *
  * Host-owned glue: bootstrap catalog tables on a PGlite client and expose a typed
  * Querier handle. Mirrors cms/wiring/content.ts (one client, drizzle schema, migration).
@@ -14,8 +14,8 @@ import {
   type Product,
   type ProductKind,
   type ProductStatus,
-} from '@platform-modules/commerce-catalog'
-import type { TransactionalDatabase } from '@platform-modules/db'
+} from '@openprim/commerce-catalog'
+import type { TransactionalDatabase } from '@openprim/db'
 
 export type CatalogDb = TransactionalDatabase<CatalogSchema>
 

@@ -1,6 +1,6 @@
 import * as drizzle from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import type { SearchProvider } from '@platform-modules/search'
+import type { Querier } from '@openprim/db'
+import type { SearchProvider } from '@openprim/search'
 import { type Actor } from './authz.js'
 import { type ContentSchema } from './schema.js'
 import { visibilityPredicate } from './store.js'

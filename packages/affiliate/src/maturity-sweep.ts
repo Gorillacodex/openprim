@@ -6,8 +6,8 @@
  * Pending→matured promotion consumes ledger/vesting promoteEntries (design §3.4).
  */
 import { sql, eq, and, or, isNull, inArray } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
-import { ledgerEntries, type LedgerSchema } from '@platform-modules/ledger'
+import type { PostgresTransaction } from '@openprim/db'
+import { ledgerEntries, type LedgerSchema } from '@openprim/ledger'
 import {
   promoteEntries,
   recomputeWithdrawable,
@@ -15,7 +15,7 @@ import {
   ledgerEntryVesting,
   walletVesting,
   type VestingSchema,
-} from '@platform-modules/ledger/vesting'
+} from '@openprim/ledger/vesting'
 import { computeMatureAt } from './accrual.js'
 import { affiliateEntriesTable, type AffiliateSchema } from './schema.js'
 

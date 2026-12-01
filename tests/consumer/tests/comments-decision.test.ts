@@ -1,13 +1,13 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
-import type { Querier } from '@platform-modules/db'
-import { commentsSchema, commentsTableSql, getById, type CommentsSchema } from '@platform-modules/comments'
-import { moderate, postModerated } from '@platform-modules/comments/moderation'
-import { decisionModerator, type CommentDecisionModeratorOptions } from '@platform-modules/comments/moderation/decision'
-import { makeSystemOneEvaluationAdapter } from '@platform-modules/ai/systemone-evaluation'
-import { makeMockEvaluationAdapter } from '@platform-modules/ai/mock'
-import { prepareEvaluationQuestions, type AIEvaluationAdapter } from '@platform-modules/ai/evaluation'
+import type { Querier } from '@openprim/db'
+import { commentsSchema, commentsTableSql, getById, type CommentsSchema } from '@openprim/comments'
+import { moderate, postModerated } from '@openprim/comments/moderation'
+import { decisionModerator, type CommentDecisionModeratorOptions } from '@openprim/comments/moderation/decision'
+import { makeSystemOneEvaluationAdapter } from '@openprim/ai/systemone-evaluation'
+import { makeMockEvaluationAdapter } from '@openprim/ai/mock'
+import { prepareEvaluationQuestions, type AIEvaluationAdapter } from '@openprim/ai/evaluation'
 
 const model = { id: 'fixture-evaluator', label: 'Fixture evaluator', capabilities: { evaluate: {
   protocol: 'systemone-evaluation', primitives: ['boolean', 'choice', 'score'] as const, semantics: 'probability-distributions-v1' as const,

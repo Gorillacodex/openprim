@@ -2,8 +2,8 @@ import { sql, and, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, it, vi } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { withTransactionIdentity, type TransactionalDatabase } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { withTransactionIdentity, type TransactionalDatabase } from '@openprim/db'
 import { getSession, UserNotFoundError } from '../index.js'
 import {
   createCustomEngine,
@@ -19,7 +19,7 @@ import {
 } from './index.js'
 import { issueServiceToken, resolveServiceToken } from './service-token.js'
 import { rotateRefreshToken, GRACE_WINDOW_MS } from './refresh.js'
-import { hashToken } from '@platform-modules/util/tokens'
+import { hashToken } from '@openprim/util/tokens'
 import { signSession } from './session.js'
 import { CREATE_AUTH_USERS, CREATE_USER_SESSIONS, CREATE_SERVICE_TOKENS } from './test-ddl.js'
 

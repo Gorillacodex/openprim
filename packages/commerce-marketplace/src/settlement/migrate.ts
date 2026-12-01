@@ -1,6 +1,6 @@
 import { migrateSellerFinancialRecords } from './financial-migrate.js'
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { MarketplaceSchema } from '../schema.js'
 import { safely } from './errors.js'
 

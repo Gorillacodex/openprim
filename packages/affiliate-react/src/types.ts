@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import type { EnrollAffiliateInput, CreateProgramLinkInput, SetProgramLinkActiveInput,
-  ProgramEnrollment, ProgramLinkPage, ProgramLinkCursor } from '@platform-modules/affiliate/programs'
-import type { ProgramConversionPage, ProgramConversionCursor } from '@platform-modules/affiliate/conversions'
-import type { ReferralWelcome } from '@platform-modules/affiliate/welcome'
-import type { ReviewedPayout } from '@platform-modules/affiliate/payouts'
-import type { AccountBalance } from '@platform-modules/ledger/accounts'
+  ProgramEnrollment, ProgramLinkPage, ProgramLinkCursor } from '@openprim/affiliate/programs'
+import type { ProgramConversionPage, ProgramConversionCursor } from '@openprim/affiliate/conversions'
+import type { ReferralWelcome } from '@openprim/affiliate/welcome'
+import type { ReviewedPayout } from '@openprim/affiliate/payouts'
+import type { AccountBalance } from '@openprim/ledger/accounts'
 import type { ProgramBindingError } from './errors.js'
 
 export interface ProgramDisplayPolicy {

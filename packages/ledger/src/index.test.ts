@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest'
 
-describe('@platform-modules/ledger', () => {
+describe('@openprim/ledger', () => {
   it.todo('core exports covered by append/debit/debit-with-read behavioral tests')
 })

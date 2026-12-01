@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { eq, sql } from 'drizzle-orm'
-import { bindReferralOnSignup, isReferralSettingsNotFoundError } from '@platform-modules/affiliate'
-import { createProgramLink } from '@platform-modules/affiliate/programs'
-import { getAdaptersForPoint, resetAdaptersForTest, resetFraudAdapterRegistrationForTest } from '@platform-modules/affiliate/fraud'
+import { bindReferralOnSignup, isReferralSettingsNotFoundError } from '@openprim/affiliate'
+import { createProgramLink } from '@openprim/affiliate/programs'
+import { getAdaptersForPoint, resetAdaptersForTest, resetFraudAdapterRegistrationForTest } from '@openprim/affiliate/fraud'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 import { schema, prepare, users, addUser, fraudHost, rows } from './conversion-proof-source.mjs'
 

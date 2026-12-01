@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { MultipartStorageAdapter } from '@platform-modules/uploads/multipart-storage'
-import { createMemoryMultipartStorage } from '@platform-modules/uploads/multipart-memory'
-import { createMemoryStorage } from '@platform-modules/uploads/storage-memory'
+import type { MultipartStorageAdapter } from '@openprim/uploads/multipart-storage'
+import { createMemoryMultipartStorage } from '@openprim/uploads/multipart-memory'
+import { createMemoryStorage } from '@openprim/uploads/storage-memory'
 
 /** Consumer-owned flow uses only the neutral port. A host would durably record
  * actor, parent, quota reservation and receipts rather than returning these in

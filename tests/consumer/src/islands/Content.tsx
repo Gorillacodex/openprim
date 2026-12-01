@@ -1,4 +1,4 @@
-import { I18nProvider, useLocale, useTranslations } from '@platform-modules/i18n-react';
+import { I18nProvider, useLocale, useTranslations } from '@openprim/i18n-react';
 import { i18n } from '../messages';
 
 function ContentBody() {

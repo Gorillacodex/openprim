@@ -1,5 +1,5 @@
 import { and, eq, isNotNull } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { applyPromo } from '../apply.js'
 import { validatePromo } from '../validate.js'
 import { claimRedemptionQuota } from '../record-redemption.js'

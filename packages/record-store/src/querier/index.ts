@@ -1,5 +1,5 @@
 import { and, desc, eq, lt, or } from 'drizzle-orm'
-import type { Querier, Schema } from '@platform-modules/db'
+import type { Querier, Schema } from '@openprim/db'
 import { clampLimit, decodeCursor, encodeCursor } from '../cursor.js'
 import { deriveStored } from '../derive.js'
 import type { ListFilter, Page, RecordStore, Stored } from '../types.js'

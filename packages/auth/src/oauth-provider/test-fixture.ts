@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { hashToken } from '@platform-modules/util/tokens'
+import type { TransactionalDatabase } from '@openprim/db'
+import { hashToken } from '@openprim/util/tokens'
 import { oauthClients, oauthCodes, oauthProviderCreationSql, oauthProviderMigrationSql, oauthProviderSchema, oauthTokens } from './schema.js'
 import { registerClient } from './index.js'
 

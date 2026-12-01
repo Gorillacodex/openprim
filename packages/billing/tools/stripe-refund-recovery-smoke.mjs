@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import Stripe from 'stripe'
-import { stripe } from '@platform-modules/billing/stripe'
-import { idempotencyKey } from '@platform-modules/billing'
+import { stripe } from '@openprim/billing/stripe'
+import { idempotencyKey } from '@openprim/billing'
 
 // Explicit upstream transport fixture: SDK calls cannot reach a real provider or other host.
 const calls = []

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as promotions from './index.js'
 
-describe('@platform-modules/commerce-promotions public barrel', () => {
+describe('@openprim/commerce-promotions public barrel', () => {
   it('exports every named core symbol', () => {
     for (const name of [
       'PromoValidationError',

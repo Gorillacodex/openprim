@@ -1,4 +1,4 @@
-import type { Order } from '@platform-modules/commerce-orders'
+import type { Order } from '@openprim/commerce-orders'
 import { useOrdersContext } from './OrdersProvider.js'
 import { useAsyncResource } from './useAsyncResource.js'
 

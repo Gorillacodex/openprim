@@ -3,10 +3,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { and, eq, sql } from 'drizzle-orm'
 import { boolean, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core'
-import { withTransactionIdentity } from '@platform-modules/db'
+import { withTransactionIdentity } from '@openprim/db'
 import { inventorySchema, inventoryItem, stockReservation, pushSchema, setInventory, reserve,
-  consume, release, getAvailability, sweepStaleReservations } from '@platform-modules/commerce-inventory'
-import { commitStockReservation, reconcileStockReservation, getStockReservation } from '@platform-modules/commerce-inventory/commitments'
+  consume, release, getAvailability, sweepStaleReservations } from '@openprim/commerce-inventory'
+import { commitStockReservation, reconcileStockReservation, getStockReservation } from '@openprim/commerce-inventory/commitments'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const checkouts = pgTable('stock_proof_checkout', { id: text('id').primaryKey(), state: text('state').notNull(), everCommitted: boolean('ever_committed').notNull() })

@@ -1,4 +1,4 @@
-import { createI18n } from '@platform-modules/i18n';
+import { createI18n } from '@openprim/i18n';
 
 export const he = {
   greeting: 'שלום, {name}',

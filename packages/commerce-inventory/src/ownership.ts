@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { getTransactionIdentity, type Transaction } from '@platform-modules/db'
+import { getTransactionIdentity, type Transaction } from '@openprim/db'
 import { InventoryValidationError } from './errors.js'
 import type { InventorySchema } from './schema.js'
 import { setInventory } from './set-inventory.js'

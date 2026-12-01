@@ -1,12 +1,12 @@
 import { postgresCommand, stopPostgres, trackPostgresPool } from '../tooling/pg-template/index.js'
-import { createI18n, t } from '@platform-modules/i18n'
-import { dir } from '@platform-modules/i18n/rtl'
-import { formatCurrency } from '@platform-modules/i18n/format'
-import { plural } from '@platform-modules/i18n/plural'
-import { decryptSecret, encryptSecret } from '@platform-modules/util/crypto'
-import { generateOpaqueToken, hashToken, verifyToken } from '@platform-modules/util/tokens'
-import { hashPassword, verifyPassword } from '@platform-modules/util/password'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createI18n, t } from '@openprim/i18n'
+import { dir } from '@openprim/i18n/rtl'
+import { formatCurrency } from '@openprim/i18n/format'
+import { plural } from '@openprim/i18n/plural'
+import { decryptSecret, encryptSecret } from '@openprim/util/crypto'
+import { generateOpaqueToken, hashToken, verifyToken } from '@openprim/util/tokens'
+import { hashPassword, verifyPassword } from '@openprim/util/password'
+import { createPgliteClient } from '@openprim/db/pglite'
 import assert from 'node:assert'
 import {
   validatePaletteSet,
@@ -16,7 +16,7 @@ import {
   applyTheme,
   themeToCss,
   ThemeResolutionError,
-} from '@platform-modules/ui-tokens/theme-engine'
+} from '@openprim/ui-tokens/theme-engine'
 
 const i18n = createI18n({
   locales: ['he', 'en'],
@@ -32,7 +32,7 @@ assert.ok(formatCurrency('he', 99, 'ILS').includes('₪'))
 assert.equal(plural('en', 1, { one: '{count} item', other: '{count} items' }), '1 item')
 console.log('SMOKE PASS: t, rtl, format, plural all work via subpath imports')
 
-// @platform-modules/util — cross-package subpath imports resolve through exports → dist
+// @openprim/util — cross-package subpath imports resolve through exports → dist
 const utilKeyB64 = btoa(String.fromCharCode(...new Uint8Array(32).fill(0x42)))
 const wrongKeyB64 = btoa(String.fromCharCode(...new Uint8Array(32).fill(0x99)))
 const cipher = await encryptSecret('harness-secret', utilKeyB64)
@@ -50,7 +50,7 @@ console.log(
   'SMOKE PASS: util crypto round-trip, wrong-key reject, tokens verify, password verify',
 )
 
-// @platform-modules/db — cross-package subpath import resolves through exports → dist
+// @openprim/db — cross-package subpath import resolves through exports → dist
 const db = createPgliteClient()
 await db.$client.exec(
   'CREATE TABLE smoke_items (id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY, name text NOT NULL)',
@@ -60,9 +60,9 @@ const smokeRows = await db.$client.query('SELECT name FROM smoke_items')
 assert.equal(smokeRows.rows[0]?.name, 'smoke')
 console.log('SMOKE PASS: db/pglite round-trip via package import')
 
-// @platform-modules/jobs — registry dispatch + cf-queues consume ack path
-import { createJobRegistry } from '@platform-modules/jobs'
-import { consume } from '@platform-modules/jobs/cf-queues'
+// @openprim/jobs — registry dispatch + cf-queues consume ack path
+import { createJobRegistry } from '@openprim/jobs'
+import { consume } from '@openprim/jobs/cf-queues'
 
 const jobsRegistry = createJobRegistry()
 let jobsHandlerRan = false
@@ -98,9 +98,9 @@ assert.equal(jobsHandlerRan, true)
 assert.equal(jobsAcked, true)
 console.log('SMOKE PASS: jobs registry dispatch + consume ack via package import')
 
-// @platform-modules/cache — getOrSet miss→hit + single-flight coalesce
-import { createCache } from '@platform-modules/cache'
-import { createMemoryBackend } from '@platform-modules/cache/memory'
+// @openprim/cache — getOrSet miss→hit + single-flight coalesce
+import { createCache } from '@openprim/cache'
+import { createMemoryBackend } from '@openprim/cache/memory'
 
 const smokeCache = createCache(createMemoryBackend())
 let smokeCacheLoaderCalls = 0
@@ -126,13 +126,13 @@ for (const value of smokeCoalesce) {
 }
 console.log('SMOKE PASS: cache getOrSet miss→hit + single-flight coalesce via package import')
 
-// @platform-modules/mail — fake capture adapter round-trip (seam, no provider/network)
-import { createMail } from '@platform-modules/mail'
+// @openprim/mail — fake capture adapter round-trip (seam, no provider/network)
+import { createMail } from '@openprim/mail'
 
-/** @type {import('@platform-modules/mail').MailMessage | undefined} */
+/** @type {import('@openprim/mail').MailMessage | undefined} */
 let capturedMailMessage
 const fakeMailAdapter = {
-  /** @param {import('@platform-modules/mail').MailMessage} msg */
+  /** @param {import('@openprim/mail').MailMessage} msg */
   async send(msg) {
     capturedMailMessage = structuredClone(msg)
     return { id: 'fake-mail-1', provider: 'fake' }
@@ -154,13 +154,13 @@ assert.equal(mailResult.provider, 'fake')
 assert.deepEqual(capturedMailMessage, smokeMailMessage)
 console.log('SMOKE PASS: mail createMail fake adapter captures MailMessage round-trip')
 
-// @platform-modules/auth — offline custom engine: forged/expired → null; valid → principal; pepper password round-trip
-import { createAuth } from '@platform-modules/auth'
+// @openprim/auth — offline custom engine: forged/expired → null; valid → principal; pepper password round-trip
+import { createAuth } from '@openprim/auth'
 import {
   createCustomEngine,
   hashPassword as hashAuthPassword,
   signSession,
-} from '@platform-modules/auth/engine-custom'
+} from '@openprim/auth/engine-custom'
 
 const CREATE_AUTH_USERS = `
   CREATE TABLE auth_users (
@@ -241,11 +241,11 @@ assert.equal(await authEngine.verifyPassword('smoke-pass', authStored), true)
 
 console.log('SMOKE PASS: auth custom engine getSession + pepper password round-trip (offline)')
 
-// @platform-modules/tenancy — RLS structural floor + fk fail-closed + triad caps + deny missing membership
-import { createTenancy, createMemoryTenancyStore } from '@platform-modules/tenancy'
-import { createFkIsolation } from '@platform-modules/tenancy/isolation-fk'
-import { runInTenant, tenantPolicyDDL } from '@platform-modules/tenancy/isolation-rls'
-import { createTriadRbac, triadSchema } from '@platform-modules/tenancy/rbac-triad'
+// @openprim/tenancy — RLS structural floor + fk fail-closed + triad caps + deny missing membership
+import { createTenancy, createMemoryTenancyStore } from '@openprim/tenancy'
+import { createFkIsolation } from '@openprim/tenancy/isolation-fk'
+import { runInTenant, tenantPolicyDDL } from '@openprim/tenancy/isolation-rls'
+import { createTriadRbac, triadSchema } from '@openprim/tenancy/rbac-triad'
 import { eq, sql } from 'drizzle-orm'
 import { bigint, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 
@@ -390,7 +390,7 @@ assert.deepEqual(missingCaps, [])
 
 console.log('SMOKE PASS: tenancy RLS structural floor + fk fail-closed + triad caps + missing membership deny')
 
-// @platform-modules/ledger — both debit shapes + host-column target + double-spend-on-retry regression
+// @openprim/ledger — both debit shapes + host-column target + double-spend-on-retry regression
 import {
   appendEntry,
   debit,
@@ -399,7 +399,7 @@ import {
   ledgerEntries,
   ledgerSchema,
   walletBalances,
-} from '@platform-modules/ledger'
+} from '@openprim/ledger'
 
 const smokeSubscriptions = pgTable('smoke_subscriptions', {
   tenantId: text('tenant_id').primaryKey(),
@@ -541,14 +541,14 @@ console.log(
   'SMOKE PASS: ledger debit + debitWithRead + host-column target + double-spend-on-retry regression',
 )
 
-// @platform-modules/tax — date-effective IL rate + exclusive/inclusive agorot math (offline)
+// @openprim/tax — date-effective IL rate + exclusive/inclusive agorot math (offline)
 import {
   IL_VAT_SCHEDULE,
   applyVat,
   extractVat,
   fromPercent,
   resolveVatRate,
-} from '@platform-modules/tax/rates-table'
+} from '@openprim/tax/rates-table'
 
 const smoke2010Rate = resolveVatRate(IL_VAT_SCHEDULE, '2010-06-15')
 assert.equal(smoke2010Rate, fromPercent(16))
@@ -567,10 +567,10 @@ console.log(
   'SMOKE PASS: tax rates-table historical rate + applyVat/extractVat half-boundary + left-inverse',
 )
 
-// @platform-modules/notifications — fan-out, preferences, dedup, fail-safe (offline fakes)
-import { notify } from '@platform-modules/notifications'
-import { createEmailChannel } from '@platform-modules/notifications/email'
-import { createWebPushChannel } from '@platform-modules/notifications/webpush'
+// @openprim/notifications — fan-out, preferences, dedup, fail-safe (offline fakes)
+import { notify } from '@openprim/notifications'
+import { createEmailChannel } from '@openprim/notifications/email'
+import { createWebPushChannel } from '@openprim/notifications/webpush'
 
 const smokeVapid = {
   subject: 'mailto:smoke@example.com',
@@ -583,7 +583,7 @@ const smokeUaPublic =
   'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcx' +
   'aOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'
 
-/** @type {import('@platform-modules/mail').MailMessage | undefined} */
+/** @type {import('@openprim/mail').MailMessage | undefined} */
 let smokeCapturedMail
 const smokeMail = createMail({
   async send(msg) {
@@ -695,8 +695,8 @@ console.log(
   'SMOKE PASS: notifications fan-out + preference opt-out + dedup + fail-safe',
 )
 
-// @platform-modules/notifications/inbox — persisted record store + inbox CHANNEL over the notify() pipeline (db-backed, IDOR-floored)
-import { createDbNotificationStore, createInboxChannel, notificationsTableSql, notificationsSchema } from '@platform-modules/notifications/inbox'
+// @openprim/notifications/inbox — persisted record store + inbox CHANNEL over the notify() pipeline (db-backed, IDOR-floored)
+import { createDbNotificationStore, createInboxChannel, notificationsTableSql, notificationsSchema } from '@openprim/notifications/inbox'
 const inboxDb = createPgliteClient({ schema: notificationsSchema })
 await inboxDb.$client.exec(notificationsTableSql())
 const inboxStore = createDbNotificationStore(inboxDb)
@@ -716,11 +716,11 @@ assert.equal(inboxSend.ok, true)
 assert.equal(await inboxStore.unreadCount('u-A'), 1) // channel created a fresh unread record
 console.log('SMOKE PASS: notifications/inbox store round-trip + IDOR isolation + inbox channel')
 
-// @platform-modules/uploads — validation leaves + presign adapter (offline, from dist)
-import { detectMimeFromMagicBytes } from '@platform-modules/uploads/magic-bytes'
-import { assertSizeLimit, SizeLimitExceededError } from '@platform-modules/uploads/size-limit'
-import { checkStorageQuota } from '@platform-modules/uploads/quota'
-import { presignR2Put } from '@platform-modules/uploads/presign-s3compat'
+// @openprim/uploads — validation leaves + presign adapter (offline, from dist)
+import { detectMimeFromMagicBytes } from '@openprim/uploads/magic-bytes'
+import { assertSizeLimit, SizeLimitExceededError } from '@openprim/uploads/size-limit'
+import { checkStorageQuota } from '@openprim/uploads/quota'
+import { presignR2Put } from '@openprim/uploads/presign-s3compat'
 
 const JPEG_HEADER = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])
 const PNG_HEADER = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00])
@@ -766,11 +766,11 @@ console.log(
   'SMOKE PASS: uploads magic-bytes + AVIF-brand + size-limit + quota + presign single-key PUT',
 )
 
-// @platform-modules/util/fts — injection + XSS + rank leaves
-import { sanitizeTsquery } from '@platform-modules/util/fts/sanitize-tsquery'
-import { buildSafeHeadlineHtml, HEADLINE_OPTS } from '@platform-modules/util/fts/safe-headline'
-import { chooseRankFn } from '@platform-modules/util/fts/rank'
-import { searchEntities } from '@platform-modules/search'
+// @openprim/util/fts — injection + XSS + rank leaves
+import { sanitizeTsquery } from '@openprim/util/fts/sanitize-tsquery'
+import { buildSafeHeadlineHtml, HEADLINE_OPTS } from '@openprim/util/fts/safe-headline'
+import { chooseRankFn } from '@openprim/util/fts/rank'
+import { searchEntities } from '@openprim/search'
 
 assert.equal(sanitizeTsquery('&|!():*<>'), '')
 assert.equal(sanitizeTsquery('foo bar'), 'foo:* & bar:*')
@@ -794,14 +794,14 @@ assert.equal(smokeSearch.nextCursor, null)
 
 console.log('SMOKE PASS: util/fts leaves + search federation seam')
 
-// @platform-modules/util/datetime + /timezone — civil-date resolution + IANA validation leaves
-import { civilDateInZone, InvalidTimeZoneError } from '@platform-modules/util/datetime'
+// @openprim/util/datetime + /timezone — civil-date resolution + IANA validation leaves
+import { civilDateInZone, InvalidTimeZoneError } from '@openprim/util/datetime'
 import {
   groupTimezonesByContinent,
   isValidTimezone,
   listSupportedTimezones,
   UTC,
-} from '@platform-modules/util/timezone'
+} from '@openprim/util/timezone'
 
 // same instant → different civil dates across zones (proves the zone is respected, not UTC-baked)
 const smokeDtInstant = new Date('2026-06-15T11:30:00Z')
@@ -826,13 +826,13 @@ console.log(
   'SMOKE PASS: util datetime zone-respecting civil-date + timezone validate/list/group via subpath imports',
 )
 
-// @platform-modules/seo — subpath imports + JSON-LD security-union regression (dist harness)
-import { serializeJsonLd, renderJsonLdScript } from '@platform-modules/seo/jsonld'
-import { renderSitemapIndex, renderUrlSet } from '@platform-modules/seo/sitemap'
-import { isIndexable, robotsValue } from '@platform-modules/seo/gate'
-import { getCanonicalOrigin } from '@platform-modules/seo/canonical'
-import { buildHrefLangs } from '@platform-modules/seo/hreflang'
-import { buildRobotsTxt } from '@platform-modules/seo/robots'
+// @openprim/seo — subpath imports + JSON-LD security-union regression (dist harness)
+import { serializeJsonLd, renderJsonLdScript } from '@openprim/seo/jsonld'
+import { renderSitemapIndex, renderUrlSet } from '@openprim/seo/sitemap'
+import { isIndexable, robotsValue } from '@openprim/seo/gate'
+import { getCanonicalOrigin } from '@openprim/seo/canonical'
+import { buildHrefLangs } from '@openprim/seo/hreflang'
+import { buildRobotsTxt } from '@openprim/seo/robots'
 
 const smokeJsonLdPayload = { trap: `</script><!--&${'\u2028'}${'\u2029'}` }
 const smokeSerialized = serializeJsonLd(smokeJsonLdPayload)
@@ -867,13 +867,13 @@ assert.ok(smokeRobots.includes('Disallow: /admin'))
 
 console.log('SMOKE PASS: seo leaves + JSON-LD security-union regression via package imports')
 
-// @platform-modules/ai — core fallback seam + no-cost usage boundary (dist harness)
+// @openprim/ai — core fallback seam + no-cost usage boundary (dist harness)
 import {
   RateLimitError,
   executeWithFallback,
-} from '@platform-modules/ai'
-import { makeOpenAiCompatAdapter } from '@platform-modules/ai/openai-compat'
-import { makeAnthropicAdapter } from '@platform-modules/ai/anthropic'
+} from '@openprim/ai'
+import { makeOpenAiCompatAdapter } from '@openprim/ai/openai-compat'
+import { makeAnthropicAdapter } from '@openprim/ai/anthropic'
 
 const smokeAiReq = {
   model: 'smoke-model',
@@ -915,7 +915,7 @@ assert.equal(typeof makeAnthropicAdapter, 'function')
 
 console.log('SMOKE PASS: ai executeWithFallback fall-through + usage has no cost field')
 
-// @platform-modules/realtime/server — Workers helpers (dist harness)
+// @openprim/realtime/server — Workers helpers (dist harness)
 import { timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 
@@ -931,7 +931,7 @@ import { Buffer } from 'node:buffer'
     makeQueueConsumer,
     publishEvent,
     verifyInternalSecret,
-  } = await import('@platform-modules/realtime/server')
+  } = await import('@openprim/realtime/server')
 
   const sockets = new Map()
   const ctx = {
@@ -1043,7 +1043,7 @@ console.log(
   'SMOKE PASS: realtime/server no-leak broadcast + secret + queue ack/retry + computeOffline',
 )
 
-// ── @platform-modules/billing — settle/refund funnels + webhook ingest via packaged dist ──
+// ── @openprim/billing — settle/refund funnels + webhook ingest via packaged dist ──
 import {
   confirmRefund,
   idempotencyKey,
@@ -1052,8 +1052,8 @@ import {
   refundCharge,
   settleCharge,
   WebhookVerificationError,
-} from '@platform-modules/billing'
-import { stripe as makeStripeAdapter } from '@platform-modules/billing/stripe'
+} from '@openprim/billing'
+import { stripe as makeStripeAdapter } from '@openprim/billing/stripe'
 
 {
   // Real ledger seam over the SAME pglite db → proves billing/dist → ledger/dist → pglite
@@ -1368,17 +1368,17 @@ console.log(
   'SMOKE PASS: billing settle/refund funnels exactly-once (sync+async+replay+cross-path) + claim-gate + verify-400 + over-refund-422 + invoice-flag routing',
 )
 
-// ── @platform-modules/marketing — compliance floor over the REAL self-managed composition (dist harness) ──
+// ── @openprim/marketing — compliance floor over the REAL self-managed composition (dist harness) ──
 import {
   buildRfc8058Headers,
   confirmDoubleOptIn as confirmMarketingOptIn,
   createMemoryComplianceStore as createMarketingComplianceStore,
   recordTrackingConsent,
   validatePreSendLegalGate,
-} from '@platform-modules/marketing'
-import { makeSelfManagedAdapter } from '@platform-modules/marketing/self-managed'
-import { makeBrevoAdapter as makeMarketingBrevoAdapter } from '@platform-modules/marketing/brevo'
-import { createAutomation as createMarketingAutomation } from '@platform-modules/marketing/automation'
+} from '@openprim/marketing'
+import { makeSelfManagedAdapter } from '@openprim/marketing/self-managed'
+import { makeBrevoAdapter as makeMarketingBrevoAdapter } from '@openprim/marketing/brevo'
+import { createAutomation as createMarketingAutomation } from '@openprim/marketing/automation'
 
 {
   const marketingLegal = {
@@ -1580,7 +1580,7 @@ console.log(
   'SMOKE PASS: marketing legal-gate matrix + legal-gate-aborts-send (zero escapes) + RFC8058 + suppression/consent refusal + tracking-off-default + capability split + listSuppressed enumerate (real self-managed composition)',
 )
 
-// @platform-modules/ui-tokens/theme-engine — validate (good+sub-AA), resolve+apply round-trip,
+// @openprim/ui-tokens/theme-engine — validate (good+sub-AA), resolve+apply round-trip,
 // override reject, themeToCss system block — all through the packaged dist subpath
 {
   const COLORS_LIGHT = {
@@ -1670,10 +1670,10 @@ console.log(
   'SMOKE PASS: theme-engine validate(good+subAA) + validateContrastTokens override-persist + resolve/apply round-trip + override/unknown reject + themeToCss system block',
 )
 
-// ── @platform-modules/forms — define/validate (drop undeclared) + antispam + store round-trip via packaged dist ──
-import { defineForm, validateSubmission } from '@platform-modules/forms'
-import { checkAntiSpam, issueRenderToken } from '@platform-modules/forms/antispam'
-import { createDbSubmissionStore, recordSubmission, formsSchema } from '@platform-modules/forms/store'
+// ── @openprim/forms — define/validate (drop undeclared) + antispam + store round-trip via packaged dist ──
+import { defineForm, validateSubmission } from '@openprim/forms'
+import { checkAntiSpam, issueRenderToken } from '@openprim/forms/antispam'
+import { createDbSubmissionStore, recordSubmission, formsSchema } from '@openprim/forms/store'
 
 const smokeFormDef = {
   id: 'contact',
@@ -1757,10 +1757,10 @@ assert.equal(smokeListAll.items.length, 2) // data-loss floor: the spam submissi
 console.log('SMOKE PASS: forms define/validate drop-undeclared + honeypot/time-trap + store quarantine round-trip')
 
 
-// @platform-modules/util W2 capability extensions — health aggregator, maintenance guard, error copy
-import { aggregateHealth } from '@platform-modules/util/health'
-import { maintenanceGuard } from '@platform-modules/util/maintenance'
-import { errorCopy } from '@platform-modules/util'
+// @openprim/util W2 capability extensions — health aggregator, maintenance guard, error copy
+import { aggregateHealth } from '@openprim/util/health'
+import { maintenanceGuard } from '@openprim/util/maintenance'
+import { errorCopy } from '@openprim/util'
 
 const smokeHealth = await aggregateHealth([
   { name: 'db', check: async () => ({ name: 'db', status: 'ok' }) },
@@ -1787,9 +1787,9 @@ assert.equal(errorCopy(418).title, errorCopy(500).title) // unknown code falls b
 console.log('SMOKE PASS: util health rollup(down) + maintenance block/admin-escape + errorCopy 500-fallback')
 
 
-// @platform-modules/{db,cache} W2 Unit-2 — per-module healthCheck probes (db SELECT 1, cache set/get/del)
-import { healthCheck as dbHealthCheck } from '@platform-modules/db/health'
-import { healthCheck as cacheHealthCheck } from '@platform-modules/cache/health'
+// @openprim/{db,cache} W2 Unit-2 — per-module healthCheck probes (db SELECT 1, cache set/get/del)
+import { healthCheck as dbHealthCheck } from '@openprim/db/health'
+import { healthCheck as cacheHealthCheck } from '@openprim/cache/health'
 
 const smokePglite = createPgliteClient()
 const smokeCacheBackend = createMemoryBackend()
@@ -1815,13 +1815,13 @@ assert.ok(!String(smokeDbDown.detail).includes('hunter2'))
 console.log('SMOKE PASS: db/cache healthCheck probes ok-rollup + probe-key cleanup + db down-path detail scrub')
 
 
-// @platform-modules/content W2 capability extensions — settings KV, privacy consent, migrate backup/restore (admin-gated at the seam)
-import { createDbSettingsStore, settingsTableSql, settingsSchema, SettingsValidationError } from '@platform-modules/content/settings'
-import { parseConsent } from '@platform-modules/content/privacy'
-import { exportContent, importContent, ContentMigrateError } from '@platform-modules/content/migrate'
-import { contentRevisionsMigrationSql } from '@platform-modules/content/revisions'
-import { contentTaxonomyMigrationSql } from '@platform-modules/content/taxonomy'
-import { contentModelForwardMigrationSql, contentSchema } from '@platform-modules/content'
+// @openprim/content W2 capability extensions — settings KV, privacy consent, migrate backup/restore (admin-gated at the seam)
+import { createDbSettingsStore, settingsTableSql, settingsSchema, SettingsValidationError } from '@openprim/content/settings'
+import { parseConsent } from '@openprim/content/privacy'
+import { exportContent, importContent, ContentMigrateError } from '@openprim/content/migrate'
+import { contentRevisionsMigrationSql } from '@openprim/content/revisions'
+import { contentTaxonomyMigrationSql } from '@openprim/content/taxonomy'
+import { contentModelForwardMigrationSql, contentSchema } from '@openprim/content'
 
 // ContentAuthzError identity via structural name guard (cross-package convention — never instanceof across dist boundaries)
 const isAuthzError = (e) => e instanceof Error && e.name === 'ContentAuthzError'
@@ -1908,7 +1908,7 @@ assert.equal(replaceGuardOk, true)
 
 console.log('SMOKE PASS: content settings pollution-floor + privacy necessary:true + migrate admin-gated export/import round-trip + sanitize-on-restore + replace tx-guard')
 
-// @platform-modules/commerce-catalog — pushSchema + multi-kind products + prices + visibility + immutability (packaged dist)
+// @openprim/commerce-catalog — pushSchema + multi-kind products + prices + visibility + immutability (packaged dist)
 import {
   catalogSchema,
   getProductBySlug,
@@ -1921,7 +1921,7 @@ import {
   upsertProduct,
   variant,
   variantPrice,
-} from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-catalog'
 
 const catalogDb = createPgliteClient({ schema: catalogSchema })
 await pushSchema(catalogDb)
@@ -2019,17 +2019,17 @@ console.log(
   'SMOKE PASS: commerce-catalog pushSchema + multi-kind prices + resolvePrice + visibility + kind/vendorId immutability',
 )
 
-// @platform-modules/commerce-cart — pure core + /testing memory store + /store-db pglite round-trip
+// @openprim/commerce-cart — pure core + /testing memory store + /store-db pglite round-trip
 import {
   applyToCart,
   isMixedCurrencyError,
-} from '@platform-modules/commerce-cart'
-import { createMemoryCartStore } from '@platform-modules/commerce-cart/testing'
+} from '@openprim/commerce-cart'
+import { createMemoryCartStore } from '@openprim/commerce-cart/testing'
 import {
   cartSchema,
   createDbCartStore,
   pushSchema as pushCartSchema,
-} from '@platform-modules/commerce-cart/store-db'
+} from '@openprim/commerce-cart/store-db'
 
 const SMOKE_VARIANT_A = '11111111-1111-4111-8111-111111111111'
 const SMOKE_VARIANT_B = '22222222-2222-4222-8222-222222222222'
@@ -2104,7 +2104,7 @@ console.log(
   'SMOKE PASS: commerce-cart applyToCart bigint subtotal + MixedCurrencyError + memory merge + store-db round-trip',
 )
 
-// @platform-modules/commerce-inventory — pushSchema + reserve + getAvailability + consume + unlimited (packaged dist)
+// @openprim/commerce-inventory — pushSchema + reserve + getAvailability + consume + unlimited (packaged dist)
 import {
   consume as inventoryConsume,
   getAvailability,
@@ -2113,7 +2113,7 @@ import {
   pushSchema as pushInventorySchema,
   reserve as inventoryReserve,
   setInventory,
-} from '@platform-modules/commerce-inventory'
+} from '@openprim/commerce-inventory'
 
 const INVENTORY_SKU = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const inventoryDb = createPgliteClient({ schema: inventorySchema })
@@ -2164,7 +2164,7 @@ console.log(
   'SMOKE PASS: commerce-inventory reserve oversell guard + getAvailability + consume boolean + unlimited stock',
 )
 
-// @platform-modules/commerce-orders — pushSchema + createOrder + integrity + charge lifecycle + recordStep + executeRefund
+// @openprim/commerce-orders — pushSchema + createOrder + integrity + charge lifecycle + recordStep + executeRefund
 import {
   assertOrderIntegrity,
   claimForCharge,
@@ -2177,8 +2177,8 @@ import {
   ordersSchema,
   pushSchema as pushOrdersSchema,
   recordStep,
-} from '@platform-modules/commerce-orders'
-import { executeRefund as executeOrderRefund } from '@platform-modules/commerce-orders/returns'
+} from '@openprim/commerce-orders'
+import { executeRefund as executeOrderRefund } from '@openprim/commerce-orders/returns'
 
 const ORDERS_VARIANT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const ORDERS_BUYER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -2274,7 +2274,7 @@ console.log(
   'SMOKE PASS: commerce-orders createOrder + integrity + claimForCharge + markPaid + recordStep + executeRefund + over-refund guard',
 )
 
-// @platform-modules/commerce-promotions — pushSchema + getPromoByCode + validatePromo + applyPromo + recordRedemption
+// @openprim/commerce-promotions — pushSchema + getPromoByCode + validatePromo + applyPromo + recordRedemption
 import {
   applyPromo,
   getPromoByCode,
@@ -2283,7 +2283,7 @@ import {
   pushSchema as pushPromotionsSchema,
   recordRedemption,
   validatePromo,
-} from '@platform-modules/commerce-promotions'
+} from '@openprim/commerce-promotions'
 
 const PROMO_SMOKE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const PROMO_SMOKE_USER = 'user-smoke-promotions'
@@ -2327,7 +2327,7 @@ console.log(
   'SMOKE PASS: commerce-promotions getPromoByCode + validatePromo + applyPromo Σ==total + recordRedemption',
 )
 
-// @platform-modules/commerce-fulfillment — pushSchema (orders + fulfillment) + digital grant + voucher issue + createShipment
+// @openprim/commerce-fulfillment — pushSchema (orders + fulfillment) + digital grant + voucher issue + createShipment
 import {
   createShipment,
   fulfillmentDbSchema,
@@ -2335,11 +2335,11 @@ import {
   issueVoucher,
   ownerKeyOf,
   pushSchema as pushFulfillmentSchema,
-} from '@platform-modules/commerce-fulfillment'
-import { grantDigitalAccess as digitalGrant } from '@platform-modules/commerce-fulfillment/digital'
-import { issueVoucher as voucherIssue } from '@platform-modules/commerce-fulfillment/voucher'
-import { createShipment as physicalCreateShipment } from '@platform-modules/commerce-fulfillment/physical'
-import { createMemoryStorageAdapter } from '@platform-modules/commerce-fulfillment/testing'
+} from '@openprim/commerce-fulfillment'
+import { grantDigitalAccess as digitalGrant } from '@openprim/commerce-fulfillment/digital'
+import { issueVoucher as voucherIssue } from '@openprim/commerce-fulfillment/voucher'
+import { createShipment as physicalCreateShipment } from '@openprim/commerce-fulfillment/physical'
+import { createMemoryStorageAdapter } from '@openprim/commerce-fulfillment/testing'
 
 const FULFILLMENT_ORDER_ID = '99999999-9999-4999-8999-999999999999'
 const FULFILLMENT_BUYER = '88888888-8888-4888-8888-888888888888'
@@ -2391,7 +2391,7 @@ console.log(
   'SMOKE PASS: commerce-fulfillment orders+fulfillment pushSchema + digital grant + voucher issue + createShipment + subpaths',
 )
 
-// @platform-modules/commerce-reviews — pushReviewsSchema + submit + aggregate + moderate + reply + list
+// @openprim/commerce-reviews — pushReviewsSchema + submit + aggregate + moderate + reply + list
 import {
   getRatingAggregate,
   listReviews,
@@ -2400,11 +2400,11 @@ import {
   replyToReview,
   reviewsSchema,
   submitReview,
-} from '@platform-modules/commerce-reviews'
+} from '@openprim/commerce-reviews'
 import {
   createFakeVerifiedPurchasePort,
   noOpAutoApproveModerationAdapter,
-} from '@platform-modules/commerce-reviews/testing'
+} from '@openprim/commerce-reviews/testing'
 
 const REVIEWS_PRODUCT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const REVIEWS_USER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -2450,7 +2450,7 @@ console.log(
   'SMOKE PASS: commerce-reviews pushReviewsSchema + submitReview + getRatingAggregate + moderateReview + replyToReview + listReviews',
 )
 
-// ── @platform-modules/commerce-checkout — full digital spine: startCheckout → ingestWebhook → makeSettlementDispatch ──
+// ── @openprim/commerce-checkout — full digital spine: startCheckout → ingestWebhook → makeSettlementDispatch ──
 import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -2464,14 +2464,14 @@ import {
   checkoutDbSchema,
   pushSchema as pushCheckoutSchema,
   startCheckout,
-} from '@platform-modules/commerce-checkout'
-import { makeSettlementDispatch } from '@platform-modules/commerce-checkout/webhook'
+} from '@openprim/commerce-checkout'
+import { makeSettlementDispatch } from '@openprim/commerce-checkout/webhook'
 import {
   createFakeIntentStore,
   createFakePaymentProvider,
   createPgDedupStore,
   fakeFulfillmentPorts,
-} from '@platform-modules/commerce-checkout/testing'
+} from '@openprim/commerce-checkout/testing'
 
 const checkoutExecFile = promisify(execFile)
 const checkoutRequire = createRequire(import.meta.url)
@@ -2708,10 +2708,10 @@ async function checkoutStartPg() {
 }
 
 console.log(
-  'SMOKE PASS: @platform-modules/commerce-checkout digital spine startCheckout→ingestWebhook→makeSettlementDispatch exactly-once',
+  'SMOKE PASS: @openprim/commerce-checkout digital spine startCheckout→ingestWebhook→makeSettlementDispatch exactly-once',
 )
 
-// @platform-modules/commerce-marketplace — multi-vendor spine over pglite + single-seller additive proof
+// @openprim/commerce-marketplace — multi-vendor spine over pglite + single-seller additive proof
 import {
   applyAsVendor,
   approveVendor,
@@ -2727,8 +2727,8 @@ import {
   setVendorCommissionRate,
   suspendVendor,
   updateVendorProduct,
-} from '@platform-modules/commerce-marketplace'
-import { pushSchema as pushCatalogSchema } from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-marketplace'
+import { pushSchema as pushCatalogSchema } from '@openprim/commerce-catalog'
 
 const MP_USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const MP_USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -2925,12 +2925,12 @@ console.log(
   'SMOKE PASS: commerce-marketplace multi-vendor spine IDOR guard + splits integrity + single-seller additive',
 )
 
-// @platform-modules/fields — headless core define/validate + migration SQL (packaged dist)
+// @openprim/fields — headless core define/validate + migration SQL (packaged dist)
 import {
   defineFieldGroup as defineFieldsGroup,
   validateValues as validateFieldValues,
   fieldsMigrationSql,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 
 const fieldsSmokeGroup = defineFieldsGroup({
   key: 'attrs',
@@ -2945,21 +2945,21 @@ console.log(
   'SMOKE PASS: fields defineFieldGroup + validateValues + fieldsMigrationSql non-empty via package import',
 )
 
-// @platform-modules/i18n-content — headless EAV content store smoke
+// @openprim/i18n-content — headless EAV content store smoke
 import {
   i18nContentMigrationSql,
   setTranslation,
   getTranslations,
-} from '@platform-modules/i18n-content'
+} from '@openprim/i18n-content'
 
 assert.ok(typeof i18nContentMigrationSql === 'string' && i18nContentMigrationSql.length > 0)
 assert.equal(typeof setTranslation, 'function')
 assert.equal(typeof getTranslations, 'function')
 console.log('SMOKE PASS: i18n-content i18nContentMigrationSql (string, non-empty) + setTranslation + getTranslations exported via package import')
 
-// @platform-modules/i18n-translator — core barrel + ./worker sweep subpath smoke
-import { hashSource } from '@platform-modules/i18n-translator'
-import { createTranslationWorker } from '@platform-modules/i18n-translator/worker'
+// @openprim/i18n-translator — core barrel + ./worker sweep subpath smoke
+import { hashSource } from '@openprim/i18n-translator'
+import { createTranslationWorker } from '@openprim/i18n-translator/worker'
 
 const hash = await hashSource('hello')
 assert.ok(typeof hash === 'string' && hash.length > 0)

@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util` — public seam.
+ * `@openprim/util` — public seam.
  *
  * Export the module's contract here. Be lazy inside (coding-standard §2 ladder),
  * strict at every export (§4 checklist). One behavioral test per export, co-located.

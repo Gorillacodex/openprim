@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { groupByVendor } from '@platform-modules/commerce-cart'
+import { groupByVendor } from '@openprim/commerce-cart'
 import { useCartContext } from './CartProvider.js'
 
 export function useCart() {

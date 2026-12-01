@@ -13,9 +13,9 @@ export default defineConfig(
       'src/manual.ts',
     ],
     neverBundle: [
-      '@platform-modules/db',
-      '@platform-modules/util',
-      '@platform-modules/commerce-orders',
+      '@openprim/db',
+      '@openprim/util',
+      '@openprim/commerce-orders',
       'drizzle-orm',
     ],
   }),

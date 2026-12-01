@@ -7,10 +7,10 @@ export default defineConfig(
     neverBundle: [
       'react',
       'react-dom',
-      '@platform-modules/commerce-checkout',
-      '@platform-modules/billing-react',
-      '@platform-modules/commerce-orders-react',
-      '@platform-modules/util',
+      '@openprim/commerce-checkout',
+      '@openprim/billing-react',
+      '@openprim/commerce-orders-react',
+      '@openprim/util',
     ],
   }),
 )

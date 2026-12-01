@@ -1,4 +1,4 @@
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import { InvalidKeyComponentError } from '../errors.js'
 import { confirmSettlement, type LedgerDbBag, type ProviderEvent } from '../index.js'
 import type { SubscriptionProvider } from './port.js'

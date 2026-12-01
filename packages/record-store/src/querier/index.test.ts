@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { describe, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { runRecordStoreConformance } from '../conformance.js'
 import type { RecordStore } from '../types.js'
 import { makeQuerierRecordStore } from './index.js'

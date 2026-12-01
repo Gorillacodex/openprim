@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/audit` — append-only actor/entity/action audit log.
+ * `@openprim/audit` — append-only actor/entity/action audit log.
  */
 export { decodeCursor, encodeCursor } from './cursor.js'
 export { InvalidCursorError } from './errors.js'

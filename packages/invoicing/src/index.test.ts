@@ -9,7 +9,7 @@ import {
   createTestDb,
 } from './test-fixture.js'
 
-describe('@platform-modules/invoicing', () => {
+describe('@openprim/invoicing', () => {
   let fixture: Awaited<ReturnType<typeof createTestDb>>
   let db: Awaited<ReturnType<typeof createTestDb>>['db']
   beforeAll(async () => { fixture = await createTestDb(); db = fixture.db })

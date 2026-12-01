@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { issueInvoice } from '@platform-modules/invoicing'
-import { connectInvoiceIssuer, setInvoiceIssuerActive, pushInvoiceIssuersSchema } from '@platform-modules/invoicing/issuers'
+import { withTransactionIdentity } from '@openprim/db'
+import { issueInvoice } from '@openprim/invoicing'
+import { connectInvoiceIssuer, setInvoiceIssuerActive, pushInvoiceIssuersSchema } from '@openprim/invoicing/issuers'
 import { prepareInvoiceDocument, getInvoiceDocument, listInvoiceDocuments, issuePreparedInvoiceDocument,
-  reconcilePreparedInvoiceDocument, pushInvoiceDocumentsSchema, invoiceDocumentsSchema } from '@platform-modules/invoicing/documents'
+  reconcilePreparedInvoiceDocument, pushInvoiceDocumentsSchema, invoiceDocumentsSchema } from '@openprim/invoicing/documents'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(invoiceDocumentsSchema, async db => {

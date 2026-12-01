@@ -7,16 +7,16 @@ import {
   useState,
 } from 'react'
 import type { ReactNode } from 'react'
-import type { ServerFrame } from '@platform-modules/realtime'
+import type { ServerFrame } from '@openprim/realtime'
 import type {
   RealtimeClient,
   RealtimeClientStatus,
   RealtimeSendData,
-} from '@platform-modules/realtime/client'
+} from '@openprim/realtime/client'
 
 /**
- * `@platform-modules/realtime-react` — headless React binding for the framework-neutral
- * `@platform-modules/realtime/client` capability. React owns subscription lifecycle only;
+ * `@openprim/realtime-react` — headless React binding for the framework-neutral
+ * `@openprim/realtime/client` capability. React owns subscription lifecycle only;
  * socket sharing, reconnect/backoff, frame fan-out, send, and reference ownership live upstream.
  */
 

@@ -8,9 +8,9 @@ const PKG_ROOT = join(__dirname, '..')
 const FORBIDDEN = [
   'StripePaymentProvider',                 // host mounts it; importing here breaks PSP-neutrality (§0.3)
   '@stripe/',                              // no direct Stripe SDK dependency
-  '@platform-modules/commerce-checkout/start', // server-only deep import (db/charge)
+  '@openprim/commerce-checkout/start', // server-only deep import (db/charge)
   'startCheckout',                         // server orchestrator — never in the browser sibling
-  '@platform-modules/db',                  // no db handle in the browser
+  '@openprim/db',                  // no db handle in the browser
 ]
 
 function srcFiles(dir: string): string[] {

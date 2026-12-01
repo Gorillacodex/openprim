@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, gt, ilike, isNull, lte, or, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import { getProductsByIds, product, variant, variantPrice } from '@platform-modules/commerce-catalog'
+import type { Querier } from '@openprim/db'
+import { getProductsByIds, product, variant, variantPrice } from '@openprim/commerce-catalog'
 import { vendor, type MarketplaceDbSchema } from '../schema.js'
 import type { MarketplaceCatalogInput, MarketplaceCatalogItem, MarketplaceCatalogMarket, MarketplaceCatalogPage, MarketplaceCatalogProductInput } from './types.js'
 import { integrity, safely } from './errors.js'

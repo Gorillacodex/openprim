@@ -1,4 +1,4 @@
-import { hmacSign, hmacVerify } from '@platform-modules/util/crypto'
+import { hmacSign, hmacVerify } from '@openprim/util/crypto'
 import type { AntiSpamConfig, AntiSpamVerdict, ChallengeAdapter, FormDef } from './types.js'
 
 export type { AntiSpamConfig, AntiSpamVerdict, ChallengeAdapter }

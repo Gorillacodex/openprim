@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
-import { getTransactionIdentity, type TransactionIdentity } from '@platform-modules/db'
+import { getTransactionIdentity, type TransactionIdentity } from '@openprim/db'
 import { makePgHarness } from './pg-harness.js'
 import { canonicalFieldGroupHash, type FieldGroup } from './schema.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'

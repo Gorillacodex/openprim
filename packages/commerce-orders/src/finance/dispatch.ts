@@ -1,4 +1,4 @@
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { OrderFinanceSchema } from './schema.js'
 import type { OrderRefundDispatch } from './types.js'
 import { databaseNow, refundContext, refundView } from './rows.js'

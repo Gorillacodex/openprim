@@ -1,5 +1,5 @@
 /** Deterministic quotes from explicit, server-owned shipping service configuration. */
-import type { PriceMode } from '@platform-modules/commerce-orders'
+import type { PriceMode } from '@openprim/commerce-orders'
 
 export interface ShippingService {
   id: string

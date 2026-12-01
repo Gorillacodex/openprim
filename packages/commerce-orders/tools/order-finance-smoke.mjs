@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq, sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { idempotencyKey } from '@platform-modules/billing'
-import { pushAccountsSchema, openAccount, creditAccount, reserveAccountFunds, getAccountBalance } from '@platform-modules/ledger/accounts'
-import { createOrder, claimForCharge, pushSchema, order } from '@platform-modules/commerce-orders'
-import { executeRefund, reconcileStuckRefunds } from '@platform-modules/commerce-orders/returns'
-import { priceTaxedLines } from '@platform-modules/tax/line-pricing'
+import { withTransactionIdentity } from '@openprim/db'
+import { idempotencyKey } from '@openprim/billing'
+import { pushAccountsSchema, openAccount, creditAccount, reserveAccountFunds, getAccountBalance } from '@openprim/ledger/accounts'
+import { createOrder, claimForCharge, pushSchema, order } from '@openprim/commerce-orders'
+import { executeRefund, reconcileStuckRefunds } from '@openprim/commerce-orders/returns'
+import { priceTaxedLines } from '@openprim/tax/line-pricing'
 import { bindOrderFinance, recordOrderPayment, getOrderFinance, requestOrderRefund,
   claimOrderRefundDispatch, recordOrderRefundOutcome, getOrderRefund, pushOrderFinanceSchema,
-  orderFinanceSchema } from '@platform-modules/commerce-orders/finance'
+  orderFinanceSchema } from '@openprim/commerce-orders/finance'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(orderFinanceSchema, async db => {

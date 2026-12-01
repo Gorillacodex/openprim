@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, isNotNull, or, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { affiliateEnrollmentsTable, referralLinksTable } from '../schema.js'
 import { runConfiguredSecurityPipeline } from '../security/index.js'
 import { bytesToHex } from '../security/bytes-to-hex.js'

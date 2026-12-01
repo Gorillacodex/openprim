@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { makeInMemoryRecordStore } from '@platform-modules/record-store'
+import { makeInMemoryRecordStore } from '@openprim/record-store'
 import { makeCaptureAdapter, type CapturedMail } from './capture.js'
 import type { MailMessage } from './index.js'
 

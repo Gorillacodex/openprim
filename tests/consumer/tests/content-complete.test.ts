@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { Miniflare } from 'miniflare'
 import { describe, expect, it } from 'vitest'
-import { createD1Client, isD1BatchError, type D1BatchItem } from '@platform-modules/db/sqlite/d1'
+import { createD1Client, isD1BatchError, type D1BatchItem } from '@openprim/db/sqlite/d1'
 import {
   canonicalContentMigrationHash,
   compileContentRoutes,
@@ -36,7 +36,7 @@ import {
   type ContentTypeLabels,
   type ResolvedContentStatus,
   type ResolvedContentType,
-} from '@platform-modules/content'
+} from '@openprim/content'
 
 function labels(): ContentTypeLabels {
   return {

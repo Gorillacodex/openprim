@@ -1,4 +1,4 @@
-import type { Vendor, VendorStatus } from '@platform-modules/commerce-marketplace'
+import type { Vendor, VendorStatus } from '@openprim/commerce-marketplace'
 import { MarketplaceWireError } from './errors.js'
 
 const VENDOR_STATUSES: readonly VendorStatus[] = ['pending', 'approved', 'suspended']

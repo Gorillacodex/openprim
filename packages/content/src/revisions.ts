@@ -1,5 +1,5 @@
 import * as drizzle from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { assertCanModify, type Actor } from './authz.js'
 import type { ContentEntry, ContentRevision, RevisionListQuery, RevisionPage, Sanitize } from './model.js'
 import { contentEntries, contentRevisions, type ContentSchema } from './schema.js'

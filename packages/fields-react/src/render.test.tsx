@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { referenceInputs } from './render.js'
-import { FIELD_TYPES } from '@platform-modules/fields'
-import type { FieldValue } from '@platform-modules/fields'
+import { FIELD_TYPES } from '@openprim/fields'
+import type { FieldValue } from '@openprim/fields'
 
 describe('referenceInputs registry', () => {
   it('has an unstyled input for every FieldType', () => {

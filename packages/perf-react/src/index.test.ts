@@ -20,7 +20,7 @@ afterEach(() => {
   window.history.replaceState({}, '', '/')
 })
 
-describe('@platform-modules/perf-react', () => {
+describe('@openprim/perf-react', () => {
   it('registers every web-vitals observer with a route-tagging reporter seam', async () => {
     window.history.replaceState({}, '', '/reports?tab=vitals#current')
     const { reportWebVitals } = await import('./index')

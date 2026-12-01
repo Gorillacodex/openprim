@@ -1,5 +1,5 @@
-import type { PostgresTransaction } from '@platform-modules/db'
-import { authorizeAccountCredit, creditAccount, openAccount, reverseAccountCredit } from '@platform-modules/ledger/accounts'
+import type { PostgresTransaction } from '@openprim/db'
+import { authorizeAccountCredit, creditAccount, openAccount, reverseAccountCredit } from '@openprim/ledger/accounts'
 import { ProgramConversionError } from './errors.js'
 import { buildProgramConversionOperationKey } from './keys.js'
 import type { ConversionProgress, ConversionRow } from './rows.js'

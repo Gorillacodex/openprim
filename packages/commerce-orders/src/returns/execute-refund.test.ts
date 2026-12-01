@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { claimForCharge } from '../claim-for-charge.js'
 import { createOrder } from '../create-order.js'
 import {

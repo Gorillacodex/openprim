@@ -1,4 +1,4 @@
-# @platform-modules/ai
+# @openprim/ai
 
 Provider-normalized generation and opt-in structured evaluation.
 
@@ -8,18 +8,18 @@ Existing `getAdapter(kind, credentials)` returns the generation `AIAdapter`. Str
 
 Public evaluation entrypoints:
 
-- `@platform-modules/ai/evaluation`: typed Boolean/Choice/Score requests, correlated answers, `prepareEvaluationQuestions`, `prepareEvaluationRequest`, `validateEvaluationAnswers`, `resolveEvaluationLimits`, `EvaluationError`, and structural `isEvaluationError`.
-- `@platform-modules/ai/vercel-evaluation`: `makeVercelEvaluationAdapter` and `VercelEvaluationOptions`. One implementation of generic Vercel HTTP evaluation, independent of the selected model name.
-- `@platform-modules/ai/systemone-evaluation`: `makeSystemOneEvaluationAdapter` and `SystemOneEvaluationOptions`. Native System One HTTP and explicit Cloudflare REST transport, sharing one evaluation contract.
-- `@platform-modules/ai/mock`: existing generation double plus `makeMockEvaluationAdapter` and `MockEvaluationOptions`. Evaluation fixtures use the same validators and deadlines.
+- `@openprim/ai/evaluation`: typed Boolean/Choice/Score requests, correlated answers, `prepareEvaluationQuestions`, `prepareEvaluationRequest`, `validateEvaluationAnswers`, `resolveEvaluationLimits`, `EvaluationError`, and structural `isEvaluationError`.
+- `@openprim/ai/vercel-evaluation`: `makeVercelEvaluationAdapter` and `VercelEvaluationOptions`. One implementation of generic Vercel HTTP evaluation, independent of the selected model name.
+- `@openprim/ai/systemone-evaluation`: `makeSystemOneEvaluationAdapter` and `SystemOneEvaluationOptions`. Native System One HTTP and explicit Cloudflare REST transport, sharing one evaluation contract.
+- `@openprim/ai/mock`: existing generation double plus `makeMockEvaluationAdapter` and `MockEvaluationOptions`. Evaluation fixtures use the same validators and deadlines.
 
 ## Host wiring
 
 The host owns the provider connection, credentials, exact model catalog, model capabilities, workflow profiles, and calibration. Supply an already-authorized model projection; the adapter does not create a second model store, discover credentials, or assume a default model.
 
 ```ts
-import { getAdapter, setAdapterFactories, type ModelOption } from '@platform-modules/ai'
-import { makeVercelEvaluationAdapter } from '@platform-modules/ai/vercel-evaluation'
+import { getAdapter, setAdapterFactories, type ModelOption } from '@openprim/ai'
+import { makeVercelEvaluationAdapter } from '@openprim/ai/vercel-evaluation'
 
 setAdapterFactories({ 'vercel-evaluation': makeVercelEvaluationAdapter }, 'evaluate')
 
@@ -71,7 +71,7 @@ Cloudflare mode rejects more than 64 questions or incompatible question IDs befo
 
 Use `prepareEvaluationQuestions(questions, limits?)` to validate and detach a policy without fabricating a model descriptor or sending a request. Instructions must be nonblank text or nonempty structured JSON; supplied Boolean meanings and Score rubric levels follow the same rule. The mock requires an explicit response callback. Returning undefined after a script is exhausted, missing question answers, or mismatched keys fails validation instead of manufacturing a successful decision.
 
-See `@platform-modules/comments/moderation/decision` for an example integration. Generic comments imports remain independent of AI runtime.
+See `@openprim/comments/moderation/decision` for an example integration. Generic comments imports remain independent of AI runtime.
 
 
 ### Generation controls and completion metadata

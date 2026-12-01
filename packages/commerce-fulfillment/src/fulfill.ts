@@ -1,8 +1,8 @@
 import { fulfillmentLineStepId } from './line-step.js'
 import { sql } from 'drizzle-orm'
-import type { Order, OrderLine } from '@platform-modules/commerce-orders'
-import { recordStep } from '@platform-modules/commerce-orders'
-import type { Transaction } from '@platform-modules/db'
+import type { Order, OrderLine } from '@openprim/commerce-orders'
+import { recordStep } from '@openprim/commerce-orders'
+import type { Transaction } from '@openprim/db'
 import { grantDigitalAccess } from './digital/grant.js'
 import {
   FulfillmentValidationError,

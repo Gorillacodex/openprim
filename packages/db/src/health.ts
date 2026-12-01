@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { HealthCheck, HealthResult } from '@platform-modules/util/health'
+import type { HealthCheck, HealthResult } from '@openprim/util/health'
 import type { Querier, Schema } from './index.js'
 
 export interface DbHealthOptions {

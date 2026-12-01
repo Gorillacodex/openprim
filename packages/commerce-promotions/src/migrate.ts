@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { PromotionsSchema } from './schema.js'
 
 export class PromoMigrateError extends Error {

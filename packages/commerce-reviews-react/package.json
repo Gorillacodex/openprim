@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-reviews-react",
-  "version": "0.1.8",
+  "name": "@openprim/commerce-reviews-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,7 +28,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-reviews": "workspace:^"
+    "@openprim/commerce-reviews": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

@@ -36,7 +36,7 @@ const result = await provider.charge({
   currency: 'ILS',
   morning: {
     description: 'Billing adapter sandbox smoke',
-    pluginId: 'platform-modules-billing-smoke',
+    pluginId: 'openprim-billing-smoke',
     client: { name: 'Billing sandbox smoke', emails: [] },
     successUrl: 'https://example.com/morning-smoke/success',
     failureUrl: 'https://example.com/morning-smoke/failure',

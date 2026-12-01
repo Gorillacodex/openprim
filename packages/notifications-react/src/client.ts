@@ -1,4 +1,4 @@
-import type { NotificationRecord } from '@platform-modules/notifications/inbox'
+import type { NotificationRecord } from '@openprim/notifications/inbox'
 
 export type { NotificationRecord }
 

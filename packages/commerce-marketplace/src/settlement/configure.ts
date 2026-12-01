@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import { setVendorCommissionRate } from '../commission.js'
 import { sellerProfile, sellerTerms, sellerTermRule, sellerService, type MarketplaceSettlementSchema } from './schema.js'
 import { ensureProfile, loadTerms, now, ownedVendor, profileView, vendorById } from './rows.js'

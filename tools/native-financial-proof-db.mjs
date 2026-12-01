@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
-import { withTransactionIdentity } from '@platform-modules/db'
+import { withTransactionIdentity } from '@openprim/db'
 import { initdbCached, postgresCommand, stopPostgres, trackPostgresPool } from '../tooling/pg-template/index.js'
 
 // Test-only native runner shared by the account and payout proofs, never a library runtime dependency.

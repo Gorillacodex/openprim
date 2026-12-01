@@ -1,14 +1,14 @@
 /**
- * cms blueprint · wiring seam for `@platform-modules/seo`.
+ * cms blueprint · wiring seam for `@openprim/seo`.
  *
  * Thin host glue projecting a published ContentEntry into indexability + discoverability metadata.
  * Uses only real seo subpath exports — no invented module API.
  */
-import type { ContentEntry } from '@platform-modules/content'
-import { getCanonicalOrigin } from '@platform-modules/seo/canonical'
-import { isIndexable, robotsValue } from '@platform-modules/seo/gate'
-import { buildBreadcrumbList, serializeJsonLd } from '@platform-modules/seo/jsonld'
-import { buildUrlEntry } from '@platform-modules/seo/sitemap'
+import type { ContentEntry } from '@openprim/content'
+import { getCanonicalOrigin } from '@openprim/seo/canonical'
+import { isIndexable, robotsValue } from '@openprim/seo/gate'
+import { buildBreadcrumbList, serializeJsonLd } from '@openprim/seo/jsonld'
+import { buildUrlEntry } from '@openprim/seo/sitemap'
 
 export type CmsSiteConfig = {
   subdomain: string

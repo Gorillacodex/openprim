@@ -12,7 +12,7 @@ import {
   type FlexibleLayout,
   type DefinitionLocationRule,
   type LocationRuleGroups,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 
 export const COMPLETE_FIELD_TYPES: readonly FieldType[] = Object.freeze(
   [...createFieldTypeRegistry().builtInTypes],

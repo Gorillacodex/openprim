@@ -1,12 +1,12 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-cart`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-cart`.
  *
  * Adapter-minimalism: in-memory CartStore for the composition proof; a real host swaps in
- * `@platform-modules/commerce-cart/store-db` bound to the buyer session.
+ * `@openprim/commerce-cart/store-db` bound to the buyer session.
  */
-import { applyToCart } from '@platform-modules/commerce-cart'
-import { createMemoryCartStore } from '@platform-modules/commerce-cart/testing'
-import type { CartAction, CartStore } from '@platform-modules/commerce-cart'
+import { applyToCart } from '@openprim/commerce-cart'
+import { createMemoryCartStore } from '@openprim/commerce-cart/testing'
+import type { CartAction, CartStore } from '@openprim/commerce-cart'
 
 export type StorefrontCart = {
   store: CartStore

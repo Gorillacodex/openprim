@@ -61,7 +61,7 @@ Every primitive file MUST fit one family. Mixing families in one file is a smell
 
 ## 5. Current decisions
 
-- Engine selection is explicit at the package seam: first-party consumers import `@platform-modules/ui-primitives/radix` or `@platform-modules/ui-primitives/astryx`. The root alias is not a new-consumer API.
+- Engine selection is explicit at the package seam: first-party consumers import `@openprim/ui-primitives/radix` or `@openprim/ui-primitives/astryx`. The root alias is not a new-consumer API.
 - Keep Radix-backed wrappers thin inside `/radix`. Do not invent new abstraction layers over `Dialog`, `DropdownMenu`, `Select`, or `Tabs` unless a concrete consumer needs them.
 - Keep `/astryx` upstream-preserving: export Astryx names/types rather than manufacturing Radix-shaped wrappers. Wrap only after a concrete invariant proves the need and the engine-capability boundary spec is amended.
 - Keep opinionated composites explicit. Do not retrofit broad DOM passthrough props onto shell/status/navigation components just for symmetry.

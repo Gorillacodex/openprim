@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { OrderIntegrityError, OrderNotChargeableError } from './errors.js'
 import { order, orderLine, vendorSplit, type OrdersSchema } from './schema.js'
 import { assertUuid, type BuyerRef, type Order, type OrderLine, type VendorSplit } from './types.js'

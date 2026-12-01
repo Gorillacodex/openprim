@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { FieldValidationError } from './errors.js'
 import type { EntityId, EntityType, Facet } from './model.js'
 import type { FieldsSchema } from './schema.js'

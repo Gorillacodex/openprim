@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { AffiliateSchema } from '../schema.js'
 
 export class PayoutFundingMigrationError extends Error {

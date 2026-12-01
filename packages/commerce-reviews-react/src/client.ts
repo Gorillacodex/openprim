@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Review } from '@platform-modules/commerce-reviews'
+import type { Review } from '@openprim/commerce-reviews'
 import { ReviewsProviderError } from './errors.js'
 
 export interface ReviewListOpts {

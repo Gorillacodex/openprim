@@ -6,8 +6,8 @@ export type {
   ResolvedFieldGroup,
   LegacyFieldDefinition as FieldDefinition,
   FieldValue,
-} from '@platform-modules/fields'
-import type { EntityRef, EntityType, FieldValueMap, LegacyFieldGroup as FieldGroup, ResolvedFieldGroup } from '@platform-modules/fields'
+} from '@openprim/fields'
+import type { EntityRef, EntityType, FieldValueMap, LegacyFieldGroup as FieldGroup, ResolvedFieldGroup } from '@openprim/fields'
 
 export interface FieldsClient {
   getEntityValues(ref: EntityRef, opts: { subType?: string }): Promise<FieldValueMap>

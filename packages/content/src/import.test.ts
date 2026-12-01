@@ -6,7 +6,7 @@ import {
   isD1BatchError,
   type D1BatchItem,
   type D1Client,
-} from '@platform-modules/db/sqlite/d1'
+} from '@openprim/db/sqlite/d1'
 import { startPg } from './pg-harness.js'
 import { contentModelForwardMigrationSql, canonicalContentMigrationHash } from './migrations/content-model.js'
 import { contentRevisionsMigrationSql } from './revisions.js'

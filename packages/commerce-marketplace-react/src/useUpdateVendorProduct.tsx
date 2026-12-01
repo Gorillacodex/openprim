@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Product } from '@platform-modules/commerce-catalog'
-import { reviveProduct } from '@platform-modules/commerce-catalog-react'
-import type { ProductPatch } from '@platform-modules/commerce-marketplace'
+import type { Product } from '@openprim/commerce-catalog'
+import { reviveProduct } from '@openprim/commerce-catalog-react'
+import type { ProductPatch } from '@openprim/commerce-marketplace'
 import { useMarketplaceContext } from './MarketplaceProvider.js'
 
 export function useUpdateVendorProduct(): {

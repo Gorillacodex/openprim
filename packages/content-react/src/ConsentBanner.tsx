@@ -3,7 +3,7 @@ import {
   defaultConsent,
   type ConsentCategory,
   type ConsentState,
-} from '@platform-modules/content/privacy'
+} from '@openprim/content/privacy'
 import { useConsent, type ConsentStorage } from './useConsent.js'
 
 const DEFAULT_CATEGORIES: ConsentCategory[] = ['analytics', 'marketing', 'preferences']

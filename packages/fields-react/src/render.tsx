@@ -5,7 +5,7 @@ import type {
   FieldValue,
   MediaRef,
   RelRef,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 
 export interface FieldInputProps<F extends FieldDefinition = FieldDefinition> {
   field: F

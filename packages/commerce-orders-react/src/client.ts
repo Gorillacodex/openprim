@@ -1,4 +1,4 @@
-import type { Order, OrderListFilter, Page } from '@platform-modules/commerce-orders'
+import type { Order, OrderListFilter, Page } from '@openprim/commerce-orders'
 
 /**
  * Injected, DB-free data seam for browser-side order reads (§2).

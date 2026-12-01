@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { hydrateRoot } from 'react-dom/client'
-import { createI18n } from '@platform-modules/i18n'
+import { createI18n } from '@openprim/i18n'
 import {
   DirectionProvider,
   I18nProvider,

@@ -1,7 +1,7 @@
 import {
   makeInMemoryRecordStore,
   type RecordStore,
-} from '@platform-modules/record-store'
+} from '@openprim/record-store'
 import { makeCaptureAdapter, type CapturedMail } from './capture.js'
 import type { MailAdapter } from './index.js'
 

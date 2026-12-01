@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import { createPgliteClient } from '../../db/src/postgres/pglite.js'
 import { type Actor } from './authz.js'
 import { startPg } from './pg-harness.js'

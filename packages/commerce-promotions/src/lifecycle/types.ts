@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import type { DiscountableCart, DiscountResult, Promo, PromoRejectReason } from '../types.js'
 import type { PromotionLifecycleSchema } from './schema.js'
 

@@ -1,4 +1,4 @@
-import { Badge } from '@platform-modules/ui-primitives/radix'
+import { Badge } from '@openprim/ui-primitives/radix'
 import { useNotifications } from './useNotifications.js'
 import type { NotificationClient } from './client.js'
 

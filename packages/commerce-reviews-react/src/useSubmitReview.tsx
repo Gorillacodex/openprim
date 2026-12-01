@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { ReviewRating } from '@platform-modules/commerce-reviews'
+import type { ReviewRating } from '@openprim/commerce-reviews'
 import type { OptimisticReview, SubmitReviewWire } from './client.js'
 import { useReviewsClient } from './client.js'
 import { type PublicReview, reviveReview } from './revive.js'

@@ -1,4 +1,4 @@
-import type { Querier, Schema } from '@platform-modules/db'
+import type { Querier, Schema } from '@openprim/db'
 import { sql } from 'drizzle-orm'
 import { toInvoiceError, type InvoiceError } from './errors.js'
 import type { InvoiceProvider } from './port.js'

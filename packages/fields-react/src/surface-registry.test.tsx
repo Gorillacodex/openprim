@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { ResolvedAnyFieldDefinition, RuntimeFieldValueMap } from '@platform-modules/fields'
+import type { ResolvedAnyFieldDefinition, RuntimeFieldValueMap } from '@openprim/fields'
 import { CompleteFieldValuesEditor } from './complete-editor.js'
 import { createReactFieldSurfaceRegistry, type ReactFieldSurfaceAdapter } from './surface-registry.js'
 

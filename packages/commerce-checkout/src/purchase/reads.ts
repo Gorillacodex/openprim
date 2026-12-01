@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, lt, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { purchaseSession, type PurchaseDbSchema } from './schema.js'
 import type { PurchaseActor, PurchaseListInput, PurchasePage, PurchaseView, PurchaseWorkPage } from './types.js'
 import { view } from './rows.js'

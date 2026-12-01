@@ -1,5 +1,5 @@
 /**
- * cms blueprint · wiring seam for `@platform-modules/fields` composed with content.
+ * cms blueprint · wiring seam for `@openprim/fields` composed with content.
  *
  * Host-owned glue: run the fields migration on the same PGlite client the CMS content
  * fixture uses, then expose a typed Querier for the EAV tables. No package edge content↔fields.
@@ -15,7 +15,7 @@
  * writes fields on author-1's post). This fixture proves composition + cascade, not route authz.
  */
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import {
   fieldsMigrationSql,
   fieldsSchema,
@@ -23,7 +23,7 @@ import {
   type Actor as FieldsActor,
   type CodeFieldGroup,
   type FieldsSchema,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import { createContentDb, type SeededContent } from './content.js'
 
 export type FieldsDb = TransactionalDatabase<FieldsSchema>

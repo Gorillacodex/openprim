@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ContentEntry, ListQuery } from '@platform-modules/content'
+import type { ContentEntry, ListQuery } from '@openprim/content'
 import type { ContentClient } from './client.js'
 import { stableSerializeQuery } from './stableSerialize.js'
 

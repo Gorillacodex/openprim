@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { PostgresTransaction, Querier } from '@platform-modules/db'
+import type { PostgresTransaction, Querier } from '@openprim/db'
 import { welcomeGrant } from '../welcome/tables.js'
 import { normalizeWelcomePolicy } from '../welcome/policy.js'
 import { signupSourceHash, welcomeRequestHash } from '../welcome/identity.js'

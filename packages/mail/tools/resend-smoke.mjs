@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { makeResendAdapter } from '@platform-modules/mail/resend'
+import { makeResendAdapter } from '@openprim/mail/resend'
 
 const captured = [], key = 'offline-public-fixture'
 let rejected = false

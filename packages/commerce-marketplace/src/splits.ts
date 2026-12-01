@@ -1,4 +1,4 @@
-import type { NewVendorSplit } from '@platform-modules/commerce-orders'
+import type { NewVendorSplit } from '@openprim/commerce-orders'
 import { SplitIntegrityError } from './errors.js'
 
 type BucketKey = string | null

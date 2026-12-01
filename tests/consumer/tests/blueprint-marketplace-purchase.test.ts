@@ -3,28 +3,28 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { asc, eq, isNull } from 'drizzle-orm'
-import { formatCurrency } from '@platform-modules/i18n/format'
-import { formatPayoutAmount } from '@platform-modules/billing/payouts'
-import { createJobRegistry } from '@platform-modules/jobs'
-import { dispatchOutboxRow, outboxTable } from '@platform-modules/jobs/outbox'
-import { ledgerEntries } from '@platform-modules/ledger'
-import { accountCredits, getAccountBalance } from '@platform-modules/ledger/accounts'
-import { inventoryItem } from '@platform-modules/commerce-inventory'
-import { order } from '@platform-modules/commerce-orders'
-import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@platform-modules/commerce-orders/finance'
+import { formatCurrency } from '@openprim/i18n/format'
+import { formatPayoutAmount } from '@openprim/billing/payouts'
+import { createJobRegistry } from '@openprim/jobs'
+import { dispatchOutboxRow, outboxTable } from '@openprim/jobs/outbox'
+import { ledgerEntries } from '@openprim/ledger'
+import { accountCredits, getAccountBalance } from '@openprim/ledger/accounts'
+import { inventoryItem } from '@openprim/commerce-inventory'
+import { order } from '@openprim/commerce-orders'
+import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@openprim/commerce-orders/finance'
 import { getPurchase, claimPurchaseCharge, cancelReadyPurchase, recordPurchaseOutcome, recordPurchaseRefundOutcome,
-  advancePurchaseShipment, getPurchaseProgramResults, PURCHASE_CHANGED_EVENT, type PurchaseView } from '@platform-modules/commerce-checkout/purchase'
-import { prepareMarketplacePurchase, listMarketplaceDocuments, getMarketplaceDocument } from '@platform-modules/commerce-marketplace/documents'
+  advancePurchaseShipment, getPurchaseProgramResults, PURCHASE_CHANGED_EVENT, type PurchaseView } from '@openprim/commerce-checkout/purchase'
+import { prepareMarketplacePurchase, listMarketplaceDocuments, getMarketplaceDocument } from '@openprim/commerce-marketplace/documents'
 import { getSellerProfile, getSellerBalances, listSellerEarnings, listSellerPayouts, getSellerDestinations,
   recordVerifiedSellerDestination, requestSellerPayout, sendSellerPayout, reconcileSellerPayout, getSellerPayout,
-  sellerEarning } from '@platform-modules/commerce-marketplace/settlement'
-import { getVendorListing, createVendorListing } from '@platform-modules/commerce-marketplace/listings'
-import { getReferralWelcome } from '@platform-modules/affiliate/welcome'
-import { getAffiliateEnrollment, listProgramLinks } from '@platform-modules/affiliate/programs'
-import { listProgramConversions, programConversion } from '@platform-modules/affiliate/conversions'
-import { PurchaseProvider, usePurchase, revivePurchaseResponse, type PurchaseBrowserClient } from '@platform-modules/commerce-checkout-react/purchase'
-import { SellerSettlementProvider, useSellerSettlement, reviveSellerWorkspace, type SellerWorkspaceClient } from '@platform-modules/commerce-marketplace-react/settlement'
-import { ProgramProvider, usePrograms, reviveProgramWorkspace, type ProgramBrowserClient, type ProgramWorkspace } from '@platform-modules/affiliate-react'
+  sellerEarning } from '@openprim/commerce-marketplace/settlement'
+import { getVendorListing, createVendorListing } from '@openprim/commerce-marketplace/listings'
+import { getReferralWelcome } from '@openprim/affiliate/welcome'
+import { getAffiliateEnrollment, listProgramLinks } from '@openprim/affiliate/programs'
+import { listProgramConversions, programConversion } from '@openprim/affiliate/conversions'
+import { PurchaseProvider, usePurchase, revivePurchaseResponse, type PurchaseBrowserClient } from '@openprim/commerce-checkout-react/purchase'
+import { SellerSettlementProvider, useSellerSettlement, reviveSellerWorkspace, type SellerWorkspaceClient } from '@openprim/commerce-marketplace-react/settlement'
+import { ProgramProvider, usePrograms, reviveProgramWorkspace, type ProgramBrowserClient, type ProgramWorkspace } from '@openprim/affiliate-react'
 import { registerMarketplacePurchaseEvents, MarketplaceBlueprintError, isMarketplaceBlueprintError } from '../src/blueprints/marketplace/wiring/purchase-events.js'
 import { setupMarketplace, type MarketplaceFixture } from './support/marketplace/setup.js'
 import { invoiceReceipt, payoutReceipt } from './support/marketplace/schema.js'
@@ -81,7 +81,7 @@ describe('independent complete marketplace blueprint', () => {
     expect(wiring).not.toMatch(/\b(?:INSERT INTO|UPDATE|DELETE FROM)\b/)
     for (const name of ['schema', 'migrate', 'source', 'providers', 'setup']) {
       const source = readFileSync(new URL(`./support/marketplace/${name}.ts`, import.meta.url), 'utf8')
-      expect(source).not.toMatch(/(?:packages\/[^'"\n]+\/src\/|@platform-modules\/[^'"\n]+\/src\/)/)
+      expect(source).not.toMatch(/(?:packages\/[^'"\n]+\/src\/|@openprim\/[^'"\n]+\/src\/)/)
       expect(source).not.toMatch(/from ['"][^'"]*(?:proof-source|test-fixtures|test-helpers)/)
     }
   })

@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-fulfillment`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-fulfillment`.
  *
  * Adapter-minimalism: inline fakes for StorageAdapter + CarrierAdapter over the host db.
  */
@@ -14,9 +14,9 @@ import {
   type FulfillmentPorts,
   type Label,
   type StorageAdapter,
-} from '@platform-modules/commerce-fulfillment'
-import type { Order, OrderLine } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+} from '@openprim/commerce-fulfillment'
+import type { Order, OrderLine } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 
 type StoredObject = { key: string; body: Uint8Array | ArrayBuffer }
 

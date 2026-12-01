@@ -17,7 +17,7 @@ export default defineConfig(
       'resend',
       'postmark',
       '@aws-sdk/client-sesv2',
-      '@platform-modules/record-store',
+      '@openprim/record-store',
     ],
   }),
 )

@@ -17,7 +17,7 @@ financial/checkout capabilities; a shipping field alone does not implement those
 
 ## Financed orders and component refunds
 
-`@platform-modules/commerce-orders/finance` is an optional composition over the existing
+`@openprim/commerce-orders/finance` is an optional composition over the existing
 orders, billing and ledger-account owners. Install and migrate orders and accounts first,
 then register `orderFinanceSchema` and run `pushOrderFinanceSchema`. Legacy rows keep their
 unmanaged marker and original hashes. The optional packages are not needed by root-only
@@ -66,7 +66,7 @@ payout engine or complete marketplace acceptance.
 ### Pure browser contract
 
 Import `ORDER_STATUSES`, `isOrderStatus` and the structural order error guards from
-`@platform-modules/commerce-orders/contract` when validating browser wire data. They are
+`@openprim/commerce-orders/contract` when validating browser wire data. They are
 the original functions and values, not duplicate client enums. DTO/error types are also
 re-exported; persistence, schema handles and server effects are absent. The root export
 remains compatible for backend consumers. `commerce-orders-react` uses this contract

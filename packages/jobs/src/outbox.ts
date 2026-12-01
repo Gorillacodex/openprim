@@ -7,7 +7,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { JobRegistry, DispatchOpts } from './index.js'
 import type { QueueBinding } from './cf-queues.js'
 

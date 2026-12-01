@@ -1,10 +1,10 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/auth`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/auth`.
  *
  * Single-seller roles: guest (no session) · customer · merchant · owner. A real host injects a
  * JWT/DB-backed AuthEngine; this fake proves verifySession + role-bearing principals compose.
  */
-import type { AuthEngine, Principal } from '@platform-modules/auth'
+import type { AuthEngine, Principal } from '@openprim/auth'
 import { bearer, createFakeAuthEngine } from '../../community/wiring/auth.js'
 
 export type StorefrontRole = 'guest' | 'customer' | 'merchant' | 'owner'

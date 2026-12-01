@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 const SRC = join(__dirname)
 const FORBIDDEN = [
-  '@platform-modules/commerce-cart/store-db', // browser-unsafe (db/IO)
+  '@openprim/commerce-cart/store-db', // browser-unsafe (db/IO)
   'applyToCart',                              // server-only (pulls a CartStore)
 ]
 

@@ -6,7 +6,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { and, eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { RbacAdapter, RbacResolveInput } from './index.js'
 
 export const rolesTable = pgTable('tenancy_roles', {

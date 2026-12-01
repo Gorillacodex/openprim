@@ -4,7 +4,7 @@ import type {
   ContentVisibility,
   EntityRef,
   ListQuery,
-} from '@platform-modules/content'
+} from '@openprim/content'
 
 /**
  * Injected data seam for browser-side content authoring.

@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { InvoiceIssuerScope } from '../issuers/types.js'
 import { invoiceDocumentRecord, preparedInvoiceDocument, preparedInvoiceLine, preparedInvoicePayment, type InvoiceDocumentsSchema } from './schema.js'
 import type { PreparedInvoiceDocument, PrepareInvoiceDocumentInput } from './types.js'

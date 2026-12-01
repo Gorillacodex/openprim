@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/jobs",
-  "version": "0.1.2",
+  "name": "@openprim/jobs",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -45,7 +49,7 @@
     "test:cf": "vitest run --config vitest.cloudflare.config.ts"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -60,7 +64,7 @@
     }
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@cloudflare/workers-types": "catalog:",
     "@electric-sql/pglite": "catalog:",
     "@standard-schema/spec": "catalog:",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as inventory from './index.js'
 
-describe('@platform-modules/commerce-inventory public barrel', () => {
+describe('@openprim/commerce-inventory public barrel', () => {
   it('exports every named public symbol', () => {
     for (const name of [
       'StockReservationError',

@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-reviews`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-reviews`.
  */
 import {
   getRatingAggregate,
@@ -8,9 +8,9 @@ import {
   pushReviewsSchema,
   submitReview,
   type ReviewsSchema,
-} from '@platform-modules/commerce-reviews'
-import type { ListReviewsOptions } from '@platform-modules/commerce-reviews'
-import type { Querier } from '@platform-modules/db'
+} from '@openprim/commerce-reviews'
+import type { ListReviewsOptions } from '@openprim/commerce-reviews'
+import type { Querier } from '@openprim/db'
 
 export type ReviewsDb = Querier<ReviewsSchema>
 

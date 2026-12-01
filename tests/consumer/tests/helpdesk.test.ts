@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import {
   addAttachment,
   computeDue,
@@ -12,7 +12,7 @@ import {
   postMessage,
   type HelpdeskSchema,
   type SupportCase,
-} from '@platform-modules/helpdesk'
+} from '@openprim/helpdesk'
 import { describe, expect, it } from 'vitest'
 
 const ticketAdjacency = {

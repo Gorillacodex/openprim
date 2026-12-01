@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createNativeOidcClient, isOidcAuthenticationError, type OidcAuthorizationTransaction,
   type OidcNativeClientConfig,
-} from '@platform-modules/auth/oidc-client'
+} from '@openprim/auth/oidc-client'
 
 describe('independent native reporting client adoption', () => {
   it('uses the public export and a host-owned single-use store without a client secret', async () => {

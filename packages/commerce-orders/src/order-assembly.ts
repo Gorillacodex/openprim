@@ -1,6 +1,6 @@
 import { OrderIntegrityError } from './errors.js'
 import { inArray } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { order, orderLine, orderStep, vendorSplit, type OrdersSchema } from './schema.js'
 import type {
   BuyerRef,

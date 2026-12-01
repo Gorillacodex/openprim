@@ -1,31 +1,37 @@
-# @platform-modules/entitlements
+# @openprim/entitlements
 
-## 0.2.3
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.2.3
+
+#### Patch Changes
 
 - Updated dependencies [44d1826]
-  - @platform-modules/db@0.8.0
+  - `db` (0.8.0)
 
-## 0.2.2
+### 0.2.2
 
-### Patch Changes
+#### Patch Changes
 
 - 18203fd: Accept the existing authentic Platform PostgreSQL transaction handle for atomic host/source and entitlement projection without changing the entitlement engine.
 - Updated dependencies [0f39d07]
 - Updated dependencies [9dd4758]
-  - @platform-modules/db@0.7.0
+  - `db` (0.7.0)
 
-## 0.2.1
+### 0.2.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [04866bc]
-  - @platform-modules/db@0.6.0
+  - `db` (0.6.0)
 
-## 0.2.0
+### 0.2.0
 
-### Minor Changes
+#### Minor Changes
 
 - af6da2b: Add typed PayPal subscription checkout, expanded snapshots, recurring revisions, lifecycle controls and exact transaction evidence through the existing provider transport. Validate approval origins, identities and response completeness without treating approval as payment.
   
@@ -33,29 +39,29 @@
   
   Expose read-only checkout recovery; transmit request IDs without assuming provider exactly-once creation. Hosts must reconcile uncertain creates rather than issue another create.
 
-## 0.1.3
+### 0.1.3
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [f498d41]
-  - @platform-modules/db@0.5.0
+  - `db` (0.5.0)
 
-## 0.1.2
+### 0.1.2
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [1fd8651]
-  - @platform-modules/db@0.4.0
+  - `db` (0.4.0)
 
-## 0.1.1
+### 0.1.1
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [df32439]
-  - @platform-modules/db@0.3.0
+  - `db` (0.3.0)
 
-## 0.1.0
+### 0.1.0
 
-### Minor Changes
+#### Minor Changes
 
 - 3769860: Add the new entitlements core package.

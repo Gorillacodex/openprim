@@ -1,7 +1,7 @@
 /** Reviewed payouts: one source-scoped reservation/approval, external I/O, then verified resolution. */
 import { and, eq, inArray } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier, type TransactionalDatabase } from '@platform-modules/db'
-import { assertPayoutRequest, payoutRequestKey, PayoutError, type PayoutOutcome, type PayoutProvider } from '@platform-modules/billing/payouts'
+import { getTransactionIdentity, type PostgresTransaction, type Querier, type TransactionalDatabase } from '@openprim/db'
+import { assertPayoutRequest, payoutRequestKey, PayoutError, type PayoutOutcome, type PayoutProvider } from '@openprim/billing/payouts'
 import { affiliatePayoutsTable, affiliatePayoutTransfersTable } from './schema.js'
 import { assertFundingReady, consumeFunding, fundingPredicate, lockFunding, payoutPredicate, reserveFunding, restoreFunding } from './payouts/funding.js'
 import { checkFunding, checkReplay, copyFunding, copyRequest, one, payoutId, providerRequest, snapshot, storedFunding,

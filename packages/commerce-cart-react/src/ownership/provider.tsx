@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@platform-modules/commerce-cart/ownership'
+import type { OwnedCart, OwnedCartMutation, OwnedCartScope } from '@openprim/commerce-cart/ownership'
 import type { OwnedCartBindingState, OwnedCartCommand, OwnedCartProviderProps } from './types.js'
 import { OwnedCartBindingError, invalid, safeError } from './errors.js'
 import { capturedCommand, capturedScope } from './input.js'

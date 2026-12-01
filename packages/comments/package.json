@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/comments",
-  "version": "0.2.5",
+  "name": "@openprim/comments",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,14 +36,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/ai": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@openprim/ai": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

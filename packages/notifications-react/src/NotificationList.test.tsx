@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { NotificationList } from './NotificationList.js'
 import type { NotificationClient } from './client.js'
-import type { NotificationRecord } from '@platform-modules/notifications/inbox'
+import type { NotificationRecord } from '@openprim/notifications/inbox'
 
 function rec(id: string): NotificationRecord {
   return { id, userId: 'me', title: `title-${id}`, createdAt: '2026-01-01T00:00:00.000Z', readAt: null }

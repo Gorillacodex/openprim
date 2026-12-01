@@ -1,6 +1,6 @@
-import type { Querier } from '@platform-modules/db'
-import { listLanguages, type I18nContentSchema } from '@platform-modules/i18n-content'
-import type { IdempotencyStore, JobRegistry } from '@platform-modules/jobs'
+import type { Querier } from '@openprim/db'
+import { listLanguages, type I18nContentSchema } from '@openprim/i18n-content'
+import type { IdempotencyStore, JobRegistry } from '@openprim/jobs'
 import type { SourceTextProvider, StaleUnit, TranslationWorker } from './model.js'
 import { translateEntity } from './translate.js'
 

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { getAccountBalance, reserveAccountFunds, consumeAccountReservation } from '@platform-modules/ledger/accounts'
-import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@platform-modules/commerce-orders/finance'
-import { recordPurchaseRefundOutcome } from '@platform-modules/commerce-checkout/purchase'
+import { withTransactionIdentity } from '@openprim/db'
+import { getAccountBalance, reserveAccountFunds, consumeAccountReservation } from '@openprim/ledger/accounts'
+import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@openprim/commerce-orders/finance'
+import { recordPurchaseRefundOutcome } from '@openprim/commerce-checkout/purchase'
 import { marketplaceSettlementSchema, reconcileMarketplaceEarnings, recordVerifiedSellerDestination, getSellerDestinations,
   requestSellerPayout, cancelSellerPayout, sendSellerPayout, reconcileSellerPayout, getSellerPayout,
-  reviewSeller, configureSellerTerms, pushMarketplaceSettlementSchema } from '@platform-modules/commerce-marketplace/settlement'
+  reviewSeller, configureSellerTerms, pushMarketplaceSettlementSchema } from '@openprim/commerce-marketplace/settlement'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 import { setup, listing, prepare, pay, confirm, refund, terms, admin } from './settlement-fixture.mjs'
 

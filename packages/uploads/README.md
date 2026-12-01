@@ -1,4 +1,4 @@
-# @platform-modules/uploads
+# @openprim/uploads
 
 Validation leaves and thin R2 adapters for Workers hosts. Each capability is a separate subpath — no root export.
 
@@ -24,15 +24,15 @@ A presigned browser PUT uploads straight to R2; the worker never sees the bytes.
 
 ## Multipart storage (experimental0.x)
 
-`@platform-modules/uploads/multipart-storage` defines the provider-neutral
+`@openprim/uploads/multipart-storage` defines the provider-neutral
 `MultipartStorageAdapter` port and its reference/part/error contracts.
-`@platform-modules/uploads/multipart-r2` implements it with an injected native
-R2 binding. `@platform-modules/uploads/multipart-memory` is a bounded test double
+`@openprim/uploads/multipart-r2` implements it with an injected native
+R2 binding. `@openprim/uploads/multipart-memory` is a bounded test double
 using a supplied ordinary storage adapter, not durable production state.
 
 ```ts
-import { createR2MultipartStorage } from '@platform-modules/uploads/multipart-r2'
-import { isMultipartStorageError } from '@platform-modules/uploads/multipart-storage'
+import { createR2MultipartStorage } from '@openprim/uploads/multipart-r2'
+import { isMultipartStorageError } from '@openprim/uploads/multipart-storage'
 
 const multipart = createR2MultipartStorage({ bucket: env.MEDIA })
 // Host authorization, exact-key ownership and quota reservation happen first.
@@ -80,7 +80,7 @@ Cloudflare types or runtime SDK; the adapter preserves body identity.
 ## Bounded native PostgreSQL object storage
 
 ```ts
-import { createPostgresStorage, postgresStorageSchema } from '@platform-modules/uploads/storage-postgres'
+import { createPostgresStorage, postgresStorageSchema } from '@openprim/uploads/storage-postgres'
 
 // Compose postgresStorageSchema into the host's normal generated migration first.
 const objects = createPostgresStorage(db, { namespace: 'product-images', maxObjectBytes: 5 * 1024 * 1024 })

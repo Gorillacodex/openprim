@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { getProductById, product } from '@platform-modules/commerce-catalog'
-import { assertOrderIntegrity } from '@platform-modules/commerce-orders'
+import { getProductById, product } from '@openprim/commerce-catalog'
+import { assertOrderIntegrity } from '@openprim/commerce-orders'
 import {
   VendorAuthorizationError,
   VendorNotFoundError,

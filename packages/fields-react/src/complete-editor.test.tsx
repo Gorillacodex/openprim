@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { AnyFieldDefinition, FieldDefinition, RuntimeFieldValueMap } from '@platform-modules/fields'
+import type { AnyFieldDefinition, FieldDefinition, RuntimeFieldValueMap } from '@openprim/fields'
 import { CompleteFieldValuesEditor } from './complete-editor.js'
 
 const def = <T extends AnyFieldDefinition>(value: T): T => value

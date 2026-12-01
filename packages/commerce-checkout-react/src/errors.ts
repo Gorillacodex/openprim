@@ -6,8 +6,8 @@ import {
   isOrderIdempotencyConflictError,
   OrderIdempotencyConflictError,
   type StaleSplit,
-} from '@platform-modules/commerce-checkout'
-import { isPaymentConfirmError, type PaymentConfirmError } from '@platform-modules/billing-react'
+} from '@openprim/commerce-checkout'
+import { isPaymentConfirmError, type PaymentConfirmError } from '@openprim/billing-react'
 
 /** Thrown when a checkout hook is used outside <CheckoutProvider> (§2). */
 export class CheckoutProviderError extends Error {

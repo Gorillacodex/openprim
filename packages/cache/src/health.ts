@@ -1,4 +1,4 @@
-import type { HealthCheck, HealthResult } from '@platform-modules/util/health'
+import type { HealthCheck, HealthResult } from '@openprim/util/health'
 import type { CacheBackend } from './index.js'
 
 export interface CacheHealthOptions {

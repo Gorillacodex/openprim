@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { Actor } from '../types.js'
 import { refundIntent } from '../schema.js'
 import { claimRefundIntentInTx } from '../returns/execute-refund.js'

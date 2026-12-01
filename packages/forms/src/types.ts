@@ -1,4 +1,4 @@
-/** `@platform-modules/forms` — shared contract types. Validator-agnostic (no Zod baked). */
+/** `@openprim/forms` — shared contract types. Validator-agnostic (no Zod baked). */
 
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E }
 

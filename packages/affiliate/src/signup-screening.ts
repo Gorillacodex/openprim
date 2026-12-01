@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { BindReferralInput } from './attribution.js'
 import type { FraudHostStore } from './fraud/host-store.js'
 import type { AdapterConfig, SignupCtx, PipelineResult } from './fraud/types.js'

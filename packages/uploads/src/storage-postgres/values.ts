@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 import { assertExactStorageKey, StorageError, isStorageError, type PutOptions, type StorageBody, type StorageObjectHead } from '../storage.js'
 
 export const MAX_OBJECT_BYTES = 16 * 1024 * 1024

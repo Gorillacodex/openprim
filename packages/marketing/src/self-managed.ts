@@ -1,4 +1,4 @@
-import { createMail, type MailMessage } from '@platform-modules/mail'
+import { createMail, type MailMessage } from '@openprim/mail'
 import {
   MarketingProviderError,
   registerMarketingAdapter,

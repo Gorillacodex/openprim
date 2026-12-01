@@ -1,15 +1,15 @@
-# @platform-modules/query-react
+# @openprim/query-react
 
 Opt-in headless TanStack Query helpers. React and TanStack remain adopter-supplied peers; other platform modules do not depend on this package.
 
 ## Navigation preparation
 
-Shared scheduling is independently available in `@platform-modules/util/preload`; no router or UI kit is required.
+Shared scheduling is independently available in `@openprim/util/preload`; no router or UI kit is required.
 
 ```tsx
-import { createPreloader } from '@platform-modules/util/preload'
-import { installPreloadPolicy, warmPreloads } from '@platform-modules/util/preload/browser'
-import { createQueryPreloadTask, usePrefetchOnIntent } from '@platform-modules/query-react/prefetch'
+import { createPreloader } from '@openprim/util/preload'
+import { installPreloadPolicy, warmPreloads } from '@openprim/util/preload/browser'
+import { createQueryPreloadTask, usePrefetchOnIntent } from '@openprim/query-react/prefetch'
 
 // Construct once per application identity scope, never on every link render.
 const coordinator = createPreloader()

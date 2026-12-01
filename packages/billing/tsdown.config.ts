@@ -5,10 +5,10 @@ export default defineConfig(
   tsdownBase({
     entry: ['src/index.ts', 'src/payouts.ts', 'src/morning.ts', 'src/stripe.ts', 'src/subscriptions/index.ts'],
     neverBundle: [
-      '@platform-modules/db',
-      '@platform-modules/jobs',
-      '@platform-modules/ledger',
-      '@platform-modules/tax',
+      '@openprim/db',
+      '@openprim/jobs',
+      '@openprim/ledger',
+      '@openprim/tax',
       'drizzle-orm',
       'stripe',
     ],

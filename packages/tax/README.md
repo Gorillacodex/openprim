@@ -2,7 +2,7 @@
 
 ## Configured discounted line pricing
 
-`@platform-modules/tax/line-pricing` exports `priceTaxedLines`, explicit evidence/input/output
+`@openprim/tax/line-pricing` exports `priceTaxedLines`, explicit evidence/input/output
 types and the structural `isTaxPricingError` guard. Each input supplies currency, entered
 unit price, quantity, inclusive/exclusive mode, actual line discount and a selected rate
 with jurisdiction/rule reference. There is no country, rate or exemption default.

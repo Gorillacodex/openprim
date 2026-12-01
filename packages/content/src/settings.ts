@@ -1,5 +1,5 @@
 import * as drizzle from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { settingsKv, type SettingsSchema } from './settings-schema.js'
 
 // Re-export the schema so a consumer can type their db handle (`Querier<SettingsSchema>`)

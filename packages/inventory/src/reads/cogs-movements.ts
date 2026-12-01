@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Database, PostgresTransaction } from '@platform-modules/db'
+import type { Database, PostgresTransaction } from '@openprim/db'
 import type { InventorySchema } from '../schema.js'
 import type { CogsResult, Movement } from '../types.js'
 import { firstRows, mapMovement } from '../internal/public-helpers.js'

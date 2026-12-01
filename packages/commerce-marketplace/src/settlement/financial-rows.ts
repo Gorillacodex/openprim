@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm'
-import type { Querier, PostgresTransaction } from '@platform-modules/db'
-import { openAccount, getAccount, setAccountStatus, type Account } from '@platform-modules/ledger/accounts'
+import type { Querier, PostgresTransaction } from '@openprim/db'
+import { openAccount, getAccount, setAccountStatus, type Account } from '@openprim/ledger/accounts'
 import { sellerAccountLink, sellerEarning, sellerEarningItem, type MarketplaceSettlementSchema } from './schema.js'
 import type { SellerEarning } from './financial-types.js'
 import type { VendorRow } from './rows.js'

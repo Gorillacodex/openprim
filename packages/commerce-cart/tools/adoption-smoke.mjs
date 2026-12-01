@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { pushSchema } from '@platform-modules/commerce-cart/store-db'
-import { getOwnedCart, mutateOwnedCart, pushOwnedCartSchema } from '@platform-modules/commerce-cart/ownership'
-import { adoptOwnedCart, pushCartAdoptionSchema, cartAdoptionSchema } from '@platform-modules/commerce-cart/ownership/adoption'
+import { withTransactionIdentity } from '@openprim/db'
+import { pushSchema } from '@openprim/commerce-cart/store-db'
+import { getOwnedCart, mutateOwnedCart, pushOwnedCartSchema } from '@openprim/commerce-cart/ownership'
+import { adoptOwnedCart, pushCartAdoptionSchema, cartAdoptionSchema } from '@openprim/commerce-cart/ownership/adoption'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(cartAdoptionSchema, async db => {

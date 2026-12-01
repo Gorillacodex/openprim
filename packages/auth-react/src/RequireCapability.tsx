@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { hasPermission } from '@platform-modules/auth'
+import { hasPermission } from '@openprim/auth'
 import { useCurrentUser } from './useCurrentUser.js'
 
 export interface RequireCapabilityProps {
@@ -10,7 +10,7 @@ export interface RequireCapabilityProps {
 
 /**
  * UX-only capability guard — hides children when the current user lacks the capability.
- * Authorization path: `hasPermission` from `@platform-modules/auth`. The server route
+ * Authorization path: `hasPermission` from `@openprim/auth`. The server route
  * MUST re-authorize; hiding a button is not access control.
  */
 export function RequireCapability({ capability, fallback = null, children }: RequireCapabilityProps) {

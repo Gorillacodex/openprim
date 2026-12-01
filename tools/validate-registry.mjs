@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES_DIR = path.join(ROOT, 'packages')
 const REGISTRY_PATH = path.join(ROOT, 'docs/registry.json')
-const MODULE_PREFIX = '@platform-modules/'
+const MODULE_PREFIX = '@openprim/'
 
 function fatal(detail) {
   console.error(`REGISTRY VALIDATE FAIL: ${detail}`)
@@ -118,5 +118,5 @@ if (registryErrors.length > 0) {
 }
 
 console.log(
-  `REGISTRY VALIDATE PASS: ${moduleNames.length} @platform-modules/* packages present in registry.json`,
+  `REGISTRY VALIDATE PASS: ${moduleNames.length} @openprim/* packages present in registry.json`,
 )

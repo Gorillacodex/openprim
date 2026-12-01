@@ -1,13 +1,13 @@
-import type { Cart, CartLine, PriceSnapshot } from '@platform-modules/commerce-cart'
-import type { BuyerRef, Order, OrdersSchema, ProductKind } from '@platform-modules/commerce-orders'
-import type { FulfillmentPorts } from '@platform-modules/commerce-fulfillment'
+import type { Cart, CartLine, PriceSnapshot } from '@openprim/commerce-cart'
+import type { BuyerRef, Order, OrdersSchema, ProductKind } from '@openprim/commerce-orders'
+import type { FulfillmentPorts } from '@openprim/commerce-fulfillment'
 import type {
   ChargeResult,
   IntentStore,
   PaymentProvider,
   SettleChargeDeps,
-} from '@platform-modules/billing'
-import type { Transaction, TransactionalDatabase } from '@platform-modules/db'
+} from '@openprim/billing'
+import type { Transaction, TransactionalDatabase } from '@openprim/db'
 
 export type CheckoutInput = {
   cartId?: string

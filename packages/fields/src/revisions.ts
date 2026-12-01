@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import type { Querier, TransactionIdentity } from '@platform-modules/db'
-import type { D1Client, D1PreparedContribution } from '@platform-modules/db/sqlite/d1'
+import type { Querier, TransactionIdentity } from '@openprim/db'
+import type { D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import type { EntityRef } from './model.js'
 import type {

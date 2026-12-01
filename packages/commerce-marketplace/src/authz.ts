@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import type { Querier } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import { VendorNotFoundError, VendorStateError } from './errors.js'
 import { vendor, type MarketplaceDbSchema } from './schema.js'
 import { UUID_RE, type Vendor, type VendorStatus } from './types.js'

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import type { AccountBalance } from '@platform-modules/ledger/accounts'
+import type { AccountBalance } from '@openprim/ledger/accounts'
 import type { SellerProfile, SellerEarningPage, SellerPayoutPage, SellerDestinationView,
-  SellerListInput, SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput } from '@platform-modules/commerce-marketplace/settlement'
+  SellerListInput, SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput } from '@openprim/commerce-marketplace/settlement'
 import type { SellerBindingError } from './errors.js'
 
 export interface SellerWorkspaceRequest { earnings?: SellerListInput; payouts?: SellerListInput }

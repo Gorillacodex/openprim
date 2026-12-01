@@ -1,4 +1,4 @@
-import type { SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput, SellerListInput } from '@platform-modules/commerce-marketplace/settlement'
+import type { SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput, SellerListInput } from '@openprim/commerce-marketplace/settlement'
 import type { SellerWorkspaceRequest } from './types.js'
 import { address, cursor } from './revive.js'
 import { invalid } from './errors.js'

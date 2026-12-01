@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/uploads",
-  "version": "0.3.1",
+  "name": "@openprim/uploads",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -99,6 +103,6 @@
     "@tooling/vitest-config": "workspace:^"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   }
 }

@@ -1,5 +1,5 @@
 import { InventoryValidationError } from './errors.js'
-import type { Database, PostgresTransaction } from '@platform-modules/db'
+import type { Database, PostgresTransaction } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 import type { TransferResult } from './types.js'
 import { postMovement } from './internal/post-movement.js'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hashPassword, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
-import { hashPassword as hashUtil } from '@platform-modules/util/password'
+import { hashPassword as hashUtil } from '@openprim/util/password'
 
 const pepper: PepperBinding = {
   currentVersion: 'v1',

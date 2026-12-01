@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { FraudHostStore } from './host-store.js'
 
 /** Adopter DB handle — generic over the host's combined schema. */

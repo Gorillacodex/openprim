@@ -1,5 +1,5 @@
-import type { Cart } from '@platform-modules/commerce-cart'
-import type { OwnedCart, OwnedCartScope } from '@platform-modules/commerce-cart/ownership'
+import type { Cart } from '@openprim/commerce-cart'
+import type { OwnedCart, OwnedCartScope } from '@openprim/commerce-cart/ownership'
 import { reviveOwnedCart } from './revive.js'
 import { invalid } from './errors.js'
 

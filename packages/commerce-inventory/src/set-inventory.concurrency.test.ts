@@ -4,7 +4,7 @@ import { isInventoryValidationError } from './errors.js'
 import { startPg } from './pg-harness.js'
 import { reserve } from './reserve.js'
 import { setInventory } from './set-inventory.js'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 
 const INTERLEAVE_SKU = '55555555-5555-4555-8555-555555555555'

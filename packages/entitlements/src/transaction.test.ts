@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/postgres/pglite'
+import { createPgliteClient } from '@openprim/db/postgres/pglite'
 import { createEntitlements } from './index.js'
 import { entitlementsSchema, entitlementTierGrants } from './schema.js'
 

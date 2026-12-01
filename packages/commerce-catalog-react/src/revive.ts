@@ -4,7 +4,7 @@ import type {
   Product,
   Variant,
   VariantPrice,
-} from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-catalog'
 import { ProductWireError } from './errors.js'
 
 function asObject(v: unknown, ctx: string): Record<string, unknown> {

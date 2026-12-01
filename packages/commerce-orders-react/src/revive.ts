@@ -6,8 +6,8 @@ import type {
   PriceMode,
   ProductKind,
   VendorSplit,
-} from '@platform-modules/commerce-orders'
-import { isOrderStatus } from '@platform-modules/commerce-orders/contract'
+} from '@openprim/commerce-orders'
+import { isOrderStatus } from '@openprim/commerce-orders/contract'
 import { OrderWireError } from './errors.js'
 
 const PRICE_MODES: readonly PriceMode[] = ['inclusive', 'exclusive']

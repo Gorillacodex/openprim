@@ -42,4 +42,4 @@ export type {
   ProductKind,
   StepRecord,
   VendorSplit,
-} from '@platform-modules/commerce-orders'
+} from '@openprim/commerce-orders'

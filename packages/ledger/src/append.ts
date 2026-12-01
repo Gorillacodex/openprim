@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { ledgerEntries } from './schema.js'
 import type { LedgerSchema } from './schema.js'
 import type { AppendEntryInput, AppendEntryResult } from './types.js'

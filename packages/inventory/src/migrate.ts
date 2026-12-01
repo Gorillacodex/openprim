@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 
 export class InventoryMigrateError extends Error {

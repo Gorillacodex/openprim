@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createPreloader, isPreloadError } from '@platform-modules/util/preload'
-import { bindPreloadIntent, installPreloadPolicy } from '@platform-modules/util/preload/browser'
-import { createQueryPreloadTask } from '@platform-modules/query-react/prefetch'
+import { createPreloader, isPreloadError } from '@openprim/util/preload'
+import { bindPreloadIntent, installPreloadPolicy } from '@openprim/util/preload/browser'
+import { createQueryPreloadTask } from '@openprim/query-react/prefetch'
 import { QueryClient, queryOptions } from '@tanstack/react-query'
 
 describe('published-shape navigation preparation consumer', () => {

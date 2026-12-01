@@ -3,11 +3,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { jsonb, pgTable, text } from 'drizzle-orm/pg-core'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { pushSchema, recordRedemption } from '@platform-modules/commerce-promotions'
+import { withTransactionIdentity } from '@openprim/db'
+import { pushSchema, recordRedemption } from '@openprim/commerce-promotions'
 import { createPromotion, getPromotion, replacePromotion, setPromotionActive, sealPromotionPolicy,
   reservePromotion, commitPromotion, releasePromotion, reconcilePromotion,
-  getPromotionReservation, pushPromotionLifecycleSchema, promotionLifecycleSchema } from '@platform-modules/commerce-promotions/lifecycle'
+  getPromotionReservation, pushPromotionLifecycleSchema, promotionLifecycleSchema } from '@openprim/commerce-promotions/lifecycle'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const buyer = pgTable('promotion_proof_buyer', { id: text('id').primaryKey() })

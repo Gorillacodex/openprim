@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { base64url } from '@platform-modules/util/crypto'
+import { base64url } from '@openprim/util/crypto'
 import {
   computeWebPushIntermediates,
   createVapidJwt,

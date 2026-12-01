@@ -4,8 +4,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { sql, eq, and } from 'drizzle-orm'
-import { ledgerEntries, walletBalances } from '@platform-modules/ledger'
-import { walletVesting } from '@platform-modules/ledger/vesting'
+import { ledgerEntries, walletBalances } from '@openprim/ledger'
+import { walletVesting } from '@openprim/ledger/vesting'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import { createUser } from './test/fixtures.js'
 import {
@@ -63,7 +63,7 @@ async function seedEligibleMaturedCredit(
 }
 
 async function syncWithdrawable(db: TestDb, userId: string): Promise<void> {
-  const { recomputeWithdrawable } = await import('@platform-modules/ledger/vesting')
+  const { recomputeWithdrawable } = await import('@openprim/ledger/vesting')
   const { computeOwnerEligibleAndPaid } = await import('./maturity-sweep.js')
   await db.transaction(async (tx) => {
     await recomputeWithdrawable(tx, { ownerId: userId }, async () => {

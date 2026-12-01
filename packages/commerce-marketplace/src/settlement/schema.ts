@@ -1,10 +1,10 @@
 import { sql } from 'drizzle-orm'
 import { bigint, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
-import type { Address } from '@platform-modules/commerce-fulfillment'
+import type { Address } from '@openprim/commerce-fulfillment'
 import type { VendorStatus } from '../types.js'
 import { vendor, marketplaceDbSchema, type MarketplaceDbSchema } from '../schema.js'
-import { purchaseDbSchema, type PurchaseDbSchema } from '@platform-modules/commerce-checkout/purchase'
-import { reviewedPayoutsDbSchema, type ReviewedPayoutsDbSchema } from '@platform-modules/affiliate/payouts'
+import { purchaseDbSchema, type PurchaseDbSchema } from '@openprim/commerce-checkout/purchase'
+import { reviewedPayoutsDbSchema, type ReviewedPayoutsDbSchema } from '@openprim/affiliate/payouts'
 
 export const sellerTerms = pgTable('seller_terms', {
   id: uuid('id').primaryKey().defaultRandom(), vendorId: uuid('vendor_id').notNull().references(() => vendor.id),

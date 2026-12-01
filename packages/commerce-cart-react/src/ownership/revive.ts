@@ -1,5 +1,5 @@
-import { cartReduce } from '@platform-modules/commerce-cart'
-import type { OwnedCart } from '@platform-modules/commerce-cart/ownership'
+import { cartReduce } from '@openprim/commerce-cart'
+import type { OwnedCart } from '@openprim/commerce-cart/ownership'
 import { reviveCart } from '../revive.js'
 import { invalid } from './errors.js'
 import * as v from './value.js'

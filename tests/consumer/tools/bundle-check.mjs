@@ -1,6 +1,6 @@
 // Subpath/exports-map isolation check for the Astro island bundle.
-// This consumer never imports @platform-modules/i18n/format or @platform-modules/i18n/plural; those symbols are
-// not re-exported by the @platform-modules/i18n barrel, so they cannot enter the import graph.
+// This consumer never imports @openprim/i18n/format or @openprim/i18n/plural; those symbols are
+// not re-exported by the @openprim/i18n barrel, so they cannot enter the import graph.
 // A dist scan for formatCurrency / Intl.NumberFormat / PluralRules confirms that
 // subpath isolation holds — not that esbuild dropped unused exports from an imported module.
 // The genuine bundler tree-shaking proof (unused exports from an IMPORTED module dropped)
@@ -38,7 +38,7 @@ if (jsFiles.length === 0) {
 }
 
 // Astryx engine fixture islands (UiAstryx*.js) bundle @astryxdesign/core, which uses
-// Intl.NumberFormat/PluralRules itself; they never touch @platform-modules/i18n, so only the i18n
+// Intl.NumberFormat/PluralRules itself; they never touch @openprim/i18n, so only the i18n
 // symbol stays forbidden there.
 const ENGINE_FIXTURE = /(^|\/)UiAstryx[^/]*\.js$/;
 

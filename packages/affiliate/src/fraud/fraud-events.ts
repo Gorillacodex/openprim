@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { fraudEventsTable } from '../schema.js'
 import type { DecisionPoint, FraudDb, FraudSignal } from './types.js'
 import { toStoredDecisionPoint } from './types.js'

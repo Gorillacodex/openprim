@@ -4,9 +4,9 @@
  * Accrual: append a ledger entry in-tx (appendLedgerEntryTx) + compute the maturation timestamp (computeMatureAt).
  * Insert order: core ledger_entries → affiliate_entries side-row → accrueVesting (same tx).
  */
-import type { PostgresTransaction } from '@platform-modules/db'
-import { appendEntry, type LedgerSchema } from '@platform-modules/ledger'
-import { accrueVesting, type VestingSchema } from '@platform-modules/ledger/vesting'
+import type { PostgresTransaction } from '@openprim/db'
+import { appendEntry, type LedgerSchema } from '@openprim/ledger'
+import { accrueVesting, type VestingSchema } from '@openprim/ledger/vesting'
 import { affiliateEntriesTable, type AffiliateSchema } from './schema.js'
 
 export type CreditEntryType =

@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/marketing` — newsletter/campaign seam (LCD adapter axis + compliance core).
+ * `@openprim/marketing` — newsletter/campaign seam (LCD adapter axis + compliance core).
  */
 import {
   executeCompliantSend,
@@ -133,7 +133,7 @@ export function getAdapter(
   const factory = adapterFactories[name as MarketingAdapterName]
   if (!factory) {
     throw new Error(
-      `No marketing adapter factory registered for "${name}". Import @platform-modules/marketing/${name} to register it.`,
+      `No marketing adapter factory registered for "${name}". Import @openprim/marketing/${name} to register it.`,
     )
   }
   return factory(creds, deps)

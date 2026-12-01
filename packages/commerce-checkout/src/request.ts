@@ -1,4 +1,4 @@
-import type { Cart } from '@platform-modules/commerce-cart'
+import type { Cart } from '@openprim/commerce-cart'
 import { CheckoutValidationError } from './errors.js'
 import type { CheckoutInput } from './types.js'
 

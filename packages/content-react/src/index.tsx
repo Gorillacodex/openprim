@@ -24,8 +24,8 @@ export type {
   ContentVisibility,
   EntityRef,
   ListQuery,
-} from '@platform-modules/content'
+} from '@openprim/content'
 export type {
   ConsentCategory,
   ConsentState,
-} from '@platform-modules/content/privacy'
+} from '@openprim/content/privacy'

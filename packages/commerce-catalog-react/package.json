@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-catalog-react",
-  "version": "0.1.1",
+  "name": "@openprim/commerce-catalog-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,7 +28,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-catalog": "workspace:^"
+    "@openprim/commerce-catalog": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

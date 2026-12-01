@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/csrf` — CSRF defense primitives (pure, zero-dep).
+ * `@openprim/util/csrf` — CSRF defense primitives (pure, zero-dep).
  *
  * Two independent, composable mechanisms for protecting cookie-session state-changing requests:
  *   - double-submit token (issue + constant-time verify)

@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { isTransactionCapabilityError, type PostgresTransaction, type TransactionalDatabase } from '@platform-modules/db'
+import { isTransactionCapabilityError, type PostgresTransaction, type TransactionalDatabase } from '@openprim/db'
 import { UserActivationError, isUserActivationError } from '../user-activation.js'
 import { revokeServiceTokensForUser } from './service-token.js'
 import { bumpSessionVersion } from './refresh.js'

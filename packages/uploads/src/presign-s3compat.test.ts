@@ -9,7 +9,7 @@ const CREDS = {
   region: 'auto',
 }
 
-describe('@platform-modules/uploads/presign-s3compat', () => {
+describe('@openprim/uploads/presign-s3compat', () => {
   it('emits a single-key PUT URL with bounded expiry and signed Content-Type', async () => {
     const key = 'users/u1/avatar.png'
     const expiresIn = 900

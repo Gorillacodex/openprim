@@ -3,7 +3,7 @@
  * Carries a STRUCTURAL `isUploadRejectedError: true` tag so cross-package callers (the host, the
  * useUpload hook) identify it WITHOUT `instanceof` — two deduped copies of this class break
  * instanceof, and a `name`-only check is spoofable by a plain `{ name: 'UploadRejectedError' }`.
- * Mirrors the same-wave `@platform-modules/uploads/storage` `isStorageError === true` convention
+ * Mirrors the same-wave `@openprim/uploads/storage` `isStorageError === true` convention
  * (cross-package error identity must use a structural type-guard, never instanceof).
  */
 export class UploadRejectedError extends Error {

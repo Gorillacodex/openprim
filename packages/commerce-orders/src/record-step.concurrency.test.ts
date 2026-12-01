@@ -4,7 +4,7 @@ import { createOrder } from './create-order.js'
 import { startPg } from './pg-harness.js'
 import { orderStep } from './schema.js'
 import { recordStep } from './record-step.js'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { OrdersSchema } from './schema.js'
 import type { NewOrder } from './types.js'
 

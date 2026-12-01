@@ -1,9 +1,9 @@
 import { asc, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { getPurchase, readPurchaseSettlementSource, purchaseDelivery,
-  type PurchaseView, type PurchaseSellerFacts } from '@platform-modules/commerce-checkout/purchase'
-import { getOrderFinance, type OrderFinance, type OrderFinanceItem } from '@platform-modules/commerce-orders/finance'
-import type { CustomerParty } from '@platform-modules/invoicing'
+  type PurchaseView, type PurchaseSellerFacts } from '@openprim/commerce-checkout/purchase'
+import { getOrderFinance, type OrderFinance, type OrderFinanceItem } from '@openprim/commerce-orders/finance'
+import type { CustomerParty } from '@openprim/invoicing'
 import { purchaseInvoicePlan, type MarketplaceDocumentsSchema } from './schema.js'
 import type { MarketplaceDocumentDependencies, MarketplaceDocumentRule } from './types.js'
 import { checkedIssuer } from './issuers.js'

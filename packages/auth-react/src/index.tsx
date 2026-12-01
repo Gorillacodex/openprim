@@ -14,4 +14,4 @@ export { usePasswordReset } from './usePasswordReset.js'
 export { RequireRole, type RequireRoleProps } from './RequireRole.js'
 export { RequireCapability, type RequireCapabilityProps } from './RequireCapability.js'
 
-export type { Principal, SignInCredentials } from '@platform-modules/auth'
+export type { Principal, SignInCredentials } from '@openprim/auth'

@@ -1,10 +1,10 @@
-/** @platform-modules/tenancy core — contract seam over injected RBAC + isolation adapters. */
+/** @openprim/tenancy core — contract seam over injected RBAC + isolation adapters. */
 
 import type {
   Querier,
   Transaction,
   TransactionalDatabase,
-} from '@platform-modules/db'
+} from '@openprim/db'
 import type { InferInsertModel, SQL, Table } from 'drizzle-orm'
 
 export type TenantStatus = 'active' | 'suspended' | 'pending'

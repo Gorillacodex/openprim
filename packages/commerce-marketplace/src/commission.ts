@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
-import type { Querier, PostgresTransaction } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import type { Querier, PostgresTransaction } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import {
   CommissionRateError,
   VendorAuthorizationError,

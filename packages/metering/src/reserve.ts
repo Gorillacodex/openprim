@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import { isWithinMagnitudeBound, MAX_BIGINT_DIGITS } from './internal/bigint.js'
 import { applyDelta, lockCounter, type CounterKey } from './internal/counter.js'
 import {

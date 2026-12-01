@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { type Actor } from './authz.js'
 import { startPg } from './pg-harness.js'
 import { setupTaxonomyDb } from './taxonomy.test-helpers.js'

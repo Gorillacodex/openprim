@@ -1,4 +1,4 @@
-import type { Cart, CartAction } from '@platform-modules/commerce-cart'
+import type { Cart, CartAction } from '@openprim/commerce-cart'
 
 /**
  * Injected, DB-free async data seam for browser-side cart ops (§1).

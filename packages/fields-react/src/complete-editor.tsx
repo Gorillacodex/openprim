@@ -24,7 +24,7 @@ import {
   type ResolvedAnyFieldDefinition,
   type FieldType,
   type RuntimeFieldValueMap,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import { CustomFieldSurface, type ReactFieldSurfaceRegistry } from './surface-registry.js'
 
 export interface FieldValidationIssue {

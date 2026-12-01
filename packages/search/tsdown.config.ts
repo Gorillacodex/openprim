@@ -4,6 +4,6 @@ import { tsdownBase } from '@tooling/tsdown-config'
 export default defineConfig(
   tsdownBase({
     entry: ['src/index.ts'],
-    neverBundle: ['@platform-modules/db', '@platform-modules/util'],
+    neverBundle: ['@openprim/db', '@openprim/util'],
   }),
 )

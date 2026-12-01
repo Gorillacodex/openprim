@@ -1,5 +1,5 @@
-import { getTransactionIdentity } from '@platform-modules/db'
-import type { CheckoutVendorReader } from '@platform-modules/commerce-checkout/purchase'
+import { getTransactionIdentity } from '@openprim/db'
+import type { CheckoutVendorReader } from '@openprim/commerce-checkout/purchase'
 import type { MarketplaceSettlementSchema } from './schema.js'
 import { profileView, requireConfiguration, vendorById } from './rows.js'
 import { safely, SellerSettlementError } from './errors.js'

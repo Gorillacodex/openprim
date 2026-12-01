@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { createShipment } from './shipment.js'
 import { startPg } from '../pg-harness.js'
 import type { FulfillmentSchema } from '../schema.js'

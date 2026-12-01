@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { ObjectStorageAdapter, ListOptions } from './storage.js'
 import { uploadStorageObjects, type PostgresStorageSchema } from './storage-postgres/schema.js'
 import * as v from './storage-postgres/values.js'

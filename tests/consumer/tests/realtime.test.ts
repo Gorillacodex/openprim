@@ -2,7 +2,7 @@ import { timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
 import type { DurableObjectState, MessageBatch, Queue, WebSocket } from '@cloudflare/workers-types'
-import type { RealtimeEvent } from '@platform-modules/realtime'
+import type { RealtimeEvent } from '@openprim/realtime'
 
 const subtle = globalThis.crypto.subtle as Crypto['subtle'] & {
   timingSafeEqual?: (a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView) => boolean
@@ -17,7 +17,7 @@ import {
   makeQueueConsumer,
   publishEvent,
   verifyInternalSecret,
-} from '@platform-modules/realtime/server'
+} from '@openprim/realtime/server'
 
 type FakeWebSocket = WebSocket & {
   sent: string[]

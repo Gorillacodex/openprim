@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { consume } from './consume.js'
 import { getAvailability } from './get-availability.js'
 import { pushSchema } from './migrate.js'

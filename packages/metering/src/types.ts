@@ -1,4 +1,4 @@
-import type { Querier, Schema, TransactionalDatabase } from '@platform-modules/db'
+import type { Querier, Schema, TransactionalDatabase } from '@openprim/db'
 
 export type MeterKey = string
 

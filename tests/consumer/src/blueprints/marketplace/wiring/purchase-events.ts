@@ -1,14 +1,14 @@
 import { and, eq } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import type { JobRegistry } from '@platform-modules/jobs'
+import type { TransactionalDatabase } from '@openprim/db'
+import type { JobRegistry } from '@openprim/jobs'
 import { getPurchase, reconcilePurchasePrograms, PURCHASE_CHANGED_EVENT, purchaseChangedEventSchema,
-  type PurchaseActor } from '@platform-modules/commerce-checkout/purchase'
-import { getOrderRefund } from '@platform-modules/commerce-orders/finance'
-import { getManualShipment, isManualShipmentError, manualShipmentEvent, type ManualShipment } from '@platform-modules/commerce-fulfillment/manual'
-import { reconcileMarketplaceEarnings } from '@platform-modules/commerce-marketplace/settlement'
+  type PurchaseActor } from '@openprim/commerce-checkout/purchase'
+import { getOrderRefund } from '@openprim/commerce-orders/finance'
+import { getManualShipment, isManualShipmentError, manualShipmentEvent, type ManualShipment } from '@openprim/commerce-fulfillment/manual'
+import { reconcileMarketplaceEarnings } from '@openprim/commerce-marketplace/settlement'
 import { issueMarketplaceDocument, reconcileMarketplaceDocument, prepareMarketplaceSaleDocuments, prepareMarketplaceRefundDocuments,
-  type MarketplaceDocumentsSchema, type MarketplaceDocumentDependencies, type MarketplaceDocumentBatch } from '@platform-modules/commerce-marketplace/documents'
-import type { InvoiceDocumentRuntime } from '@platform-modules/invoicing/documents'
+  type MarketplaceDocumentsSchema, type MarketplaceDocumentDependencies, type MarketplaceDocumentBatch } from '@openprim/commerce-marketplace/documents'
+import type { InvoiceDocumentRuntime } from '@openprim/invoicing/documents'
 
 const codes = ['BLUEPRINT_CONFIG', 'BLUEPRINT_SOURCE', 'BLUEPRINT_DOCUMENT_UNRESOLVED'] as const
 export type MarketplaceBlueprintErrorCode = typeof codes[number]

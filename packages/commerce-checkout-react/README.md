@@ -7,7 +7,7 @@ capability and does not change that established API.
 ## Complete purchase capability
 
 Import PurchaseProvider, usePurchase, revivePurchaseResponse and the typed client from
-`@platform-modules/commerce-checkout-react/purchase` for the newer physical purchase API.
+`@openprim/commerce-checkout-react/purchase` for the newer physical purchase API.
 
 Supply authenticated buyer identity and a stable scope key, plus a transport client whose
 prepare/commit/read/cancel methods call your authorized server endpoints and return unknown

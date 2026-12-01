@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import type { Vendor } from '@platform-modules/commerce-marketplace'
+import type { Vendor } from '@openprim/commerce-marketplace'
 import { MarketplaceProvider } from './MarketplaceProvider.js'
 import { useVendorProfile } from './useVendorProfile.js'
 import type { MarketplaceClient } from './client.js'

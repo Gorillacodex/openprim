@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/i18n-react",
-  "version": "0.0.7",
+  "name": "@openprim/i18n-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -28,7 +32,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/i18n": "workspace:^"
+    "@openprim/i18n": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

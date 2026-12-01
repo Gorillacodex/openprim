@@ -1,4 +1,4 @@
-import type { RatingAggregate } from '@platform-modules/commerce-reviews'
+import type { RatingAggregate } from '@openprim/commerce-reviews'
 import { useReviewsClient } from './client.js'
 import { reviveRatingAggregate } from './revive.js'
 import { useAsyncResource } from './useAsyncResource.js'

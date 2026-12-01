@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/ui-primitives",
-  "version": "0.8.1",
+  "name": "@openprim/ui-primitives",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -115,7 +119,7 @@
     "@stylexjs/stylex": "^0.19.0"
   },
   "dependencies": {
-    "@platform-modules/ui-tokens": "workspace:^",
+    "@openprim/ui-tokens": "workspace:^",
     "class-variance-authority": "catalog:"
   },
   "peerDependencies": {
@@ -233,6 +237,6 @@
     }
   },
   "optionalDependencies": {
-    "@platform-modules/ui-editor": "workspace:^"
+    "@openprim/ui-editor": "workspace:^"
   }
 }

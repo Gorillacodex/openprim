@@ -9,7 +9,7 @@ export default defineConfig(
       'react-dom',
       '@stripe/stripe-js',
       '@stripe/react-stripe-js',
-      '@platform-modules/billing',
+      '@openprim/billing',
     ],
   }),
 )

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
-import { getOrderById, OrderNotFoundError, type Order, type OrdersSchema } from '@platform-modules/commerce-orders'
-import type { Querier } from '@platform-modules/db'
+import { getOrderById, OrderNotFoundError, type Order, type OrdersSchema } from '@openprim/commerce-orders'
+import type { Querier } from '@openprim/db'
 import { checkoutSession } from './schema.js'
 import type { CheckoutDeps } from './types.js'
 

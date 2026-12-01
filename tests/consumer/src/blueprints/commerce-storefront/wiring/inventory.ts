@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-inventory`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-inventory`.
  */
 import {
   consume,
@@ -9,8 +9,8 @@ import {
   reserve,
   setInventory,
   type InventorySchema,
-} from '@platform-modules/commerce-inventory'
-import type { Querier } from '@platform-modules/db'
+} from '@openprim/commerce-inventory'
+import type { Querier } from '@openprim/db'
 
 export type InventoryDb = Querier<InventorySchema>
 

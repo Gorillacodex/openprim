@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, ilike, lt, lte, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { decodeCursor, encodeCursor } from './cursor.js'
 import { auditLog } from './schema.js'
 import type { AuditSchema } from './schema.js'

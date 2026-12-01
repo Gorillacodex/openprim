@@ -1,5 +1,5 @@
 import { and, desc, eq, lt } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { validateSubmission, toRecord } from './validate.js'
 import { checkAntiSpam } from './antispam.js'
 import { formSubmissions } from './schema.js'

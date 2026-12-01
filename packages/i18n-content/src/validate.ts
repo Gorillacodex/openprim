@@ -1,6 +1,6 @@
 import { InvalidEntityIdError, InvalidFieldKeyError } from './errors.js'
 
-// Reuse the same regex as @platform-modules/fields for cross-module consistency
+// Reuse the same regex as @openprim/fields for cross-module consistency
 const FIELD_KEY_RE = /^[a-z][a-z0-9_]*$/
 const ENTITY_ID_MAX_LEN = 1024
 

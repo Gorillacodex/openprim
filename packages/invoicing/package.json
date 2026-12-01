@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/invoicing",
-  "version": "0.5.3",
+  "name": "@openprim/invoicing",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -40,7 +44,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
@@ -51,7 +55,7 @@
     }
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "drizzle-orm": "catalog:",
@@ -60,8 +64,8 @@
     "vitest": "catalog:"
   },
   "optionalDependencies": {
-    "@platform-modules/util": "workspace:^",
-    "@platform-modules/tax": "workspace:^",
-    "@platform-modules/billing": "workspace:^"
+    "@openprim/util": "workspace:^",
+    "@openprim/tax": "workspace:^",
+    "@openprim/billing": "workspace:^"
   }
 }

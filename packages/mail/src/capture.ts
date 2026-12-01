@@ -1,4 +1,4 @@
-import type { RecordStore } from '@platform-modules/record-store'
+import type { RecordStore } from '@openprim/record-store'
 import type { MailAdapter, MailMessage, MailResult } from './index.js'
 
 export type CapturedMail = MailMessage

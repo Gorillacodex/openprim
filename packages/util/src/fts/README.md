@@ -1,4 +1,4 @@
-# `@platform-modules/util/fts`
+# `@openprim/util/fts`
 
 Pure, zero-dependency Postgres full-text-search helper leaves: `sanitize-tsquery` (injection sanitizer), `safe-headline` (XSS-safe `ts_headline`→`<mark>`), `rank` (`ts_rank` vs `ts_rank_cd` chooser).
 
@@ -14,7 +14,7 @@ The module sanitizes; the host must not re-open the hole.
 
 ## FTS migration recipe (host adopts — NOT shipped module code)
 
-The module never owns host tables, so the schema below is a **host-side migration recipe**, not code shipped by `@platform-modules/util`. Adapt the placeholder table/column names to your domain.
+The module never owns host tables, so the schema below is a **host-side migration recipe**, not code shipped by `@openprim/util`. Adapt the placeholder table/column names to your domain.
 
 A `GENERATED ALWAYS AS (...) STORED` tsvector column requires an **IMMUTABLE** expression. Single-arg `to_tsvector(body)` is **not** immutable (it reads `default_text_search_config`) and Postgres will reject it in a generated column — you **must** pass an explicit text-search-config literal as the first argument.
 

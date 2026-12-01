@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { describe, expect, it } from 'vitest'
 import {
   IdempotencyConflictError,

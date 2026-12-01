@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { and, eq, sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
+import { withTransactionIdentity } from '@openprim/db'
 import { getAccountBalance, matureAccountCredits, reserveAccountFunds, assertAccountPayoutReady,
-  restoreAccountFunds, consumeAccountReservation, setAccountStatus } from '@platform-modules/ledger/accounts'
-import { enrollAffiliate, createProgramLink, recordProgramClick, setAffiliateEnrollmentStatus } from '@platform-modules/affiliate/programs'
-import { resetAdaptersForTest, resetFraudAdapterRegistrationForTest } from '@platform-modules/affiliate/fraud'
+  restoreAccountFunds, consumeAccountReservation, setAccountStatus } from '@openprim/ledger/accounts'
+import { enrollAffiliate, createProgramLink, recordProgramClick, setAffiliateEnrollmentStatus } from '@openprim/affiliate/programs'
+import { resetAdaptersForTest, resetFraudAdapterRegistrationForTest } from '@openprim/affiliate/fraud'
 import { freezeProgramConversion, reconcileProgramConversion, getProgramConversion, listProgramConversions,
-  pushProgramConversionsSchema, programBuyerUsage } from '@platform-modules/affiliate/conversions'
+  pushProgramConversionsSchema, programBuyerUsage } from '@openprim/affiliate/conversions'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 import { schema, prepare, reader, fraudHost, users, purchases, paymentReceipts, confirmations, refunds,
   addUser, addPurchase, setPaid, setConfirmed, recordRefund } from './conversion-proof-source.mjs'

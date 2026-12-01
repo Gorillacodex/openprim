@@ -1,6 +1,6 @@
 import { assertGenerationCapabilities, isGenerationControlError, isGenerationResponseError,
-  type AIAdapter, type AIRequest, type AIResponse, type AIGenerationResponse } from '@platform-modules/ai'
-import { makeGoogleAdapter } from '@platform-modules/ai/google'
+  type AIAdapter, type AIRequest, type AIResponse, type AIGenerationResponse } from '@openprim/ai'
+import { makeGoogleAdapter } from '@openprim/ai/google'
 
 const request: AIRequest = { model: 'fixture', messages: [{ role: 'user', content: 'synthetic' }] }
 const legacyResponse: AIResponse = { model: request.model, provider: 'legacy', content: 'legacy',

@@ -24,4 +24,4 @@ export {
 export { reviveCart } from './revive.js'
 
 // Core types re-exported so consumers import from one place (§1 — sibling never redefines them).
-export type { Cart, CartAction, CartLine, PriceSnapshot } from '@platform-modules/commerce-cart'
+export type { Cart, CartAction, CartLine, PriceSnapshot } from '@openprim/commerce-cart'

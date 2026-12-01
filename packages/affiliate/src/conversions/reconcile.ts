@@ -1,6 +1,6 @@
 import { lockSignupGrantEvidence, signupConversionRequestHash } from './signup-evidence.js'
 import { and, eq, lt, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { isSelfReferral } from '../attribution.js'
 import { lockEnrollment } from '../programs/rows.js'
 import { ProgramConversionError, safely } from './errors.js'

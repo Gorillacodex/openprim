@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { promo } from '../schema.js'
 import { PromotionLifecycleError, safely } from './errors.js'
 import { clock, hydratePromotions, loadPromotion, ownerPredicate } from './readers.js'

@@ -1,6 +1,6 @@
 import { and, desc, eq, lt, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import type { Querier } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import { marketplaceInvoiceDocument, type MarketplaceDocumentsSchema } from './schema.js'
 import type { MarketplaceInvoiceScope, MarketplaceDocument, MarketplaceDocumentListInput, MarketplaceDocumentPage } from './types.js'
 import { mappingView } from './rows.js'

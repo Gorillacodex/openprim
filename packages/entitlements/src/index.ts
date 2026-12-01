@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, or } from 'drizzle-orm'
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import { EntitlementExpiryError, EntitlementFeatureError, EntitlementTierError } from './errors.js'
 import { entitlementTierGrants, entitlements } from './schema.js'
 import type {

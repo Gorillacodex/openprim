@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { invoiceIssuerConnection, type InvoiceIssuersSchema } from './schema.js'
 import type { InvoiceIssuer, InvoiceIssuerScope } from './types.js'
 import { byId, view } from './rows.js'

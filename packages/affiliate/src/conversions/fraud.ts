@@ -5,7 +5,7 @@ import type { FraudAction, ProgramEarnCtx } from '../fraud/types.js'
 import type { ProgramFraudHostStore } from './types.js'
 import type { ConversionRow } from './rows.js'
 import type { ProgramConversionsSchema } from './schema.js'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { ProgramConversionError } from './errors.js'
 import * as validate from './validate.js'
 

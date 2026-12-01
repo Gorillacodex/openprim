@@ -1,5 +1,5 @@
-import type { CartAction, PriceSnapshot } from '@platform-modules/commerce-cart'
-import type { OwnedCartScope } from '@platform-modules/commerce-cart/ownership'
+import type { CartAction, PriceSnapshot } from '@openprim/commerce-cart'
+import type { OwnedCartScope } from '@openprim/commerce-cart/ownership'
 import type { OwnedCartCommand } from './types.js'
 import { invalid } from './errors.js'
 import * as v from './value.js'

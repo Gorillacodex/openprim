@@ -1,7 +1,7 @@
 // packages/commerce-catalog-react/src/ssr-seed.test.tsx
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { Page, Product } from '@platform-modules/commerce-catalog'
+import type { Page, Product } from '@openprim/commerce-catalog'
 import { CatalogProvider } from './CatalogProvider.js'
 import { useProductBySlug } from './useProductBySlug.js'
 import { useProductList } from './useProductList.js'

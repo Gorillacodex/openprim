@@ -1,7 +1,7 @@
 import { Miniflare } from 'miniflare'
 import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createD1Client, isD1BatchError } from '@platform-modules/db/sqlite/d1'
+import { createD1Client, isD1BatchError } from '@openprim/db/sqlite/d1'
 import { bookType } from './lifecycle.test-helpers.js'
 import { defineContentType, resolveContentType } from './registry.js'
 import { defineContentStatus, resolveContentStatus } from './status.js'

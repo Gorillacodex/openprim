@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MailProviderError } from '@platform-modules/mail'
+import { MailProviderError } from '@openprim/mail'
 import { createEmailChannel } from './email.js'
 import type { RenderedMessage } from './index.js'
 
 describe('createEmailChannel', () => {
   it('calls fake mail.send with the mapped MailMessage', async () => {
-    /** @type {import('@platform-modules/mail').MailMessage | undefined} */
+    /** @type {import('@openprim/mail').MailMessage | undefined} */
     let captured
     const mail = {
       send: vi.fn(async (msg) => {

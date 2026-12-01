@@ -1,5 +1,5 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/audit`.
+ * community blueprint · wiring seam for `@openprim/audit`.
  *
  * stand up the audit_log table on an in-memory pglite and hand
  * back a Querier the module's logAudit/listAudit write/read through. A real host registers audit's
@@ -12,8 +12,8 @@
  */
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
-import { auditSchema, type AuditSchema } from '@platform-modules/audit'
-import type { Querier } from '@platform-modules/db'
+import { auditSchema, type AuditSchema } from '@openprim/audit'
+import type { Querier } from '@openprim/db'
 
 export type AuditDb = Querier<AuditSchema>
 

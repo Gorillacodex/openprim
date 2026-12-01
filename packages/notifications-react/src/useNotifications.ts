@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NotificationRecord } from '@platform-modules/notifications/inbox'
+import type { NotificationRecord } from '@openprim/notifications/inbox'
 import type { NotificationClient } from './client.js'
 
 function toError(e: unknown): Error {

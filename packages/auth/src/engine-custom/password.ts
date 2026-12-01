@@ -1,5 +1,5 @@
-import { timingSafeEqual } from '@platform-modules/util/crypto'
-import type { DeriveBitsFn } from '@platform-modules/util/password'
+import { timingSafeEqual } from '@openprim/util/crypto'
+import type { DeriveBitsFn } from '@openprim/util/password'
 
 const ALGO = 'SHA-512'
 const ITERATIONS = 100_000

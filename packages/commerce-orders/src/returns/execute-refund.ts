@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { RefundResult } from '@platform-modules/billing'
-import type { PostgresTransaction, TransactionalDatabase } from '@platform-modules/db'
+import type { RefundResult } from '@openprim/billing'
+import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import {
   OrderNotChargeableError,
   OrderNotFoundError,

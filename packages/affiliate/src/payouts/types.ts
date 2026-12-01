@@ -1,7 +1,7 @@
-import type { PostgresTransaction } from '@platform-modules/db'
-import { accountsDbSchema } from '@platform-modules/ledger/accounts'
-import type { PayoutRequest, PayoutRecipient } from '@platform-modules/billing/payouts'
-import { PayoutError, assertPayoutRequest, formatPayoutAmount } from '@platform-modules/billing/payouts'
+import type { PostgresTransaction } from '@openprim/db'
+import { accountsDbSchema } from '@openprim/ledger/accounts'
+import type { PayoutRequest, PayoutRecipient } from '@openprim/billing/payouts'
+import { PayoutError, assertPayoutRequest, formatPayoutAmount } from '@openprim/billing/payouts'
 import { affiliateSchema, affiliatePayoutsTable, affiliatePayoutTransfersTable, type ReviewedPayoutState } from '../schema.js'
 
 export const reviewedPayoutsDbSchema = { ...affiliateSchema, ...accountsDbSchema }

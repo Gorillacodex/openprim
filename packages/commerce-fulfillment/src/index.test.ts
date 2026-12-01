@@ -5,7 +5,7 @@ import * as voucher from './voucher.js'
 import * as physical from './physical.js'
 import * as testing from './testing.js'
 
-describe('@platform-modules/commerce-fulfillment public barrels', () => {
+describe('@openprim/commerce-fulfillment public barrels', () => {
   it('exports every named core symbol from the root barrel', () => {
     for (const name of [
       'fulfillOrder',

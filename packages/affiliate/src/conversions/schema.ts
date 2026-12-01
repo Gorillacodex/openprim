@@ -1,4 +1,4 @@
-import { accountsDbSchema, type AccountsDbSchema } from '@platform-modules/ledger/accounts'
+import { accountsDbSchema, type AccountsDbSchema } from '@openprim/ledger/accounts'
 import { programsDbSchema, type ProgramsDbSchema } from '../programs/schema.js'
 import { programConversion, programConversionLine, programBuyerUsage } from './tables.js'
 

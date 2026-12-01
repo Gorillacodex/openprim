@@ -1,4 +1,4 @@
-import type { Vendor } from '@platform-modules/commerce-marketplace'
+import type { Vendor } from '@openprim/commerce-marketplace'
 import { useMarketplaceContext } from './MarketplaceProvider.js'
 import { reviveOptionalVendor } from './revive.js'
 import { useAsyncResource } from './useAsyncResource.js'

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
+import { withTransactionIdentity } from '@openprim/db'
 import { enrollAffiliate, getAffiliateEnrollment, setAffiliateEnrollmentStatus, createProgramLink,
-  listProgramLinks, recordProgramClick, resolveProgramAttribution, pushProgramsSchema, programsDbSchema } from '@platform-modules/affiliate/programs'
+  listProgramLinks, recordProgramClick, resolveProgramAttribution, pushProgramsSchema, programsDbSchema } from '@openprim/affiliate/programs'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const schema = programsDbSchema

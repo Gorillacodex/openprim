@@ -4,7 +4,7 @@
  * This is the ONLY money logic the marketplace authors that neither constituent preset (commerce,
  * community) owns. Per the extract skill (§2 axes), "marketplace splits = DOMAIN" — your product's
  * specific composition of capabilities, kept OUT of the shared module. So the split lives here in the
- * host, composed over `@platform-modules/ledger`'s REAL `appendEntry` (NOT a new module, NOT a billing
+ * host, composed over `@openprim/ledger`'s REAL `appendEntry` (NOT a new module, NOT a billing
  * capability).
  *
  * TWO ALTITUDES of split (a real architectural nuance production billing code proves):
@@ -26,9 +26,9 @@ import {
   appendEntry,
   ledgerEntries,
   type LedgerSchema,
-} from '@platform-modules/ledger'
-import { idempotencyKey } from '@platform-modules/billing'
-import type { Querier } from '@platform-modules/db'
+} from '@openprim/ledger'
+import { idempotencyKey } from '@openprim/billing'
+import type { Querier } from '@openprim/db'
 
 export type LedgerDb = Querier<LedgerSchema>
 

@@ -1,4 +1,4 @@
-import type { Actor } from '@platform-modules/commerce-orders'
+import type { Actor } from '@openprim/commerce-orders'
 import type { Address, Shipment } from '../types.js'
 
 export type ShipmentRequester = Actor | { guestEmail: string }

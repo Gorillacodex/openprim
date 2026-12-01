@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { order, orderLine, vendorSplit } from '../schema.js'
 import { OrderFinanceError, safely } from './errors.js'
 import { verifyAccountFunding } from './accounts.js'

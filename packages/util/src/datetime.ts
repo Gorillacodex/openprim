@@ -1,9 +1,9 @@
 /**
- * `@platform-modules/util/datetime` — civil-date resolution in an IANA time zone.
+ * `@openprim/util/datetime` — civil-date resolution in an IANA time zone.
  *
  * Pure `Intl` (zero-dep, Workers-safe). This leaf answers exactly one question:
  * "what calendar date is this instant, in this zone?" — no display formatting
- * (that is `@platform-modules/i18n/format`'s axis), no `util/timezone` import
+ * (that is `@openprim/i18n/format`'s axis), no `util/timezone` import
  * (so an R-only consumer tree-shakes the validation leaf away).
  *
  * The inverse (civil wall-time → instant, via a DST offset-fixpoint) is a designed-next

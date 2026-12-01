@@ -46,12 +46,12 @@ export function collectImportSpecifiers(source) {
 }
 
 function reasonForSpecifier(specifier) {
-  if (specifier === '@platform-modules/ui-primitives') {
+  if (specifier === '@openprim/ui-primitives') {
     return 'select an explicit UI engine leaf (/radix or /astryx)'
   }
 
-  if (specifier.startsWith('@platform-modules/ui-primitives/')) {
-    const subpath = specifier.slice('@platform-modules/ui-primitives/'.length).split('/')[0]
+  if (specifier.startsWith('@openprim/ui-primitives/')) {
+    const subpath = specifier.slice('@openprim/ui-primitives/'.length).split('/')[0]
     if (!ALLOWED_PLATFORM_SUBPATHS.has(subpath)) {
       return `legacy engine-specific primitive subpath "${subpath}" bypasses the selected engine leaf`
     }
@@ -59,12 +59,12 @@ function reasonForSpecifier(specifier) {
   }
 
   if (specifier.startsWith('@radix-ui/')) {
-    return 'raw Radix component import bypasses @platform-modules/ui-primitives/radix'
+    return 'raw Radix component import bypasses @openprim/ui-primitives/radix'
   }
 
   if (specifier === '@astryxdesign/core' || specifier.startsWith('@astryxdesign/core/')) {
     if (ALLOWED_ASTRYX_ASSETS.has(specifier)) return null
-    return 'raw Astryx component import bypasses @platform-modules/ui-primitives/astryx'
+    return 'raw Astryx component import bypasses @openprim/ui-primitives/astryx'
   }
 
   return null

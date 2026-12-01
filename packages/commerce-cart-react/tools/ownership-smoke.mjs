@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { createElement, StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
-import { getOwnedCart, mutateOwnedCart, pushOwnedCartSchema, ownedCartSchema } from '@platform-modules/commerce-cart/ownership'
-import { pushSchema } from '@platform-modules/commerce-cart/store-db'
-import { OwnedCartProvider, useOwnedCart, reviveOwnedCart } from '@platform-modules/commerce-cart-react/ownership'
+import { getOwnedCart, mutateOwnedCart, pushOwnedCartSchema, ownedCartSchema } from '@openprim/commerce-cart/ownership'
+import { pushSchema } from '@openprim/commerce-cart/store-db'
+import { OwnedCartProvider, useOwnedCart, reviveOwnedCart } from '@openprim/commerce-cart-react/ownership'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(ownedCartSchema, async db => { await pushSchema(db); await pushOwnedCartSchema(db) })

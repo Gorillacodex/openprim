@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 const SRC = join(__dirname)
 const PKG_ROOT = join(__dirname, '..')
 const FORBIDDEN = [
-  '@platform-modules/db',                         // no db handle in the browser
-  '@platform-modules/commerce-orders/schema',     // server-only drizzle schema deep import
+  '@openprim/db',                         // no db handle in the browser
+  '@openprim/commerce-orders/schema',     // server-only drizzle schema deep import
   'createOrder',                                  // server write orchestrator — never in the browser sibling
   'claimForCharge',                               // server money op
   'markPaid',                                     // server money op

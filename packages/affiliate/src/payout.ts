@@ -5,14 +5,14 @@
  */
 
 import { and, eq, lt, sql } from 'drizzle-orm'
-import type { PostgresTransaction, TransactionalDatabase } from '@platform-modules/db'
-import { appendEntry, debitWithRead, ledgerEntries, type LedgerSchema } from '@platform-modules/ledger'
+import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
+import { appendEntry, debitWithRead, ledgerEntries, type LedgerSchema } from '@openprim/ledger'
 import {
   recomputeWithdrawable,
   walletVesting,
   type VestingSchema,
   type WalletVesting,
-} from '@platform-modules/ledger/vesting'
+} from '@openprim/ledger/vesting'
 import { InsufficientBalanceError, InvalidPayoutAmountError } from './errors.js'
 import {
   affiliateEntriesTable,

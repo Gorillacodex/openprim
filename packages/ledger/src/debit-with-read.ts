@@ -1,6 +1,6 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { appendEntry } from './append.js'
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import type { LedgerSchema } from './schema.js'
 import type {
   DebitWithReadFn,

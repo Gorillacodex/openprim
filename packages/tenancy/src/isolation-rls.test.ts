@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import { withTransactionIdentity, type TransactionalDatabase } from '@platform-modules/db'
+import { withTransactionIdentity, type TransactionalDatabase } from '@openprim/db'
 import { pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 import { ScopeViolationError } from './index.js'

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isIndexable, robotsValue } from './gate.js'
 
-describe('@platform-modules/seo/gate', () => {
+describe('@openprim/seo/gate', () => {
   it('isIndexable maps to robotsValue both ways', () => {
     const indexable = isIndexable(
       { indexingEnabled: true },

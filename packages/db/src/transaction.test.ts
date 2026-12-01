@@ -34,11 +34,11 @@ it('shares active transaction identity across physical package copies', async ()
 
     const authenticator = Reflect.get(
       tx,
-      Symbol.for('@platform-modules/db.transaction-authenticator'),
+      Symbol.for('@openprim/db.transaction-authenticator'),
     )
     const copiedFacade = Object.assign(
       { $platformTransaction: { schema: {} } },
-      { [Symbol.for('@platform-modules/db.transaction-authenticator')]: authenticator },
+      { [Symbol.for('@openprim/db.transaction-authenticator')]: authenticator },
     )
     expect(() => second.getTransactionIdentity(copiedFacade)).toThrowError(
       expect.objectContaining({ code: 'transaction-capability', reason: 'inactive' }),
@@ -47,7 +47,7 @@ it('shares active transaction identity across physical package copies', async ()
     const forgedFacade = Object.assign(
       { $platformTransaction: { schema: {} } },
       {
-        [Symbol.for('@platform-modules/db.transaction-authenticator')]: () => identity,
+        [Symbol.for('@openprim/db.transaction-authenticator')]: () => identity,
       },
     )
     expect(() => second.assertTransactionIdentity(forgedFacade, identity)).toThrowError(

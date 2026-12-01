@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 const SRC = join(__dirname)
 const PKG_ROOT = join(__dirname, '..')
 const FORBIDDEN = [
-  '@platform-modules/db',
-  '@platform-modules/commerce-reviews/schema',
+  '@openprim/db',
+  '@openprim/commerce-reviews/schema',
   'submitReview',
   'replyToReview',
   'moderateReview',
@@ -50,7 +50,7 @@ function distOffenders(text: string, label: string): string[] {
       if (line.includes(token)) offenders.push(`${label} → ${token}`)
     }
   }
-  for (const token of ['@platform-modules/db', '@platform-modules/commerce-reviews/schema', 'drizzle-orm', 'node:']) {
+  for (const token of ['@openprim/db', '@openprim/commerce-reviews/schema', 'drizzle-orm', 'node:']) {
     if (text.includes(token)) offenders.push(`${label} → ${token}`)
   }
   return offenders

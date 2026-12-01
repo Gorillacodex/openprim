@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/timezone` — IANA time-zone validation + listing.
+ * `@openprim/util/timezone` — IANA time-zone validation + listing.
  *
  * Pure `Intl` (zero-dep, Workers-safe). For per-user / per-tenant zone selection in
  * global / multi-region apps: narrow an arbitrary string at the trust boundary, enumerate

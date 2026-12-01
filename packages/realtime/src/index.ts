@@ -1,13 +1,13 @@
 /**
- * `@platform-modules/realtime` — isomorphic wire contract for the realtime substrate.
+ * `@openprim/realtime` — isomorphic wire contract for the realtime substrate.
  *
  * This barrel is TYPE-ONLY and browser-safe: it carries no runtime code and no
- * Workers globals, so a browser/SSR consumer (e.g. `@platform-modules/realtime-react`) can import
+ * Workers globals, so a browser/SSR consumer (e.g. `@openprim/realtime-react`) can import
  * it without dragging `Queue`/`DurableObjectState` into a DOM compile.
  *
  * The Workers-locked server helpers (Durable Object accept/broadcast, Queue
  * publish/consume, constant-time secret verify) live behind the `/server`
- * subpath (`@platform-modules/realtime/server`) — never imported here, so this
+ * subpath (`@openprim/realtime/server`) — never imported here, so this
  * barrel stays free of Workers globals.
  */
 

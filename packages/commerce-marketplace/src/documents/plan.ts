@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
-import { preparePurchase, type PurchaseActor, type PreparePurchaseInput, type PurchaseAttributionFacts, type PurchaseView } from '@platform-modules/commerce-checkout/purchase'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
+import { preparePurchase, type PurchaseActor, type PreparePurchaseInput, type PurchaseAttributionFacts, type PurchaseView } from '@openprim/commerce-checkout/purchase'
 import { vendorById, now } from '../settlement/rows.js'
 import { marketplaceInvoiceSelection, marketplaceInvoiceCurrent, purchaseInvoicePlan, type MarketplaceDocumentsSchema } from './schema.js'
 import type { MarketplaceDocumentDependencies, MarketplaceDocumentRule } from './types.js'

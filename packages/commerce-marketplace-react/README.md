@@ -2,7 +2,7 @@
 
 ## Seller settlement workspace
 
-The optional `@platform-modules/commerce-marketplace-react/settlement` exports a headless
+The optional `@openprim/commerce-marketplace-react/settlement` exports a headless
 SellerSettlementProvider, useSellerSettlement and reviveSellerWorkspace. The legacy root
 marketplace/catalog hooks remain unchanged.
 

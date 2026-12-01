@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { startPg } from './pg-harness.js'
 import { type ContentSchema } from './schema.js'
 import { contentTaxonomyMigrationSql } from './taxonomy.js'

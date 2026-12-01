@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { Actor } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { Actor } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 import {
   DownloadNotFoundError,
   FulfillmentValidationError,

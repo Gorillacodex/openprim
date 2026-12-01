@@ -9,7 +9,7 @@
  *   ('per-user cap=2: third redemption throws per_user (not a unique-constraint cap-of-1)')
  */
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { applyPromo } from './apply.js'
 import { isPromoValidationError, PromoValidationError } from './errors.js'
 import { pushSchema } from './migrate.js'

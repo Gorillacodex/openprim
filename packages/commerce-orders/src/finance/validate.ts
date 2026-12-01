@@ -1,5 +1,5 @@
 import type { Actor } from '../types.js'
-import type { TaxRateEvidence } from '@platform-modules/tax/line-pricing'
+import type { TaxRateEvidence } from '@openprim/tax/line-pricing'
 import type { BindOrderFinanceInput, OrderAccountFunding, OrderFinanceItemInput, OrderPaymentEvidence,
   OrderRefundEvidence, OrderRefundCursor, RequestOrderRefundInput } from './types.js'
 import { invalid } from './errors.js'

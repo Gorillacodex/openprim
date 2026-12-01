@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { createPostgresStorage, postgresStorageSchema, pushPostgresStorageSchema } from '@platform-modules/uploads/storage-postgres'
-import { isStorageError } from '@platform-modules/uploads/storage'
+import { createPostgresStorage, postgresStorageSchema, pushPostgresStorageSchema } from '@openprim/uploads/storage-postgres'
+import { isStorageError } from '@openprim/uploads/storage'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(postgresStorageSchema, pushPostgresStorageSchema)

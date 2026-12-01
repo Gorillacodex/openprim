@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { createRealtimeClient } from '@platform-modules/realtime/client'
-import { configField, defineConfig, readConfig } from '@platform-modules/util/config'
-import { createLogger } from '@platform-modules/util/logger'
-import { createErrorReporter } from '@platform-modules/util/error-reporter'
-import { createCaptureErrorReporterTransport } from '@platform-modules/util/error-reporter/testing'
-import { claimIdempotency, releaseIdempotencyClaim } from '@platform-modules/util/idempotency'
-import { MemoryIdempotencyStore } from '@platform-modules/util/idempotency/testing'
+import { createRealtimeClient } from '@openprim/realtime/client'
+import { configField, defineConfig, readConfig } from '@openprim/util/config'
+import { createLogger } from '@openprim/util/logger'
+import { createErrorReporter } from '@openprim/util/error-reporter'
+import { createCaptureErrorReporterTransport } from '@openprim/util/error-reporter/testing'
+import { claimIdempotency, releaseIdempotencyClaim } from '@openprim/util/idempotency'
+import { MemoryIdempotencyStore } from '@openprim/util/idempotency/testing'
 
 // This smoke intentionally imports by package name so a missing/broken exports-map entry fails here.
 class SmokeSocket {

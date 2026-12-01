@@ -4,7 +4,7 @@ import { isOversoldError } from './errors.js'
 import { startPg } from './pg-harness.js'
 import { reserve } from './reserve.js'
 import { setInventory } from './set-inventory.js'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 
 const INTERLEAVE_SKU = '33333333-3333-4333-8333-333333333333'

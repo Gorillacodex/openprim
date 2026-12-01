@@ -1,4 +1,4 @@
-import { idempotencyKey } from '@platform-modules/billing'
+import { idempotencyKey } from '@openprim/billing'
 import type { PurchaseChange } from './types.js'
 import { hash } from './validate.js'
 

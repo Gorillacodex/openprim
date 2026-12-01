@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import type { Cart } from '@platform-modules/commerce-cart'
-import { product, variant, variantPrice } from '@platform-modules/commerce-catalog'
+import type { Cart } from '@openprim/commerce-cart'
+import { product, variant, variantPrice } from '@openprim/commerce-catalog'
 import {
   claimForCharge,
   createOrder,
@@ -15,15 +15,15 @@ import {
   type NewVendorSplit,
   type Order,
   type OrdersSchema,
-} from '@platform-modules/commerce-orders'
-import { settleCharge, type ChargeResult } from '@platform-modules/billing'
-import type { Querier, PostgresTransaction } from '@platform-modules/db'
+} from '@openprim/commerce-orders'
+import { settleCharge, type ChargeResult } from '@openprim/billing'
+import type { Querier, PostgresTransaction } from '@openprim/db'
 import {
   EU_VAT_SCHEDULES,
   IL_VAT_SCHEDULE,
   resolveVatRate,
   type VatScheduleEntry,
-} from '@platform-modules/tax/rates-table'
+} from '@openprim/tax/rates-table'
 import { buildChargeKey } from './charge-key.js'
 import {
   CheckoutValidationError,

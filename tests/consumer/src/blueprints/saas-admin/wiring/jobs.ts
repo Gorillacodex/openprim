@@ -1,5 +1,5 @@
 /**
- * saas-admin blueprint · wiring seam for `@platform-modules/jobs`.
+ * saas-admin blueprint · wiring seam for `@openprim/jobs`.
  *
  * build a registry with one async-cleanup handler + an in-memory
  * idempotency store. A real host backs idempotency with KV/a table and dispatches from a Queue
@@ -7,7 +7,7 @@
  * and runs it at-most-once per idempotency key. The cleanup env records what ran so the composition
  * test can assert the handler actually fired (not merely that dispatch returned).
  */
-import { createJobRegistry, type IdempotencyStore, type JobRegistry } from '@platform-modules/jobs'
+import { createJobRegistry, type IdempotencyStore, type JobRegistry } from '@openprim/jobs'
 
 /** Env threaded into job handlers — here a sink the test asserts against. */
 export type CleanupEnv = { cleaned: string[] }

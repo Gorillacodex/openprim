@@ -18,7 +18,7 @@ import {
   getSession,
   type AuthEngine,
   type Principal,
-} from '@platform-modules/auth'
+} from '@openprim/auth'
 import {
   ContentAuthzError,
   contentEntries,
@@ -30,8 +30,8 @@ import {
   type ContentInput,
   type EntityRef,
   type StoreOpts,
-} from '@platform-modules/content'
-import { toFeed, type FeedMeta } from '@platform-modules/content/feed'
+} from '@openprim/content'
+import { toFeed, type FeedMeta } from '@openprim/content/feed'
 import { bearer, createFakeAuthEngine } from '../src/blueprints/cms/wiring/auth'
 import {
   actorFromPrincipal,

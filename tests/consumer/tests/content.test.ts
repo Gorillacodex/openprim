@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   contentEntries,
   contentModelForwardMigrationSql,
@@ -21,10 +21,10 @@ import {
   type ContentInput,
   type ContentSchema,
   type StoreOpts,
-} from '@platform-modules/content'
-import { toFeed, type FeedMeta } from '@platform-modules/content/feed'
-import { contentRevisionsMigrationSql } from '@platform-modules/content/revisions'
-import { contentTaxonomyMigrationSql } from '@platform-modules/content/taxonomy'
+} from '@openprim/content'
+import { toFeed, type FeedMeta } from '@openprim/content/feed'
+import { contentRevisionsMigrationSql } from '@openprim/content/revisions'
+import { contentTaxonomyMigrationSql } from '@openprim/content/taxonomy'
 
 type ContentDb = Querier<ContentSchema>
 

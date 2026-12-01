@@ -1,21 +1,21 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-checkout` + billing.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-checkout` + billing.
  *
  * Adapter-minimalism: assemble CheckoutDeps (billing provider + ledger seam + intent store +
  * fulfillment ports) and expose startCheckout/settleCheckout bound to that bag. A real host injects
  * its Stripe/Sumit provider and durable intent/ledger stores.
  */
-import { type LedgerSeam, type PaymentProvider } from '@platform-modules/billing'
+import { type LedgerSeam, type PaymentProvider } from '@openprim/billing'
 import {
   settleCheckout as settleCheckoutFn,
   startCheckout as startCheckoutFn,
   type CheckoutDeps,
   type CheckoutInput,
-} from '@platform-modules/commerce-checkout'
-import type { FulfillmentPorts } from '@platform-modules/commerce-fulfillment'
-import type { OrdersSchema } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import type { AppendEntryInput } from '@platform-modules/ledger'
+} from '@openprim/commerce-checkout'
+import type { FulfillmentPorts } from '@openprim/commerce-fulfillment'
+import type { OrdersSchema } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
+import type { AppendEntryInput } from '@openprim/ledger'
 import { createCommerceIntentStore } from '../../commerce/wiring/intent.js'
 
 export type LedgerEntryRecord = {

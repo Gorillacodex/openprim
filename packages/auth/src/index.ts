@@ -1,6 +1,6 @@
 export { UserActivationError, isUserActivationError } from './user-activation.js'
 export type { UserActivationErrorCode } from './user-activation.js'
-/** @platform-modules/auth core — zero runtime dependency seam. */
+/** @openprim/auth core — zero runtime dependency seam. */
 
 export type Principal = {
   userId: string

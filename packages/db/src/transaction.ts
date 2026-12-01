@@ -13,7 +13,7 @@ export class TransactionCapabilityError extends Error {
   constructor(readonly reason: 'inactive' | 'identity-mismatch') {
     super(
       reason === 'inactive'
-        ? 'Expected an active transaction minted by a @platform-modules/db transaction callback'
+        ? 'Expected an active transaction minted by a @openprim/db transaction callback'
         : 'Transaction identity does not match the active transaction',
     )
     this.name = 'TransactionCapabilityError'
@@ -29,8 +29,8 @@ export function isTransactionCapabilityError(error: unknown): error is Transacti
   )
 }
 
-const transactionAuthenticatorKey = Symbol.for('@platform-modules/db.transaction-authenticator')
-const transactionIdentityValidatorKey = Symbol.for('@platform-modules/db.transaction-identity-validator')
+const transactionAuthenticatorKey = Symbol.for('@openprim/db.transaction-authenticator')
+const transactionIdentityValidatorKey = Symbol.for('@openprim/db.transaction-identity-validator')
 
 type TransactionIdentityAuthenticator = (
   candidate: object,

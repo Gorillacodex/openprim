@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { CommentAuthzError, CommentSanitizationError, CommentValidationError } from './errors.js'
 import { post, list, listForModeration, getById, edit, setStatus, remove, count } from './store.js'
 import { commentsSchema, commentsTableSql, type CommentsSchema } from './schema.js'

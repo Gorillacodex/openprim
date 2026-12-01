@@ -5,7 +5,7 @@ idempotency does not replace a durable application job or a recorded delivery re
 
 ## Resend
 
-`makeResendAdapter({ apiKey, fetchImpl? })` from `@platform-modules/mail/resend` captures an
+`makeResendAdapter({ apiKey, fetchImpl? })` from `@openprim/mail/resend` captures an
 explicit key and optional native fetch implementation. It sends the original supported
 message fields to the fixed Resend email endpoint, translates replyTo to reply_to, and
 forwards the original optional Idempotency-Key header. No ambient provider key or base URL,

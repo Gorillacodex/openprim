@@ -1,8 +1,8 @@
-# UI/UX Kit Standard — `@platform-modules/ui-*` (Liveness, A11y, Polish)
+# UI/UX Kit Standard — `@openprim/ui-*` (Liveness, A11y, Polish)
 
 > **Amendments:** 2026-09-19 — engine-specific mechanics are capability-local; supersedes universal Radix assumptions while preserving the same liveness/a11y floors. 2026-07-07 — API-shape ownership ceded to `ui-api-conventions.md` (§3 ref-forwarding conflict resolved in its favor); memory-slug link inlined; build-state snapshots removed (state lives in registry/run-plans). Every future rule change carries a date + what it supersedes.
 
-**Scope:** the `@platform-modules/ui-*` family — `ui-tokens` (token contract), `ui-primitives` (headless components), `-react`/framework siblings. Headless L0–L3 cores carry no UI surface → exempt. Templates/distros consume this, never redefine it.
+**Scope:** the `@openprim/ui-*` family — `ui-tokens` (token contract), `ui-primitives` (headless components), `-react`/framework siblings. Headless L0–L3 cores carry no UI surface → exempt. Templates/distros consume this, never redefine it.
 
 **One rule above all:** default appearance MUST be *opinionated-but-token-driven*. Every shadow, hover, motion, focus ring resolves to a token in `ui-tokens`. **NEVER** a raw color/length/shadow literal in a primitive. Empty-by-default is a defect — the `ui-*` family ships batteries-included primitives over a swappable token contract, never bare unstyled shells. Literals break dark mode, swap-survival, and token-purity.
 
@@ -175,7 +175,7 @@ Record as VPAT/ACR under `docs/`.
 - **Density modes** — comfortable/compact token switch (enterprise tables need compact).
 - **Iconography** — one tree-shakeable set (Lucide), `currentColor`, size tokens.
 - **Microcopy as slots** — placeholder/helper/error/empty copy overridable, never hardcoded English (i18n).
-- **Number/date/currency via the `i18n` module's formatters** — any component rendering them delegates to `@platform-modules/i18n`, NEVER raw `toLocaleString`/`Intl` inline (locale-correct + SSR-stable, §6.8).
+- **Number/date/currency via the `i18n` module's formatters** — any component rendering them delegates to `@openprim/i18n`, NEVER raw `toLocaleString`/`Intl` inline (locale-correct + SSR-stable, §6.8).
 
 ---
 

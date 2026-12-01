@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryCartStore } from './testing.js'
 
-describe('@platform-modules/commerce-cart/testing barrel', () => {
+describe('@openprim/commerce-cart/testing barrel', () => {
   it('exports createMemoryCartStore', () => {
     expect(typeof createMemoryCartStore).toBe('function')
     expect(createMemoryCartStore()).toEqual(

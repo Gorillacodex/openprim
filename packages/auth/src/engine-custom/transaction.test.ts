@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
 import { pgTable, text } from 'drizzle-orm/pg-core'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError } from '@openprim/db'
 import { createCustomEngine, customAuthSchema, authUsers, userSessions, authUsersCreationSql,
   userSessionsCreationSql, serviceTokensCreationSql } from './index.js'
 

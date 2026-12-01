@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import {
   baAccount, baSession, betterAuthSchema, createBetterAuthRuntime, platformAccounts,
   type BetterAuthRuntime,

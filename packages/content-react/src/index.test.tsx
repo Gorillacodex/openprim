@@ -6,7 +6,7 @@ import type {
   ContentVisibility,
   EntityRef,
   ListQuery,
-} from '@platform-modules/content'
+} from '@openprim/content'
 import {
   ContentEditorForm,
   ContentEntryNotSavedError,

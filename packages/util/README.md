@@ -5,7 +5,7 @@ its independent typed leaves. Host/provider/framework adapters remain in their o
 
 ## Rooted same-origin navigation
 
-`@platform-modules/util/relative-url` exports `normalizeRelativeUrl(value)` and structural
+`@openprim/util/relative-url` exports `normalizeRelativeUrl(value)` and structural
 `isRelativeUrlError`. It normalizes a rooted path, query and fragment without adopting a
 caller host. Absolute or scheme-relative URLs, unsafe decoded separators, malformed encoding,
 controls and unpaired Unicode surrogates are rejected with `INVALID_RELATIVE_URL`, never

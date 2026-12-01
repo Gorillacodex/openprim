@@ -1,21 +1,27 @@
-# @platform-modules/affiliate-react
+# @openprim/affiliate-react
 
-## 0.2.1
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.2.1
+
+#### Patch Changes
 
 - d265c67: Share the existing bounded relative URL boundary and support safe same-origin payment continuations without allowing absolute HTTP redirects.
 - Updated dependencies [d265c67]
-  - @platform-modules/util@0.6.0
-  - @platform-modules/affiliate@0.3.2
+  - `util` (0.6.0)
+  - `affiliate` (0.3.2)
 
-## 0.2.0
+### 0.2.0
 
-### Minor Changes
+#### Minor Changes
 
 - cb67226: Add owner-scoped headless program participation, native reward/account views and original-operation recovery for affiliate/referral interfaces.
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [4aa7416]
 - Updated dependencies [5cfc433]
@@ -25,4 +31,4 @@
 - Updated dependencies [9c00348]
 - Updated dependencies [a315628]
 - Updated dependencies [f45b3cd]
-  - @platform-modules/affiliate@0.3.0
+  - `affiliate` (0.3.0)

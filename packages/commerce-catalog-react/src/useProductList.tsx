@@ -1,5 +1,5 @@
 // packages/commerce-catalog-react/src/useProductList.tsx
-import type { CatalogFilter, Page, Product } from '@platform-modules/commerce-catalog'
+import type { CatalogFilter, Page, Product } from '@openprim/commerce-catalog'
 import { useCatalogContext } from './CatalogProvider.js'
 import { useAsyncResource } from './useAsyncResource.js'
 

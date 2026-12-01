@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-catalog`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-catalog`.
  *
  * Adapter-minimalism: bind catalog read/write exports to the host's Querier. pushSchema runs once
  * at factory time; a real host registers catalog tables in its migration set instead.
@@ -21,8 +21,8 @@ import {
   type ReadOpts,
   type Variant,
   type VariantPrice,
-} from '@platform-modules/commerce-catalog'
-import type { TransactionalDatabase } from '@platform-modules/db'
+} from '@openprim/commerce-catalog'
+import type { TransactionalDatabase } from '@openprim/db'
 
 export type CatalogDb = TransactionalDatabase<CatalogSchema>
 

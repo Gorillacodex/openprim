@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactElement } from 'react'
-import type { SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput } from '@platform-modules/commerce-marketplace/settlement'
+import type { SellerApplicationInput, SellerShippingInput, RequestSellerPayoutInput } from '@openprim/commerce-marketplace/settlement'
 import type { SellerWorkspace, SellerWorkspaceBinding, SellerWorkspaceRequest, SellerSettlementProviderProps } from './types.js'
 import { SellerBindingError, safeError, invalid } from './errors.js'
 import { reviveSellerWorkspace } from './revive.js'

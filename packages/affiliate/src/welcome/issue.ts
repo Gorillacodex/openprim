@@ -1,6 +1,6 @@
 import { welcomeRequestHash } from './identity.js'
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { bindReferralOnSignup, isSelfReferral, type BindReferralInput } from '../attribution.js'
 import { evaluateReferralSignup } from '../signup-screening.js'
 import { resolveProgramAttribution } from '../programs/clicks.js'

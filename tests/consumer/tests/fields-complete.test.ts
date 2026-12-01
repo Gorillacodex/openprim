@@ -33,7 +33,7 @@ import {
   type FieldsSchema,
   type MediaFieldRef,
   type TermFieldRef,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import {
   defineContentStatus,
   defineContentType,
@@ -44,8 +44,8 @@ import {
   type ContentTypeDefinition,
   type ResolvedContentStatus,
   type ResolvedContentType,
-} from '@platform-modules/content'
-import { createD1Client, isD1BatchError, type D1BatchItem } from '@platform-modules/db/sqlite/d1'
+} from '@openprim/content'
+import { createD1Client, isD1BatchError, type D1BatchItem } from '@openprim/db/sqlite/d1'
 
 const group: FieldGroup = {
   key: 'profile',

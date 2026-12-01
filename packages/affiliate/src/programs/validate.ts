@@ -1,4 +1,4 @@
-import { normalizeRelativeUrl } from '@platform-modules/util/relative-url'
+import { normalizeRelativeUrl } from '@openprim/util/relative-url'
 import type { ConfiguredSecurityPipelineInput } from '../security/index.js'
 import type { ProgramActor, ProgramKind } from './types.js'
 import { ProgramError } from './errors.js'

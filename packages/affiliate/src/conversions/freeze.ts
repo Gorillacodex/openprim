@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { resolveProgramAttribution } from '../programs/clicks.js'
 import { programClick } from '../programs/schema.js'
 import { invalid, ProgramConversionError } from './errors.js'

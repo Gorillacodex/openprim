@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/realtime",
+  "name": "@openprim/realtime",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

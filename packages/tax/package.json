@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/tax",
-  "version": "0.2.3",
+  "name": "@openprim/tax",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,10 +36,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
     "typescript": "catalog:",

@@ -1,4 +1,4 @@
-import { normalizeRelativeUrl } from '@platform-modules/util/relative-url'
+import { normalizeRelativeUrl } from '@openprim/util/relative-url'
 import { invalid } from './errors.js'
 
 const encoder = new TextEncoder()

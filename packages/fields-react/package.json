@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/fields-react",
-  "version": "0.1.2",
+  "name": "@openprim/fields-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,15 +28,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/fields": "workspace:^",
-    "@platform-modules/ui-primitives": "workspace:^"
+    "@openprim/fields": "workspace:^",
+    "@openprim/ui-primitives": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",
     "react-dom": ">=18"
   },
   "devDependencies": {
-    "@platform-modules/fields": "workspace:*",
+    "@openprim/fields": "workspace:*",
     "@testing-library/react": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

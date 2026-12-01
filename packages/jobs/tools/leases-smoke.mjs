@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { sql, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { jobsTable } from '@platform-modules/jobs/db-poll'
+import { withTransactionIdentity } from '@openprim/db'
+import { jobsTable } from '@openprim/jobs/db-poll'
 import { claimJobLeases, renewJobLease, completeLeasedJob, recoverExpiredJobLeases,
-  retryFailedJob, failLeasedJob, pushJobLeasesSchema, leasedJobsSchema } from '@platform-modules/jobs/db-poll/leases'
+  retryFailedJob, failLeasedJob, pushJobLeasesSchema, leasedJobsSchema } from '@openprim/jobs/db-poll/leases'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(leasedJobsSchema, async db => {

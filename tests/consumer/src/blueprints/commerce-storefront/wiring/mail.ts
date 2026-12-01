@@ -1,11 +1,11 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/mail`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/mail`.
  *
  * Capture adapter for tests — records sends verbatim so the composition proof can assert order
  * confirmation mail was emitted.
  */
-import { createMail, type MailAdapter, type MailMessage } from '@platform-modules/mail'
-import type { CapturedMail } from '@platform-modules/mail/capture'
+import { createMail, type MailAdapter, type MailMessage } from '@openprim/mail'
+import type { CapturedMail } from '@openprim/mail/capture'
 
 export type StorefrontMailer = {
   adapter: MailAdapter

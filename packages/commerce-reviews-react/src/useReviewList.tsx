@@ -1,4 +1,4 @@
-import type { Page } from '@platform-modules/commerce-reviews'
+import type { Page } from '@openprim/commerce-reviews'
 import type { ReviewListOpts } from './client.js'
 import { useReviewsClient } from './client.js'
 import { type PublicReview, reviveReviewPage } from './revive.js'

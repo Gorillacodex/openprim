@@ -1,10 +1,10 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import { orderStep, recordStep } from '@platform-modules/commerce-orders'
-import { getOrderRefund } from '@platform-modules/commerce-orders/finance'
-import { manualShipment, manualShipmentEvent } from '@platform-modules/commerce-fulfillment/manual'
-import { insertOutboxRow, outboxTable } from '@platform-modules/jobs/outbox'
+import { orderStep, recordStep } from '@openprim/commerce-orders'
+import { getOrderRefund } from '@openprim/commerce-orders/finance'
+import { manualShipment, manualShipmentEvent } from '@openprim/commerce-fulfillment/manual'
+import { insertOutboxRow, outboxTable } from '@openprim/jobs/outbox'
 import type { PurchaseDbSchema } from './schema.js'
 import type { PurchaseChange, PurchaseChangedEvent, PurchaseComposition } from './types.js'
 import { lockSession, snapshot, type PurchaseSnapshot } from './rows.js'
@@ -15,7 +15,7 @@ import * as v from './validate.js'
 
 export const PURCHASE_CHANGED_EVENT = 'commerce.purchase.changed'
 export const purchaseChangedEventSchema: StandardSchemaV1<unknown, PurchaseChangedEvent> = {
-  '~standard': { version: 1, vendor: 'platform-modules', validate(value) {
+  '~standard': { version: 1, vendor: 'openprim', validate(value) {
     try {
       v.object(value, 'event')
       return { value: { purchaseId: v.uuid(value.purchaseId, 'purchaseId'), orderId: v.uuid(value.orderId, 'orderId'), event: v.change(value.event as PurchaseChange) } }

@@ -9,7 +9,7 @@ import type {
   InlineBlockNode,
   ResolvedFieldBlock,
   RuntimeFieldValueMap,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import { CompleteFieldValuesEditor, type CompleteFieldEditorAdapters, type FieldValidationIssue } from './complete-editor.js'
 
 const ALIGNMENTS = ['left','center','right','wide','full'] as const

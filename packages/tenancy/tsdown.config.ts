@@ -11,7 +11,7 @@ export default defineConfig({
       'src/isolation-rls.ts',
     ],
     neverBundle: [
-      '@platform-modules/db',
+      '@openprim/db',
       'drizzle-orm',
       'drizzle-orm/pg-core',
       'drizzle-orm/pglite',

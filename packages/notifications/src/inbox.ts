@@ -1,5 +1,5 @@
 import { and, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { ChannelAdapter, ChannelResult, RenderedMessage } from './index.js'
 import { clampLimit, decodeCursor, encodeCursor } from './inbox-cursor.js'
 import { notifications, type NotificationsSchema } from './inbox-schema.js'

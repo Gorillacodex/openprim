@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
-import { withAdvisoryLock } from '@platform-modules/db/locking'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
+import { withAdvisoryLock } from '@openprim/db/locking'
 import { cartReduce } from '../reduce.js'
 import { MixedCurrencyError } from '../errors.js'
 import { createDbCartStore } from '../store-db/index.js'

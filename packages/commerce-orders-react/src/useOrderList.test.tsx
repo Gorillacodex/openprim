@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { OrdersProvider } from './OrdersProvider.js'
 import { useOrderList } from './useOrderList.js'
 import type { OrdersClient } from './client.js'
-import type { Order, Page } from '@platform-modules/commerce-orders'
+import type { Order, Page } from '@openprim/commerce-orders'
 
 function page(): Page<Order> {
   return { items: [], nextCursor: 'c1' }

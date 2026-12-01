@@ -5,10 +5,10 @@ export default defineConfig(
   tsdownBase({
     entry: ['src/index.ts', 'src/worker.ts'],
     neverBundle: [
-      '@platform-modules/db',
-      '@platform-modules/i18n-content',
-      '@platform-modules/ai',
-      '@platform-modules/jobs',
+      '@openprim/db',
+      '@openprim/i18n-content',
+      '@openprim/ai',
+      '@openprim/jobs',
       'drizzle-orm',
     ],
   }),

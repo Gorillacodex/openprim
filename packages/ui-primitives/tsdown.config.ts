@@ -5,7 +5,7 @@ import { deriveSubpaths } from '@tooling/tsdown-config/subpaths'
 
 // Each component is emitted alongside the barrel so consumers can import a
 // single component without pulling the full bundle:
-//   import { RadioGroup } from '@platform-modules/ui-primitives/RadioGroup'
+//   import { RadioGroup } from '@openprim/ui-primitives/RadioGroup'
 // The entry list is DERIVED from src (single source of truth shared with the
 // package.json `exports` codegen) — never hand-maintained.
 export default defineConfig({
@@ -17,8 +17,8 @@ export default defineConfig({
     neverBundle: [
       'react',
       'react-dom',
-      '@platform-modules/ui-editor',
-      '@platform-modules/ui-tokens',
+      '@openprim/ui-editor',
+      '@openprim/ui-tokens',
       '@astryxdesign/core',
       'class-variance-authority',
       '@radix-ui/react-avatar',

@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { PostgresTransaction, Querier } from '@platform-modules/db'
+import type { PostgresTransaction, Querier } from '@openprim/db'
 import { programConversion } from './tables.js'
 import type { ProgramConversionsSchema } from './schema.js'
 import type { ProgramConversion, ProgramConversionTarget, ProgramPurchaseFacts, ProgramPurchaseReader, ProgramRewardPolicy } from './types.js'

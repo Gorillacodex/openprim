@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { and, eq } from 'drizzle-orm'
-import * as i18nContent from '@platform-modules/i18n-content'
+import * as i18nContent from '@openprim/i18n-content'
 import {
   pushSchema as pushI18nSchema,
   setTranslation,
   translationValue,
   UnknownLocaleError,
   upsertLanguage,
-} from '@platform-modules/i18n-content'
-import * as i18nTranslator from '@platform-modules/i18n-translator'
+} from '@openprim/i18n-content'
+import * as i18nTranslator from '@openprim/i18n-translator'
 import { createPgliteClient } from '../../db/src/postgres/pglite.js'
 import { pushSchema as pushCatalogSchema } from './migrate.js'
 import { localizeProducts, filterVisibleInLocale, productVisibleInLocale } from './i18n.js'

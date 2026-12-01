@@ -1,6 +1,6 @@
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react'
-import { t, type I18n } from '@platform-modules/i18n'
-import { dir } from '@platform-modules/i18n/rtl'
+import { t, type I18n } from '@openprim/i18n'
+import { dir } from '@openprim/i18n/rtl'
 
 interface I18nContextValue {
   i18n: I18n

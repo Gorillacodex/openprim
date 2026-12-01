@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/search",
-  "version": "0.0.12",
+  "name": "@openprim/search",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,12 +28,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/util": "workspace:^",
-    "@platform-modules/db": "workspace:^"
+    "@openprim/util": "workspace:^",
+    "@openprim/db": "workspace:^"
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/util": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/util": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
     "typescript": "catalog:",

@@ -1,4 +1,4 @@
-import { extractVat, fromBasisPoints } from '@platform-modules/tax/rates-table'
+import { extractVat, fromBasisPoints } from '@openprim/tax/rates-table'
 import type { CustomerParty, DocumentLineItem, DocumentPayment, DocumentSpec, InvoiceDocumentResult } from '../types.js'
 import { validatePaymentEvidence } from '../payment-evidence.js'
 import type { PrepareInvoiceDocumentInput } from './types.js'

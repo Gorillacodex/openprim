@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/crypto` — AES-GCM secrets, SHA-256 hex, portable timing-safe compare.
+ * `@openprim/util/crypto` — AES-GCM secrets, SHA-256 hex, portable timing-safe compare.
  *
  * `timingSafeEqual` is safe only for equal-expected-length comparands (hashes, tokens).
  * The length guard returns early — do not use for variable-length secrets.

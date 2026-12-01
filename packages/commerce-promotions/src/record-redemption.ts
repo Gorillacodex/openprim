@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { getTransactionIdentity, type Transaction } from '@platform-modules/db'
+import { getTransactionIdentity, type Transaction } from '@openprim/db'
 import { PromoQuotaExhaustedError, PromoValidationError } from './errors.js'
 import type { PromotionsSchema } from './schema.js'
 import { assertUuid } from './types.js'

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Principal, SignInCredentials } from '@platform-modules/auth'
+import type { Principal, SignInCredentials } from '@openprim/auth'
 import { useAuthContext } from './AuthProvider.js'
 
 export function useSignIn() {

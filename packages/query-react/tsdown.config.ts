@@ -11,7 +11,7 @@ export default defineConfig(
       'src/broadcast.ts',
     ],
     neverBundle: [
-      '@platform-modules/util',
+      '@openprim/util',
       'react',
       'react-dom',
       '@tanstack/react-query',

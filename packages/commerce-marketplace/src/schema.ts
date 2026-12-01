@@ -1,6 +1,6 @@
 import { integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
-import { catalogSchema } from '@platform-modules/commerce-catalog'
-import { ordersSchema } from '@platform-modules/commerce-orders'
+import { catalogSchema } from '@openprim/commerce-catalog'
+import { ordersSchema } from '@openprim/commerce-orders'
 import type { VendorStatus } from './types.js'
 
 export const vendor = pgTable(

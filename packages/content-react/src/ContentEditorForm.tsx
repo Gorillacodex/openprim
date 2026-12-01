@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
-import type { ContentEntry, ContentInput, ContentVisibility } from '@platform-modules/content'
-import { RichTextEditor } from '@platform-modules/ui-editor'
+import type { ContentEntry, ContentInput, ContentVisibility } from '@openprim/content'
+import { RichTextEditor } from '@openprim/ui-editor'
 import type { ContentClient } from './client.js'
 
 export interface ContentEditorFormProps {

@@ -16,7 +16,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { sql } from 'drizzle-orm'
-import { withTransactionIdentity, type TransactionalDatabase } from '@platform-modules/db'
+import { withTransactionIdentity, type TransactionalDatabase } from '@openprim/db'
 import { migrateReviewedPayoutFunding } from '../payouts/migrate.js'
 import { pushProgramsSchema } from '../programs/migrate.js'
 import { harnessSchema, type HarnessSchema } from './harness-schema.js'

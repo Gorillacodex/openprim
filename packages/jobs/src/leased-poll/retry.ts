@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { jobsTable, type JobRow } from '../db-poll.js'
 import { jobLeasesTable, type LeasedJobsSchema } from './schema.js'
 import type { RetryFailedJobInput } from './types.js'

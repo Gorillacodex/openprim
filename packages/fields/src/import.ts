@@ -1,6 +1,6 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import type { TransactionIdentity } from '@platform-modules/db'
-import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@platform-modules/db/sqlite/d1'
+import type { TransactionIdentity } from '@openprim/db'
+import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import {
   canonicalFieldGroupHash,
   parseFieldGroupDefinition,

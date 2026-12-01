@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createOrder } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import { createOrder } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 import { isOrderNotFoundError } from './errors.js'
 import { startPg } from './pg-harness.js'
 import { checkoutSession, type CheckoutDbSchema } from './schema.js'

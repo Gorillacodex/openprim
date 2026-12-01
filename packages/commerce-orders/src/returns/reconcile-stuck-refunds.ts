@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { OrderNotChargeableError, OrderValidationError } from '../errors.js'
 import { order, refundIntent, type OrdersSchema } from '../schema.js'
 import { settleRefundIntentInTx } from './execute-refund.js'

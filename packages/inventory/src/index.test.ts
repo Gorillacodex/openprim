@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as inventory from './index.js'
 
-describe('@platform-modules/inventory public barrel', () => {
+describe('@openprim/inventory public barrel', () => {
   it('exports the db-backed public surface and valuation adapters', () => {
     expect(typeof inventory.postReceipt).toBe('function')
     expect(typeof inventory.postIssue).toBe('function')

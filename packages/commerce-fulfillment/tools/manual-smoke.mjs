@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { createOrder, claimForCharge, markPaid, recordStep, pushSchema as pushOrders } from '@platform-modules/commerce-orders'
-import { pushSchema as pushFulfillment } from '@platform-modules/commerce-fulfillment'
-import { createShipment } from '@platform-modules/commerce-fulfillment/physical'
+import { withTransactionIdentity } from '@openprim/db'
+import { createOrder, claimForCharge, markPaid, recordStep, pushSchema as pushOrders } from '@openprim/commerce-orders'
+import { pushSchema as pushFulfillment } from '@openprim/commerce-fulfillment'
+import { createShipment } from '@openprim/commerce-fulfillment/physical'
 import { createManualShipment, advanceManualShipment, getManualShipment, issuePickupProof,
-  manualFulfillmentDbSchema, pushManualSchema } from '@platform-modules/commerce-fulfillment/manual'
-import { quoteShipping, isShippingQuoteError } from '@platform-modules/commerce-fulfillment/shipping'
+  manualFulfillmentDbSchema, pushManualSchema } from '@openprim/commerce-fulfillment/manual'
+import { quoteShipping, isShippingQuoteError } from '@openprim/commerce-fulfillment/shipping'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const schema = manualFulfillmentDbSchema

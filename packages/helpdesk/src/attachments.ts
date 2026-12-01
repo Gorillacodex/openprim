@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { and, eq } from 'drizzle-orm'
 import { supportAttachments } from './schema.js'
 import type { HelpdeskSchema } from './schema.js'

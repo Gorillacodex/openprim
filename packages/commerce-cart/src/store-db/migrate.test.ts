@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { CartMigrateError, isCartMigrateError, pushSchema } from './migrate.js'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { cartSchema } from './schema.js'
 
 describe('commerce-cart store-db migrate', () => {

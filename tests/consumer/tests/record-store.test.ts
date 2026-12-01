@@ -5,15 +5,15 @@ import {
   makeInMemoryRecordStore,
   type RecordStore,
   type Stored,
-} from '@platform-modules/record-store'
+} from '@openprim/record-store'
 import {
   makeD1RecordStore,
   recordStoreD1TableSql,
-} from '@platform-modules/record-store/d1'
-import { makeCaptureAdapter } from '@platform-modules/mail/capture'
-import { makeFakeMailAdapter } from '@platform-modules/mail/testing'
-import type { CapturedMail } from '@platform-modules/mail/capture'
-import type { MailMessage } from '@platform-modules/mail'
+} from '@openprim/record-store/d1'
+import { makeCaptureAdapter } from '@openprim/mail/capture'
+import { makeFakeMailAdapter } from '@openprim/mail/testing'
+import type { CapturedMail } from '@openprim/mail/capture'
+import type { MailMessage } from '@openprim/mail'
 
 const TABLE = 'consumer_record_store'
 const D1_BINDING = 'DB'

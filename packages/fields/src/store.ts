@@ -5,7 +5,7 @@ import {
   type Querier,
   type TransactionIdentity,
   type TransactionalDatabase,
-} from "@platform-modules/db";
+} from "@openprim/db";
 import type {
   Actor,
   EntityRef,

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { walletVesting } from '@platform-modules/ledger/vesting'
+import { withTransactionIdentity } from '@openprim/db'
+import { walletVesting } from '@openprim/ledger/vesting'
 import { sweepWithdrawable, type MaturityHostStore } from './maturity-sweep.js'
 import { makeTestDb, closeTestDb, type TestDb } from './test/pglite-db.js'
 

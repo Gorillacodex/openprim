@@ -1,4 +1,4 @@
-import type { FieldGroup, OptionsPageDefinition, RuntimeFieldValueMap } from '@platform-modules/fields'
+import type { FieldGroup, OptionsPageDefinition, RuntimeFieldValueMap } from '@openprim/fields'
 import { CompleteFieldValuesEditor, type CompleteFieldEditorAdapters, type FieldValidationIssue } from './complete-editor.js'
 
 export interface OptionsPageDefinitionEditorProps {

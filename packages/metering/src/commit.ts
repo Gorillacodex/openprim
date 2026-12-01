@@ -1,5 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import type { Schema } from '@platform-modules/db'
+import type { Schema } from '@openprim/db'
 import {
   isMeteringError,
   MeteringStorageError,

@@ -1,18 +1,18 @@
-# @platform-modules/comments
+# @openprim/comments
 
 Host-pluggable threaded comments with a provider-free moderation seam and an opt-in decision-model bridge.
 
 ## Entrypoints
 
-The root exports the store, schema, types and typed errors. `@platform-modules/comments/moderation` exports generic `CommentModerator`, `postModerated`, `moderate`, `CommentModerationControl`, and typed errors. Neither entry imports AI runtime. `@platform-modules/comments/moderation/decision` exports `decisionModerator` and `CommentDecisionModeratorOptions`; only this entry composes `@platform-modules/ai/evaluation`.
+The root exports the store, schema, types and typed errors. `@openprim/comments/moderation` exports generic `CommentModerator`, `postModerated`, `moderate`, `CommentModerationControl`, and typed errors. Neither entry imports AI runtime. `@openprim/comments/moderation/decision` exports `decisionModerator` and `CommentDecisionModeratorOptions`; only this entry composes `@openprim/ai/evaluation`.
 
 The decision bridge replaces the pre-1.0 `AiClassifyClient` and `aiModerator` exports. Existing custom rules-based moderators remain valid and do not need AI. One-argument classify implementations continue to work; a second optional control argument supplies cancellation and the classification deadline.
 
 ## Bind host policy explicitly
 
 ```ts
-import type { AIEvaluationAdapter, EvaluationQuestion } from '@platform-modules/ai/evaluation'
-import { decisionModerator } from '@platform-modules/comments/moderation/decision'
+import type { AIEvaluationAdapter, EvaluationQuestion } from '@openprim/ai/evaluation'
+import { decisionModerator } from '@openprim/comments/moderation/decision'
 
 export function wireModerator(
   adapter: AIEvaluationAdapter,

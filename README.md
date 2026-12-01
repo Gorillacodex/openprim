@@ -6,18 +6,18 @@ Browse the [module registry](docs/registry.json) for package names and capabilit
 
 ## Quickstart
 
-From a checkout, build the localization package and format the same price for two locales.
+After the npm release, add a primitive to your project.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm exec turbo run build --filter=@platform-modules/i18n
-pnpm --filter @platform-modules/i18n exec node --input-type=module <<'JS'
-import { formatCurrency } from '@platform-modules/i18n/format'
+npm install @openprim/i18n@0.1.0
+```
+
+```ts
+import { formatCurrency } from '@openprim/i18n/format'
 
 for (const locale of ['en-US', 'de-DE']) {
   console.log(formatCurrency(locale, 1234.50, 'EUR'))
 }
-JS
 ```
 
 ## Development
@@ -28,6 +28,7 @@ If you extracted a source archive, run `git init` in its root before running the
 The [consumer harness](tests/consumer/) builds a fixture site and checks that the packages work together. Install Chromium for the Playwright tests before running the gate.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm --filter @openprim/consumer-tests exec playwright install chromium
 pnpm gate
 ```

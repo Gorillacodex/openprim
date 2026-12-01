@@ -1,5 +1,5 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
-import { isAccountError } from '@platform-modules/ledger/accounts'
+import { isTransactionCapabilityError } from '@openprim/db'
+import { isAccountError } from '@openprim/ledger/accounts'
 
 const statuses = {
   CONVERSION_INVALID_INPUT: 422,

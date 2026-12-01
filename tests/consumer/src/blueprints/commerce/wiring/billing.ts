@@ -1,14 +1,14 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/billing`.
+ * commerce blueprint · wiring seam for `@openprim/billing`.
  *
  * billing's variation axis is the PaymentProvider (stripe/sumit/…).
  * This seam is a single in-memory provider that captures what it was asked to charge/refund, so the
- * composition test can assert the money funnel. A real host imports `@platform-modules/billing/<name>`
+ * composition test can assert the money funnel. A real host imports `@openprim/billing/<name>`
  * and registers it via `setProviderFactories`.
  *
  * invoice-on-charge is a
  * provider SIDE-EFFECT, surfaced as the `emitsInvoiceOnCharge` capability flag + `documentUrls` on the
- * settled result — NOT a `@platform-modules/invoicing` module. This fake sets the flag true (Sumit-
+ * settled result — NOT a `@openprim/invoicing` module. This fake sets the flag true (Sumit-
  * like) and returns an invoice URL, demonstrating the flag IS the resolution.
  */
 import type {
@@ -17,7 +17,7 @@ import type {
   PaymentProvider,
   RefundRequest,
   RefundResult,
-} from '@platform-modules/billing'
+} from '@openprim/billing'
 
 export type CaptureProvider = {
   provider: PaymentProvider

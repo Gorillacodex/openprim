@@ -1,4 +1,4 @@
-import { idempotencyKey } from '@platform-modules/billing'
+import { idempotencyKey } from '@openprim/billing'
 
 /** Internal account receipts cannot be mistaken for provider references. */
 export function internalAccountPaymentRef(orderId: string): string { return idempotencyKey(['order-account', orderId]) }

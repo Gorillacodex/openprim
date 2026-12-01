@@ -1,4 +1,4 @@
-import type { ProductKind } from '@platform-modules/commerce-catalog'
+import type { ProductKind } from '@openprim/commerce-catalog'
 import { UUID_RE } from '../types.js'
 import type { MarketplaceCatalogInput, MarketplaceCatalogMarket, MarketplaceCatalogProductInput } from './types.js'
 import { invalid } from './errors.js'

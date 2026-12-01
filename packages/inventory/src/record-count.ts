@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { Database, PostgresTransaction } from '@platform-modules/db'
+import type { Database, PostgresTransaction } from '@openprim/db'
 import { stockItem, stockPosition, type InventorySchema } from './schema.js'
 import type { CountResult } from './types.js'
 import { InventoryValidationError } from './errors.js'

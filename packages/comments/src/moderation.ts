@@ -1,4 +1,4 @@
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { CommentModerationError, CommentNotFoundError } from './errors.js'
 import { normalizeCommentInput } from './model.js'
 import { CLASSIFY_TIMEOUT_MS, runModeration, type CommentModerationControl } from './moderation-control.js'

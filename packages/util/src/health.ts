@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/health` — a uniform health-probe contract + aggregator (pure, zero-dep).
+ * `@openprim/util/health` — a uniform health-probe contract + aggregator (pure, zero-dep).
  *
  * A site-health screen reports DB / mail / jobs / cache / storage reachability without bespoke
  * wiring: each infra module exports a `HealthCheck` factory; the host composes them into one

@@ -1,5 +1,5 @@
-import type { AccountTarget } from '@platform-modules/ledger/accounts'
-import type { TaxRateEvidence } from '@platform-modules/tax/line-pricing'
+import type { AccountTarget } from '@openprim/ledger/accounts'
+import type { TaxRateEvidence } from '@openprim/tax/line-pricing'
 
 export interface OrderFinanceItemInput {
   id: string

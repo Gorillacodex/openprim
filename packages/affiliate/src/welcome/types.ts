@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import type { ProgramRewardPolicy } from '../conversions/types.js'
 import type { FraudHostStore } from '../fraud/host-store.js'
 import type { WelcomeDbSchema } from './schema.js'

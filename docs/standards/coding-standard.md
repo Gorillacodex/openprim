@@ -21,7 +21,7 @@ Prefer language and platform primitives, then existing library helpers. Write a 
 
 ## 5. Moving existing code
 
-Replace source-specific defaults with caller configuration. Keep factories that validate, derive, or initialize behavior. Reuse the bounded memoization helper in `@platform-modules/util/memo` with stable keys where appropriate.
+Replace source-specific defaults with caller configuration. Keep factories that validate, derive, or initialize behavior. Reuse the bounded memoization helper in `@openprim/util/memo` with stable keys where appropriate.
 
 ### 5.1 Audited code
 
@@ -36,7 +36,7 @@ Keep the common core small. Put reusable optional capabilities behind importable
 - Use semantic elements, accessible names, and appropriate keyboard and focus behavior.
 - Use container queries for components and viewport breakpoints for page layouts. Use `--breakpoint-*` design tokens for the latter. Preserve Tailwind’s shared `--container-*` scale.
 - Test interactive components at narrow and wide sizes. Allow tables and other dense content to adapt or scroll.
-- Keep framework integrations in sibling packages such as `@platform-modules/i18n-react`. Keep rendering and application layout in the host.
+- Keep framework integrations in sibling packages such as `@openprim/i18n-react`. Keep rendering and application layout in the host.
 - Choose hydration boundaries explicitly. Keep server rendering safe and connect provider context across boundaries where needed.
 
 ## 8. Server runtime

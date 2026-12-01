@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/tax`.
+ * commerce blueprint · wiring seam for `@openprim/tax`.
  *
  * tax is a SUBPATH-ONLY module (`/rates-table`). This seam resolves
  * the VAT rate for an order date and splits an INCLUSIVE (tax-included) gross price into net + vat.
@@ -22,7 +22,7 @@ import {
   resolveVatRate,
   type VatRate,
   type VatScheduleEntry,
-} from '@platform-modules/tax/rates-table'
+} from '@openprim/tax/rates-table'
 
 /** Fixed 18% schedule — stands in for the real `IL_VAT_SCHEDULE` so assertions are deterministic. */
 const BLUEPRINT_SCHEDULE: readonly VatScheduleEntry[] = [

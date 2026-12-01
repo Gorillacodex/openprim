@@ -1,6 +1,6 @@
-import { ledgerSchema } from '@platform-modules/ledger'
-import { vestingSchema } from '@platform-modules/ledger/vesting'
-import { accountsSchema } from '@platform-modules/ledger/accounts'
+import { ledgerSchema } from '@openprim/ledger'
+import { vestingSchema } from '@openprim/ledger/vesting'
+import { accountsSchema } from '@openprim/ledger/accounts'
 import { affiliateSchema } from '../schema.js'
 import { hostHarnessTables } from './host-store-fixture.js'
 

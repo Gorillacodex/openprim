@@ -1,4 +1,4 @@
-/* @platform-modules/ui-tokens — Tailwind v4 reference adapter.
+/* @openprim/ui-tokens — Tailwind v4 reference adapter.
    Maps Tailwind's theme namespaces onto the ui-tokens var(--openprim-*) contract.
    Import AFTER `@import "tailwindcss"` and `base.css` in the consuming app. */
 @theme inline {

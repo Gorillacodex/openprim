@@ -1,48 +1,54 @@
-# @platform-modules/i18n-react
+# @openprim/i18n-react
 
-## 0.0.7
+## 0.1.0
 
-### Patch Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.0.7
+
+#### Patch Changes
 
 - Updated dependencies [c841ac2]
-  - @platform-modules/i18n@0.1.0
+  - `i18n` (0.1.0)
 
-## 0.0.6
+### 0.0.6
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/i18n@0.0.6
+- `i18n` (0.0.6)
 
-## 0.0.5
+### 0.0.5
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/i18n@0.0.5
+- `i18n` (0.0.5)
 
-## 0.0.4
+### 0.0.4
 
-### Patch Changes
+#### Patch Changes
 
 - 801cad3: Modernize package-facing compatibility for the Node 26 toolchain. Better Auth 1.7 requires the exported account schema to add `issuer`, enforce `(issuer, accountId)` uniqueness, and add JWKS metadata columns (`expiresAt`, `alg`, `crv`); existing Better Auth engine databases must apply the corresponding schema migration. React-facing packages now use React 19 element types, locale persistence remains usable when browser storage is unavailable, and the rich-text editor uses the Tiptap 3 editor and `setContent` APIs.
-- @platform-modules/i18n@0.0.4
+- `i18n` (0.0.4)
 
-## 0.0.3
+### 0.0.3
 
-### Patch Changes
+#### Patch Changes
 
-- @platform-modules/i18n@0.0.3
+- `i18n` (0.0.3)
 
-## 0.0.2
+### 0.0.2
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [7d474ec]
-  - @platform-modules/i18n@0.0.2
+  - `i18n` (0.0.2)
 
-## 0.0.1
+### 0.0.1
 
-### Patch Changes
+#### Patch Changes
 
 - d72b1ba: Initial publish — first versioned release.
 - Updated dependencies [d72b1ba]
-  - @platform-modules/i18n@0.0.1
+  - `i18n` (0.0.1)

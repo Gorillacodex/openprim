@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Transaction } from '@platform-modules/db'
+import type { Transaction } from '@openprim/db'
 import type { FulfillmentSchema } from '../schema.js'
 import { assertUuid, type Address, type Shipment, type ShipmentStatus } from '../types.js'
 

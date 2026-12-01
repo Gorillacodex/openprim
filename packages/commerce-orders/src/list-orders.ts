@@ -8,7 +8,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { OrderValidationError } from './errors.js'
 import { assembleOrder, loadOrdersChildrenBatch } from './order-assembly.js'
 import { order, orderLine, type OrdersSchema } from './schema.js'

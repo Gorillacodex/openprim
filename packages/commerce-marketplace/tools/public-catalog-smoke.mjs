@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { eq } from 'drizzle-orm'
-import { getProductsByIds, getProductById, product, pushSchema as pushCatalog, upsertProduct } from '@platform-modules/commerce-catalog'
-import { pushSchema as pushInventory } from '@platform-modules/commerce-inventory'
-import { applyAsVendor, approveVendor, suspendVendor, pushSchema as pushMarketplace } from '@platform-modules/commerce-marketplace'
-import { marketplaceListingDbSchema, createVendorListing } from '@platform-modules/commerce-marketplace/listings'
-import { listPublicMarketplaceProducts, getPublicMarketplaceProduct, isMarketplaceCatalogError } from '@platform-modules/commerce-marketplace/catalog'
+import { getProductsByIds, getProductById, product, pushSchema as pushCatalog, upsertProduct } from '@openprim/commerce-catalog'
+import { pushSchema as pushInventory } from '@openprim/commerce-inventory'
+import { applyAsVendor, approveVendor, suspendVendor, pushSchema as pushMarketplace } from '@openprim/commerce-marketplace'
+import { marketplaceListingDbSchema, createVendorListing } from '@openprim/commerce-marketplace/listings'
+import { listPublicMarketplaceProducts, getPublicMarketplaceProduct, isMarketplaceCatalogError } from '@openprim/commerce-marketplace/catalog'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(marketplaceListingDbSchema, async db => {

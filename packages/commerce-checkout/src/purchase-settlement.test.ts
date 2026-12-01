@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
-import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@platform-modules/commerce-orders/finance'
-import { advanceManualShipment } from '@platform-modules/commerce-fulfillment/manual'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
+import { getOrderFinance, requestOrderRefund, claimOrderRefundDispatch } from '@openprim/commerce-orders/finance'
+import { advanceManualShipment } from '@openprim/commerce-fulfillment/manual'
 import { sql } from 'drizzle-orm'
 import { preparePurchase, claimPurchaseCharge, recordPurchaseOutcome, getPurchase, pushPurchaseSchema,
   recordPurchaseRefundOutcome, readPurchaseSettlementSource, purchaseLine, purchaseSession } from './purchase.js'

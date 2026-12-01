@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DataList } from '@platform-modules/ui-primitives/radix'
+import { DataList } from '@openprim/ui-primitives/radix'
 import { useNotifications } from './useNotifications.js'
 import type { NotificationClient } from './client.js'
 

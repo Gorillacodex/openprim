@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createOidcClient, isOidcAuthenticationError, type OidcAuthorizationTransaction,
   type OidcTransactionStore,
-} from '@platform-modules/auth/oidc-client'
+} from '@openprim/auth/oidc-client'
 
 describe('independent reporting service OIDC adoption', () => {
   it('uses a host state store and refuses a callback without a matching transaction', async () => {

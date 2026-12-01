@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/password` — PBKDF2-SHA-512 password hashing.
+ * `@openprim/util/password` — PBKDF2-SHA-512 password hashing.
  *
  * Stored format: `pbkdf2sha512$<iter>$<saltB64>$<hashB64>` (salt and hash are standard base64).
  */

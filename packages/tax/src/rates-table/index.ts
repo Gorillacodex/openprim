@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/tax/rates-table` — self-compute VAT engine (date-effective rates + agorot math).
+ * `@openprim/tax/rates-table` — self-compute VAT engine (date-effective rates + agorot math).
  */
 export {
   EU_REDUCED_RATE_MATRIX,

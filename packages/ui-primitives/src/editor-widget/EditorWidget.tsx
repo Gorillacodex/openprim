@@ -8,7 +8,7 @@ import {
   createDefaultExtensions,
   type EditorExtensionConfig,
   type RichTextEditorToolbarState,
-} from '@platform-modules/ui-editor'
+} from '@openprim/ui-editor'
 import {
   useCallback,
   useId,

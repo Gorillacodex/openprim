@@ -34,4 +34,4 @@ export type {
   ReadOpts,
   Variant,
   VariantPrice,
-} from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-catalog'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { createOrder } from './create-order.js'
 import { isOrderValidationError } from './errors.js'
 import { getOrderById } from './get-order-by-id.js'

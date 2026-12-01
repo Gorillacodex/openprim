@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigserial, boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
-import type { Transaction } from "@platform-modules/db";
+import type { Transaction } from "@openprim/db";
 
 /** Serializable, recursively bounded field definition/value payload. */
 export type FieldStorageValue = string | number | boolean | null | readonly FieldStorageValue[] | { readonly [key: string]: FieldStorageValue };

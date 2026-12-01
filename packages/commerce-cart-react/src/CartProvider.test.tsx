@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Cart } from '@platform-modules/commerce-cart'
+import type { Cart } from '@openprim/commerce-cart'
 import { CartProvider } from './CartProvider.js'
 import { useCartContext } from './CartProvider.js'
 

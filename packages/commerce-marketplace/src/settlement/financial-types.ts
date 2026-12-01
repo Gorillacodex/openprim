@@ -1,5 +1,5 @@
-import type { PayoutRecipient } from '@platform-modules/billing/payouts'
-import type { ReviewedPayout } from '@platform-modules/affiliate/payouts'
+import type { PayoutRecipient } from '@openprim/billing/payouts'
+import type { ReviewedPayout } from '@openprim/affiliate/payouts'
 import type { SellerCursor, SellerListInput } from './types.js'
 
 export interface SellerEarning {

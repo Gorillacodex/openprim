@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { MAX_QUANTITY } from './internal/bigint.js'
 import type { MeteringSchema } from './schema.js'
 

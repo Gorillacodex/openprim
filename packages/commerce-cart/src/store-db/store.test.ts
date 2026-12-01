@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import { MixedCurrencyError } from '../errors.js'
 import { createDbCartStore, pushSchema } from './index.js'
 import { cart as cartTable, cartSchema } from './schema.js'

@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { isPaymentProviderError } from '@platform-modules/billing-react'
+import { isPaymentProviderError } from '@openprim/billing-react'
 import { CheckoutProvider } from './CheckoutProvider.js'
 import { useCheckoutConfirm } from './useCheckoutConfirm.js'
 import { isCheckoutProviderError } from './errors.js'

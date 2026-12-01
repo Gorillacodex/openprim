@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { and, asc, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { entitlementTierGrants, entitlements, entitlementsSchema } from './schema.js'
 
 type TestClockDb = { __entitlementsNow?: () => Date }

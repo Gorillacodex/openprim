@@ -18,7 +18,7 @@ const WEBP_VP8X_6X7 = new Uint8Array([
   0x05, 0x00, 0x00, 0x06, 0x00, 0x00,
 ])
 
-describe('@platform-modules/uploads/image-dimensions', () => {
+describe('@openprim/uploads/image-dimensions', () => {
   it('parses PNG dimensions', () => {
     expect(parseImageDimensions(PNG_2X3)).toEqual({ width: 2, height: 3 })
   })

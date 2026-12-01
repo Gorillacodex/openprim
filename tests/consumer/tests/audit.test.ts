@@ -1,19 +1,19 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   auditLog,
   auditSchema,
   listAudit,
   logAudit,
   type AuditSchema,
-} from '@platform-modules/audit'
+} from '@openprim/audit'
 
 type AuditDb = Querier<AuditSchema>
 
 /**
- * Inline pglite + the module's own DDL — the consumer must consume `@platform-modules/audit`
+ * Inline pglite + the module's own DDL — the consumer must consume `@openprim/audit`
  * through its PUBLIC barrel only. The module ships an internal `test-fixture.ts`, but it is NOT
  * a published subpath (single `.` export), so a real consumer reconstructs the table from the
  * schema it owns. created_at is timestamptz(3) — the ms precision the keyset cursor round-trips.

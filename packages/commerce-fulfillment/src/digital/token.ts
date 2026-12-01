@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import type { Actor } from '@platform-modules/commerce-orders'
-import type { Querier } from '@platform-modules/db'
+import type { Actor } from '@openprim/commerce-orders'
+import type { Querier } from '@openprim/db'
 import { DownloadNotFoundError } from '../errors.js'
 import type { StorageAdapter } from '../seams.js'
 import type { FulfillmentSchema } from '../schema.js'

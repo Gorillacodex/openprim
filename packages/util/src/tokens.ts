@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/tokens` — opaque CSPRNG tokens (store the hash, never the token).
+ * `@openprim/util/tokens` — opaque CSPRNG tokens (store the hash, never the token).
  */
 import { timingSafeEqual } from './crypto'
 

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { InventorySchema } from './schema.js'
 import { isInventoryValidationError } from './errors.js'
 import { startPg } from './internal/pg-harness.js'

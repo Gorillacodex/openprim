@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { apiKeys, apiKeysCreationSql, apiKeysSchema } from './schema.js'
 
 export type TestDb = TransactionalDatabase<typeof apiKeysSchema>

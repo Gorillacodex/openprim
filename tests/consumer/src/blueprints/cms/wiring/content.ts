@@ -1,16 +1,16 @@
 /**
- * cms blueprint · wiring seam for `@platform-modules/content` + `@platform-modules/db`.
+ * cms blueprint · wiring seam for `@openprim/content` + `@openprim/db`.
  *
  * Host-owned glue: reconstruct content_entries from the schema the consumer owns and return a
  * Querier handle. Actor seeds mirror the auth principals the composition proof exercises.
  */
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { Principal } from '@platform-modules/auth'
-import type { Querier } from '@platform-modules/db'
-import { contentModelForwardMigrationSql, contentSchema, type Actor, type ContentSchema } from '@platform-modules/content'
-import { contentRevisionsMigrationSql } from '@platform-modules/content/revisions'
-import { contentTaxonomyMigrationSql } from '@platform-modules/content/taxonomy'
+import type { Principal } from '@openprim/auth'
+import type { Querier } from '@openprim/db'
+import { contentModelForwardMigrationSql, contentSchema, type Actor, type ContentSchema } from '@openprim/content'
+import { contentRevisionsMigrationSql } from '@openprim/content/revisions'
+import { contentTaxonomyMigrationSql } from '@openprim/content/taxonomy'
 
 export type ContentDb = Querier<ContentSchema>
 

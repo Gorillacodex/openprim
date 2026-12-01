@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as catalog from './index.js'
 
-describe('@platform-modules/commerce-catalog public barrel', () => {
+describe('@openprim/commerce-catalog public barrel', () => {
   it('exports every named public symbol', () => {
     for (const name of [
       'ProductValidationError',

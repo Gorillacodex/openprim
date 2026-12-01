@@ -4,8 +4,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { ledgerEntries } from '@platform-modules/ledger'
-import { getVesting, ledgerEntryVesting, walletVesting } from '@platform-modules/ledger/vesting'
+import { ledgerEntries } from '@openprim/ledger'
+import { getVesting, ledgerEntryVesting, walletVesting } from '@openprim/ledger/vesting'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import { createUser } from './test/fixtures.js'
 import { affiliateEntriesTable } from './schema.js'

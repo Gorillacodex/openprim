@@ -3,7 +3,7 @@ import {
   parseConsent,
   type ConsentCategory,
   type ConsentState,
-} from '@platform-modules/content/privacy'
+} from '@openprim/content/privacy'
 
 /**
  * Persistence seam for consent. Sync (localStorage/cookie are sync) — an async seam would force

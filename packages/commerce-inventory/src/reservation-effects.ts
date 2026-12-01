@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { consumeReservationBody } from './consume-body.js'
 import { releaseReservationBody } from './release-body.js'
 import { inventoryItem, stockReservation, type InventorySchema } from './schema.js'

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { isAtLeastRole } from '@platform-modules/auth'
+import { isAtLeastRole } from '@openprim/auth'
 import { useCurrentUser } from './useCurrentUser.js'
 
 export interface RequireRoleProps {
@@ -11,7 +11,7 @@ export interface RequireRoleProps {
 
 /**
  * UX-only role guard — hides children when the current user lacks the required role.
- * Authorization path: `isAtLeastRole` from `@platform-modules/auth` when `hierarchy` is
+ * Authorization path: `isAtLeastRole` from `@openprim/auth` when `hierarchy` is
  * provided; otherwise exact `principal.roles` membership. The server route MUST
  * re-authorize; hiding a button is not access control.
  */

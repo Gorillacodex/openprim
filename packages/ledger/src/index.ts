@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/ledger` — append-only signed-delta ledger + atomic mutation primitives.
+ * `@openprim/ledger` — append-only signed-delta ledger + atomic mutation primitives.
  */
 export { appendEntry } from './append.js'
 export { getBalance } from './balance.js'

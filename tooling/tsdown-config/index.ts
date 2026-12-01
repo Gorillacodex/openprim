@@ -1,7 +1,7 @@
 import type { UserConfig } from 'tsdown'
 
 /**
- * Platform build contract for every @platform-modules/* module.
+ * Platform build contract for every @openprim/* module.
  *
  * One place that fixes: ESM-only output, ES2022 target, emitted .d.ts,
  * tree-shaken bundles (matches `sideEffects: false`), clean dist per build.

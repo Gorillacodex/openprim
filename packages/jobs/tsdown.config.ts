@@ -12,7 +12,7 @@ export default defineConfig(
       'src/do-runner.ts',
     ],
     neverBundle: [
-      '@platform-modules/db',
+      '@openprim/db',
       '@cloudflare/workers-types',
       'drizzle-orm',
       'drizzle-orm/pg-core',

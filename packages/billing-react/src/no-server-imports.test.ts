@@ -12,7 +12,7 @@ const PKG_ROOT = join(__dirname, '..')
 const SERVER_STRIPE_RE =
   /(?:from|import|require\()\s*['"]stripe['"]|import\s*\(\s*['"]stripe['"]/
 
-const BILLING_RUNTIME_RE = /(?:from|import|require\()\s*['"]@platform-modules\/billing['"]/
+const BILLING_RUNTIME_RE = /(?:from|import|require\()\s*['"]@openprim\/billing['"]/
 
 function srcFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -25,8 +25,8 @@ function srcFiles(dir: string): string[] {
 function distOffenders(text: string, label: string, opts?: { allowBillingTypeRef?: boolean }): string[] {
   const offenders: string[] = []
   if (SERVER_STRIPE_RE.test(text)) offenders.push(`${label} → server 'stripe' SDK`)
-  if (!opts?.allowBillingTypeRef && (BILLING_RUNTIME_RE.test(text) || text.includes('@platform-modules/billing'))) {
-    offenders.push(`${label} → @platform-modules/billing runtime (must be type-only / externalized)`)
+  if (!opts?.allowBillingTypeRef && (BILLING_RUNTIME_RE.test(text) || text.includes('@openprim/billing'))) {
+    offenders.push(`${label} → @openprim/billing runtime (must be type-only / externalized)`)
   }
   if (/\b(secretKey|webhookSecret)\b/.test(text)) offenders.push(`${label} → secret symbol`)
   return offenders
@@ -47,7 +47,7 @@ describe('no server-only / secret surface leaks into the browser sibling (§5/§
         const at = `${f}:${i + 1}`
         if (SERVER_STRIPE_RE.test(line)) offenders.push(`${at} → server 'stripe' SDK`)
         if (BILLING_RUNTIME_RE.test(line) && !/import\s+type\b/.test(line)) {
-          offenders.push(`${at} → runtime import of @platform-modules/billing (must be import type)`)
+          offenders.push(`${at} → runtime import of @openprim/billing (must be import type)`)
         }
         if (/\b(secretKey|webhookSecret)\b/.test(line)) offenders.push(`${at} → secret symbol`)
       })

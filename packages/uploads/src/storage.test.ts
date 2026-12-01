@@ -9,7 +9,7 @@ import {
   type StorageObject,
 } from './storage'
 
-describe('@platform-modules/uploads/storage', () => {
+describe('@openprim/uploads/storage', () => {
   describe('isStorageError', () => {
     it('returns true for a StorageError instance', () => {
       expect(isStorageError(new StorageError('backend', 'x'))).toBe(true)

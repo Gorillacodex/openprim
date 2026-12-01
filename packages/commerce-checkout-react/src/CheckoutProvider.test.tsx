@@ -3,7 +3,7 @@ import { useContext, useEffect } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const confirmMock = vi.hoisted(() => vi.fn())
-vi.mock('@platform-modules/billing-react', () => ({
+vi.mock('@openprim/billing-react', () => ({
   useConfirmPayment: () => ({ confirm: confirmMock, status: 'idle', error: null }),
   isPaymentConfirmError: (e: unknown) =>
     typeof e === 'object' && e !== null && (e as { name?: string }).name === 'PaymentConfirmError',

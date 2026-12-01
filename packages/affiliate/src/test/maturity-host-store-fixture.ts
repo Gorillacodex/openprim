@@ -4,7 +4,7 @@
  */
 import { queryRows, type QueryRows } from './query-rows.js'
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { HarnessSchema } from './harness-schema.js'
 import type { MaturityHostStore, RedemptionFactRef } from '../maturity-sweep.js'
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { I18nProvider, LanguageSwitcher, useTranslations } from '@platform-modules/i18n-react';
+import { I18nProvider, LanguageSwitcher, useTranslations } from '@openprim/i18n-react';
 import { i18n } from '../messages';
 
 function SwitcherNav({

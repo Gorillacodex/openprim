@@ -1,4 +1,4 @@
-import type { Page, RatingAggregate, Review, ReviewRating, ReviewStatus } from '@platform-modules/commerce-reviews'
+import type { Page, RatingAggregate, Review, ReviewRating, ReviewStatus } from '@openprim/commerce-reviews'
 import { ReviewWireError } from './errors.js'
 
 export type PublicReview = Omit<Review, 'userId'> & { userId?: string }

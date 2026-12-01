@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { FieldGroup, OptionsPageDefinition, RuntimeFieldValueMap } from '@platform-modules/fields'
+import type { FieldGroup, OptionsPageDefinition, RuntimeFieldValueMap } from '@openprim/fields'
 import { OptionsPageDefinitionEditor, OptionsPageValuesEditor } from './options-editor.js'
 
 const page:OptionsPageDefinition={key:'site',title:'Site Settings',readCapability:'options.read',writeCapability:'options.write',manageCapability:'options.manage'}

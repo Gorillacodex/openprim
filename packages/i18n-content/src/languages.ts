@@ -1,5 +1,5 @@
 import { and, asc, eq, ne } from 'drizzle-orm'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import { I18nContentError } from './errors.js'
 import type { Language, LocaleDirection, NewLanguage } from './model.js'
 import { languages, type I18nContentSchema } from './schema.js'

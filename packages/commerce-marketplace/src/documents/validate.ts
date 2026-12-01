@@ -1,5 +1,5 @@
-import type { Actor } from '@platform-modules/commerce-orders'
-import type { CustomerParty } from '@platform-modules/invoicing'
+import type { Actor } from '@openprim/commerce-orders'
+import type { CustomerParty } from '@openprim/invoicing'
 import type { MarketplaceDocumentPolicy, MarketplaceDocumentRule, MarketplaceInvoiceScope,
   MarketplaceIssuerAudience, SelectSellerInvoiceIssuerInput } from './types.js'
 import * as native from '../settlement/validate.js'

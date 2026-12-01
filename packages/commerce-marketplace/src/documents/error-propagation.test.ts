@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PromotionLifecycleError } from '@platform-modules/commerce-promotions/lifecycle'
+import { PromotionLifecycleError } from '@openprim/commerce-promotions/lifecycle'
 import { safely, isMarketplaceDocumentError } from './errors.js'
 
 describe('native marketplace document error boundary', () => {

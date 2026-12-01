@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { and, eq, sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
-import { ledgerEntries } from '@platform-modules/ledger'
-import { getAccountBalance, reserveAccountFunds, consumeAccountReservation, setAccountStatus, accountCredits, accountReversals } from '@platform-modules/ledger/accounts'
-import { affiliateEnrollmentsTable, affiliatePayoutsTable, affiliatePayoutTransfersTable } from '@platform-modules/affiliate/schema'
-import type { PayoutProvider, PayoutOutcome } from '@platform-modules/billing/payouts'
-import { advancePurchaseShipment, recordPurchaseOutcome } from '@platform-modules/commerce-checkout/purchase'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
+import { ledgerEntries } from '@openprim/ledger'
+import { getAccountBalance, reserveAccountFunds, consumeAccountReservation, setAccountStatus, accountCredits, accountReversals } from '@openprim/ledger/accounts'
+import { affiliateEnrollmentsTable, affiliatePayoutsTable, affiliatePayoutTransfersTable } from '@openprim/affiliate/schema'
+import type { PayoutProvider, PayoutOutcome } from '@openprim/billing/payouts'
+import { advancePurchaseShipment, recordPurchaseOutcome } from '@openprim/commerce-checkout/purchase'
 import { vendor } from './schema.js'
 import {
   marketplaceSettlementSchema, reconcileMarketplaceEarnings, getSellerBalances, listSellerEarnings, matureSellerAccount,
@@ -53,7 +53,7 @@ describe('seller original earnings and reviewed payouts', () => {
   it('runs captured host policy within the original claim and rolls back before any external submission on refusal', async () => {
     const { seller, payout, earning } = await readyPayout()
     const rail = provider(), observed: string[] = []
-    const guard = { async check(tx: PostgresTransaction<MarketplaceSettlementSchema>, original: import('@platform-modules/affiliate/payouts').ReviewedPayout) {
+    const guard = { async check(tx: PostgresTransaction<MarketplaceSettlementSchema>, original: import('@openprim/affiliate/payouts').ReviewedPayout) {
       observed.push(original.payoutId)
       expect(original.state).toBe('ready')
       const [source] = await tx.select().from(affiliatePayoutTransfersTable).where(eq(affiliatePayoutTransfersTable.payoutId, payout.payoutId))
@@ -64,7 +64,7 @@ describe('seller original earnings and reviewed payouts', () => {
     expect(observed).toEqual([payout.payoutId]); expect(rail.submit).not.toHaveBeenCalled()
     expect((await getSellerPayout(db, seller.actor, payout.payoutId))?.state).toBe('ready')
     expect((await getAccountBalance(db, account(earning))).maturedMinor).toBe(400n)
-    const check = vi.fn(async (_tx: PostgresTransaction<MarketplaceSettlementSchema>, original: import('@platform-modules/affiliate/payouts').ReviewedPayout) => { expect(original.payoutId).toBe(payout.payoutId) })
+    const check = vi.fn(async (_tx: PostgresTransaction<MarketplaceSettlementSchema>, original: import('@openprim/affiliate/payouts').ReviewedPayout) => { expect(original.payoutId).toBe(payout.payoutId) })
     const sent = await sendSellerPayout(db, rail.rail, admin, payout.payoutId, { check })
     expect(sent.state).toBe('paid'); expect(check).toHaveBeenCalledTimes(1); expect(rail.submit).toHaveBeenCalledTimes(1)
     expect(await sendSellerPayout(db, rail.rail, admin, payout.payoutId, { check })).toEqual(sent)
@@ -74,7 +74,7 @@ describe('seller original earnings and reviewed payouts', () => {
   it('validates and captures the host callback before awaiting without bypassing the native seller check', async () => {
     const { payout } = await readyPayout(), rail = provider()
     for (const value of [null, {}, { check: 'not-callable' }]) {
-      await expect(sendSellerPayout(db, rail.rail, admin, payout.payoutId, value as unknown as import('@platform-modules/affiliate/payouts').ReviewedPayoutPreflight<MarketplaceSettlementSchema>))
+      await expect(sendSellerPayout(db, rail.rail, admin, payout.payoutId, value as unknown as import('@openprim/affiliate/payouts').ReviewedPayoutPreflight<MarketplaceSettlementSchema>))
         .rejects.toMatchObject({ code: 'PAYOUT_INVALID_INPUT' })
     }
     expect(rail.submit).not.toHaveBeenCalled()

@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 // Mock the billing-react confirm seam so no real Stripe provider is needed.
 const confirmMock = vi.fn()
-vi.mock('@platform-modules/billing-react', () => ({
+vi.mock('@openprim/billing-react', () => ({
   useConfirmPayment: () => ({ confirm: confirmMock, status: 'idle', error: null }),
   isPaymentConfirmError: (e: unknown) => typeof e === 'object' && e !== null && (e as { name?: string }).name === 'PaymentConfirmError',
 }))

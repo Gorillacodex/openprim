@@ -18,6 +18,6 @@ export default defineConfig(
       'src/multipart-r2.ts',
       'src/multipart-memory.ts',
     ],
-    neverBundle: ['aws4fetch', 'drizzle-orm', '@platform-modules/db'],
+    neverBundle: ['aws4fetch', 'drizzle-orm', '@openprim/db'],
   }),
 )

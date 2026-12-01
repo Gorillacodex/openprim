@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { OrdersProvider } from './OrdersProvider.js'
 import { useOrder } from './useOrder.js'
 import type { OrdersClient } from './client.js'
-import type { Order } from '@platform-modules/commerce-orders'
+import type { Order } from '@openprim/commerce-orders'
 
 function fixture(id = 'o1'): Order {
   return {

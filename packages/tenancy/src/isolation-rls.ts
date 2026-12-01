@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { PostgresTransaction, TransactionalDatabase } from '@platform-modules/db'
+import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { ScopeViolationError } from './index.js'
 
 export type RunInTenantOptions = {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
 import { connectInvoiceIssuer, getInvoiceIssuer, listInvoiceIssuers, setInvoiceIssuerActive, pushInvoiceIssuersSchema,
   invoiceIssuersSchema, invoiceIssuerConnection, InvoiceIssuerError, isInvoiceIssuerError,
   type InvoiceIssuerKeyring, type InvoiceIssuerVerifier, type ConnectInvoiceIssuerInput } from './issuers.js'

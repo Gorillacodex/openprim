@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { LabelPurchaseError } from '../errors.js'
 import type { CarrierAdapter } from '../seams.js'
 import type { FulfillmentSchema } from '../schema.js'

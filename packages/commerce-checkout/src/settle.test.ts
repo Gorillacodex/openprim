@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import * as fulfillmentModule from '@platform-modules/commerce-fulfillment'
-import { claimForCharge, createOrder, isOrderChargeConflictError, order } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import * as fulfillmentModule from '@openprim/commerce-fulfillment'
+import { claimForCharge, createOrder, isOrderChargeConflictError, order } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 import { buildChargeKey } from './charge-key.js'
 import { isFulfillmentIncompleteError, isOrderNotChargeableError } from './errors.js'
 import { startPg } from './pg-harness.js'
@@ -103,7 +103,7 @@ describe('settleCheckout (real Postgres)', () => {
   it('settle-heal-after-paid-crash — replay after partial failure heals fulfillment', async () => {
     const charging = await createChargingOrder()
     const fulfillment = fakeFulfillmentPorts({
-      db: db as unknown as TransactionalDatabase<import('@platform-modules/commerce-fulfillment').FulfillmentDbSchema>,
+      db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
     })
     let failOnce = true
     const fulfillSpy = vi.spyOn(fulfillmentModule, 'fulfillOrder').mockImplementation(async (...args) => {
@@ -127,7 +127,7 @@ describe('settleCheckout (real Postgres)', () => {
   it('settle-fulfillment-incomplete-throws — unfulfillable outcome throws then heals on replay', async () => {
     const charging = await createChargingOrder()
     const fulfillment = fakeFulfillmentPorts({
-      db: db as unknown as TransactionalDatabase<import('@platform-modules/commerce-fulfillment').FulfillmentDbSchema>,
+      db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
       resolveBlobKey: async () => '',
     })
     const deps = buildCheckoutDeps(db, { fulfillment })

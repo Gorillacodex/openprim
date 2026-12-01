@@ -1,9 +1,9 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier, type TransactionalDatabase } from '@platform-modules/db'
-import type { Actor } from '@platform-modules/commerce-orders'
+import { getTransactionIdentity, type PostgresTransaction, type Querier, type TransactionalDatabase } from '@openprim/db'
+import type { Actor } from '@openprim/commerce-orders'
 import { connectInvoiceIssuer, getInvoiceIssuer, listInvoiceIssuers, invoiceIssuerConnection,
   type ConnectInvoiceIssuerInput, type InvoiceIssuerKeyring, type InvoiceIssuerVerifier, type InvoiceIssuer,
-  type InvoiceIssuerListInput, type InvoiceIssuerPage } from '@platform-modules/invoicing/issuers'
+  type InvoiceIssuerListInput, type InvoiceIssuerPage } from '@openprim/invoicing/issuers'
 import { ownedVendor, now } from '../settlement/rows.js'
 import { marketplaceInvoiceSelection, marketplaceInvoiceCurrent, type MarketplaceDocumentsSchema } from './schema.js'
 import type { MarketplaceInvoiceScope, MarketplaceIssuerAudience, SelectSellerInvoiceIssuerInput, SellerInvoiceSelection } from './types.js'

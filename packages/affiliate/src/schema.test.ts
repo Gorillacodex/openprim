@@ -1,7 +1,7 @@
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
-import { ledgerEntries } from '@platform-modules/ledger'
+import { ledgerEntries } from '@openprim/ledger'
 import * as schema from './schema.js'
 import { closeTestDb, makeTestDb, type TestDb } from './test/pglite-db.js'
 

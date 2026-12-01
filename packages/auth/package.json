@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/auth",
-  "version": "0.11.1",
+  "name": "@openprim/auth",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -52,9 +56,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/mail": "workspace:^",
-    "@platform-modules/util": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@openprim/mail": "workspace:^",
+    "@openprim/util": "workspace:^"
   },
   "peerDependencies": {
     "better-auth": "catalog:",
@@ -78,9 +82,9 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "catalog:",
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/mail": "workspace:*",
-    "@platform-modules/util": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/mail": "workspace:*",
+    "@openprim/util": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "better-auth": "catalog:",

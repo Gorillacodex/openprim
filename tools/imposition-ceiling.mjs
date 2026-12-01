@@ -3,7 +3,7 @@ import path from 'node:path'
 
 const ROOT = process.cwd()
 const PACKAGES_DIR = path.join(ROOT, 'packages')
-const TARGET = '@platform-modules/query-react'
+const TARGET = '@openprim/query-react'
 const SELF_TEST = process.argv.includes('--prove-red')
 
 function readJson(file) {
@@ -56,7 +56,7 @@ function validateRealPackages() {
     const manifest = readJson(manifestPath)
     if (
       typeof manifest.name !== 'string' ||
-      !manifest.name.startsWith('@platform-modules/') ||
+      !manifest.name.startsWith('@openprim/') ||
       manifest.name === TARGET
     ) {
       continue
@@ -84,7 +84,7 @@ function validateRealPackages() {
 
 function proveRed() {
   const fakeManifest = {
-    name: '@platform-modules/fake-react',
+    name: '@openprim/fake-react',
     dependencies: {
       [TARGET]: 'workspace:^',
     },
@@ -93,7 +93,7 @@ function proveRed() {
     throw new Error('RED proof failed: manifest dependency violation was not detected')
   }
 
-  const fakeSource = "import { prefetchQueryData } from '@platform-modules/query-react/prefetch'\n"
+  const fakeSource = "import { prefetchQueryData } from '@openprim/query-react/prefetch'\n"
   if (!fakeSource.includes(TARGET)) {
     throw new Error('RED proof failed: source import violation was not detected')
   }
@@ -113,4 +113,4 @@ if (violations.length > 0) {
   process.exit(1)
 }
 
-console.log('IMPOSITION CEILING PASS: no core/-react package depends on @platform-modules/query-react')
+console.log('IMPOSITION CEILING PASS: no core/-react package depends on @openprim/query-react')

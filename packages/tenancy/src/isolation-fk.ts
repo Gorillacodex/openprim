@@ -6,7 +6,7 @@ import {
   type SQL,
   type Table,
 } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   ScopeViolationError,
   type IsolationAdapter,

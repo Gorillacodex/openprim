@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
-import { generateOpaqueToken, hashToken, verifyToken } from '@platform-modules/util/tokens'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
+import { generateOpaqueToken, hashToken, verifyToken } from '@openprim/util/tokens'
 import {
   InvalidOAuthClientNameError,
   InvalidOAuthClientSecretError,

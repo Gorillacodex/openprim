@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-fulfillment",
-  "version": "0.1.4",
+  "name": "@openprim/commerce-fulfillment",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -48,9 +52,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-orders": "workspace:^",
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/util": "workspace:^"
+    "@openprim/commerce-orders": "workspace:^",
+    "@openprim/db": "workspace:^",
+    "@openprim/util": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"

@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { describe, expect, it } from 'vitest'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
 import {
   createMetering,
   meteringSchema,

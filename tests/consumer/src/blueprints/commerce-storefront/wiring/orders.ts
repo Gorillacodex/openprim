@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-orders`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-orders`.
  */
 import {
   createOrder,
@@ -9,8 +9,8 @@ import {
   markUnfulfillable,
   pushSchema,
   type OrdersSchema,
-} from '@platform-modules/commerce-orders'
-import type { Querier } from '@platform-modules/db'
+} from '@openprim/commerce-orders'
+import type { Querier } from '@openprim/db'
 
 export type OrdersDb = Querier<OrdersSchema>
 

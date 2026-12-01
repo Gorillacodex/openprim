@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
 import { Miniflare } from "miniflare";
 import { describe, expect, it } from "vitest";
-import { getTransactionIdentity } from "@platform-modules/db";
-import { createD1Client, isD1BatchError } from "@platform-modules/db/sqlite/d1";
+import { getTransactionIdentity } from "@openprim/db";
+import { createD1Client, isD1BatchError } from "@openprim/db/sqlite/d1";
 import { startPg } from "./pg-harness.js";
 import { contentSchema, type ContentSchema } from "./schema.js";
 import {

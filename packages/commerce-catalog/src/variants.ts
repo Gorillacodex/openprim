@@ -1,5 +1,5 @@
 import { and, eq, notInArray } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import { ProductValidationError } from './errors.js'
 import { getProductById, UUID_RE } from './reads.js'
 import { product, variant, type CatalogSchema } from './schema.js'

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { putObject } from './r2-binding'
 
-describe('@platform-modules/uploads/r2-binding', () => {
+describe('@openprim/uploads/r2-binding', () => {
   it('calls bucket.put with the exact key and options', async () => {
     const put = vi.fn(async () => ({ key: 'a/b.txt', size: 3, etag: 'etag-1' }))
     const bucket = { put }

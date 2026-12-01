@@ -6,17 +6,17 @@ import {
   setAdapterFactories,
   type AIAdapterFactory,
   type AIRequest,
-} from '@platform-modules/ai'
+} from '@openprim/ai'
 import {
   extractMessageText,
   makeMockAdapter,
   resolveMockDirective,
   throwForMockDirective,
-} from '@platform-modules/ai/mock'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { pushSchema } from '@platform-modules/i18n-content/migrate'
-import { upsertLanguage } from '@platform-modules/i18n-content'
-import { setTranslation, translationValue, type I18nContentSchema } from '@platform-modules/i18n-content'
+} from '@openprim/ai/mock'
+import type { TransactionalDatabase } from '@openprim/db'
+import { pushSchema } from '@openprim/i18n-content/migrate'
+import { upsertLanguage } from '@openprim/i18n-content'
+import { setTranslation, translationValue, type I18nContentSchema } from '@openprim/i18n-content'
 import {
   isI18nTranslatorError,
   NoAdaptersConfiguredError,

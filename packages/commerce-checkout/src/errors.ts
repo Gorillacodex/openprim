@@ -5,7 +5,7 @@ import {
   isOrderChargeConflictError,
   isOrderIdempotencyConflictError,
   isOrderNotFoundError,
-} from '@platform-modules/commerce-orders'
+} from '@openprim/commerce-orders'
 import type { StaleSplit } from './types.js'
 
 export type CheckoutValidationReason =

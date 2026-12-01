@@ -1,8 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { appendEntry, ledgerEntries, ledgerSchema } from '@platform-modules/ledger'
+import type { TransactionalDatabase } from '@openprim/db'
+import { withTransactionIdentity } from '@openprim/db'
+import { appendEntry, ledgerEntries, ledgerSchema } from '@openprim/ledger'
 import type { LedgerSeam } from '../index.js'
 import { validateSubscriptionStatus } from './types.js'
 import type {

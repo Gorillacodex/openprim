@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildLocaleUrl, getCanonicalOrigin } from './canonical.js'
 
-describe('@platform-modules/seo/canonical', () => {
+describe('@openprim/seo/canonical', () => {
   it('getCanonicalOrigin prefers custom domain over subdomain', () => {
     const origin = getCanonicalOrigin({
       customDomain: 'forum.example.com',

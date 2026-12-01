@@ -1,5 +1,5 @@
 // packages/commerce-catalog-react/src/useProductById.tsx
-import type { Product, ReadOpts } from '@platform-modules/commerce-catalog'
+import type { Product, ReadOpts } from '@openprim/commerce-catalog'
 import { useCatalogContext } from './CatalogProvider.js'
 import { useAsyncResource } from './useAsyncResource.js'
 

@@ -3,14 +3,14 @@
  */
 import { sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { put as putRaw, remove, type Actor, type ContentInput, type StoreOpts } from '@platform-modules/content'
+import { put as putRaw, remove, type Actor, type ContentInput, type StoreOpts } from '@openprim/content'
 import {
   deleteEntityValues,
   fieldValues,
   getEntityValues,
   resolveGroups,
   setEntityValues,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import {
   createContentWithFieldsDb,
   type FieldsDb,

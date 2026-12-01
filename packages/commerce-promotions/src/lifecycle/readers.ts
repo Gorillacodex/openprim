@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { rowToPromo } from '../reads.js'
 import { promo } from '../schema.js'
 import { PromotionLifecycleError, safely } from './errors.js'

@@ -3,7 +3,7 @@ import type {
   Page,
   Product,
   ReadOpts,
-} from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-catalog'
 
 /**
  * Injected, DB-free data seam for browser-side catalog reads (§1).

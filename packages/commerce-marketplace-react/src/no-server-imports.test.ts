@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const SRC = join(__dirname)
 const PKG_ROOT = join(__dirname, '..')
 const FORBIDDEN = [
-  '@platform-modules/db',                              // no db handle in the browser
+  '@openprim/db',                              // no db handle in the browser
   'marketplaceDbSchema',                               // server-only drizzle schema export (real core barrel name)
   'marketplaceSchema',                                 // server-only schema alias
   'requireVendorForActor',                             // server-only auth op

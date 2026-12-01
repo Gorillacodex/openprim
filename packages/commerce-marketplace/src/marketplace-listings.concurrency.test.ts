@@ -1,12 +1,12 @@
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { withTransactionIdentity, type TransactionalDatabase } from '@platform-modules/db'
+import { withTransactionIdentity, type TransactionalDatabase } from '@openprim/db'
 import { applyAsVendor, approveVendor, suspendVendor, pushSchema as pushMarketplace } from './index.js'
 import { createVendorListing, getVendorListing, updateVendorListing, marketplaceListingDbSchema, type MarketplaceListingDbSchema } from './listings.js'
-import { pushSchema as pushInventory, reserve } from '@platform-modules/commerce-inventory'
+import { pushSchema as pushInventory, reserve } from '@openprim/commerce-inventory'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
-import { pushSchema as pushCatalog } from '@platform-modules/commerce-catalog'
+import { pushSchema as pushCatalog } from '@openprim/commerce-catalog'
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
 

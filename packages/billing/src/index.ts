@@ -1,8 +1,8 @@
 /**
- * `@platform-modules/billing` — thin money-seam (provider axis + webhook ingest + settle/refund funnels).
+ * `@openprim/billing` — thin money-seam (provider axis + webhook ingest + settle/refund funnels).
  */
-import type { Querier, Schema } from '@platform-modules/db'
-import type { AppendEntryInput, AppendEntryResult } from '@platform-modules/ledger'
+import type { Querier, Schema } from '@openprim/db'
+import type { AppendEntryInput, AppendEntryResult } from '@openprim/ledger'
 import { morning } from './morning.js'
 import {
   ChargeIntentPendingError,
@@ -587,7 +587,7 @@ export function getProvider(name: string, creds: unknown): PaymentProvider {
   const factory = providerFactories[name as BillingProviderName]
   if (!factory) {
     throw new Error(
-      `No provider factory registered for "${name}". Import @platform-modules/billing/${name} and register via setProviderFactories.`,
+      `No provider factory registered for "${name}". Import @openprim/billing/${name} and register via setProviderFactories.`,
     )
   }
   return factory(creds)

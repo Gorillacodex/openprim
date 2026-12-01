@@ -6,7 +6,7 @@ import type {
   StripeElementsOptions,
   Appearance,
 } from '@stripe/stripe-js'
-import type { ChargeResult } from '@platform-modules/billing'
+import type { ChargeResult } from '@openprim/billing'
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { PaymentUiContext, type ConfirmPaymentOptions, type PaymentConfirmResult } from './context'
 import { PaymentConfirmError, PaymentProviderError } from './errors'

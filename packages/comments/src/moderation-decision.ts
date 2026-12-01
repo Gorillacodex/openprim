@@ -1,7 +1,7 @@
 import {
   isEvaluationError, prepareEvaluationQuestions, validateEvaluationAnswers,
   type AIEvaluationAdapter, type EvaluationQuestion,
-} from '@platform-modules/ai/evaluation'
+} from '@openprim/ai/evaluation'
 import { CommentModerationError } from './errors.js'
 import { MAX_BODY_LEN, normalizeCommentInput } from './model.js'
 import { runModeration } from './moderation-control.js'

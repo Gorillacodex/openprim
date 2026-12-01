@@ -2,7 +2,7 @@
 
 ## Seller configuration and original settlement sources
 
-The optional `@platform-modules/commerce-marketplace/settlement` entrypoint provides
+The optional `@openprim/commerce-marketplace/settlement` entrypoint provides
 `applySeller`, owner/admin profile reads, `configureSellerShipping`, `configureSellerTerms`,
 `reviewSeller` and `createMarketplaceVendorReader`. Install the owning marketplace schema
 and run `pushMarketplaceSettlementSchema` through the host migration process. The reader
@@ -42,7 +42,7 @@ Register seller reconciliation as an actual handler of the existing purchase-cha
 
 ## Actual-source invoice documents
 
-`@platform-modules/commerce-marketplace/documents` composes issuer connections and original
+`@openprim/commerce-marketplace/documents` composes issuer connections and original
 purchase/refund documents without moving invoice claims, credentials or VAT algorithms into
 a route. Configure an explicit marketplace key and per-currency legal issuer policy. Seller
 connections are scoped to the vendor owned by the authenticated user; platform connections
@@ -81,7 +81,7 @@ and verified for the actual configured market.
 
 ## Public seller-aware catalog
 
-`@platform-modules/commerce-marketplace/catalog` exposes `listPublicMarketplaceProducts`
+`@openprim/commerce-marketplace/catalog` exposes `listPublicMarketplaceProducts`
 and `getPublicMarketplaceProduct`. Pass explicit currency and price mode; browsing never
 infers locale, tax treatment or a current-market default. Queries include only approved
 sellers, publicly available products and active variants with that exact price. The returned

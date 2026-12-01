@@ -1,5 +1,5 @@
-import type { AccountBalance } from '@platform-modules/ledger/accounts'
-import type { SellerProfile, SellerEarning, SellerPayout, SellerDestinationView, SellerCursor } from '@platform-modules/commerce-marketplace/settlement'
+import type { AccountBalance } from '@openprim/ledger/accounts'
+import type { SellerProfile, SellerEarning, SellerPayout, SellerDestinationView, SellerCursor } from '@openprim/commerce-marketplace/settlement'
 import type { SellerWorkspace } from './types.js'
 import { SellerBindingError, invalid } from './errors.js'
 import * as v from './value.js'

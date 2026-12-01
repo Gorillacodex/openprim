@@ -1,7 +1,7 @@
 import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
-import { marketplaceDocumentsSchema } from '@platform-modules/commerce-marketplace/documents'
-import type { AdapterConfig } from '@platform-modules/affiliate/fraud'
-import type { InvoiceDocumentResult } from '@platform-modules/invoicing'
+import { marketplaceDocumentsSchema } from '@openprim/commerce-marketplace/documents'
+import type { AdapterConfig } from '@openprim/affiliate/fraud'
+import type { InvoiceDocumentResult } from '@openprim/invoicing'
 
 // Independently owned source facts only. All stock, funding and earning tables belong to the modules.
 export const customer = pgTable('blueprint_customer', {

@@ -1,9 +1,9 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/notifications`.
+ * community blueprint · wiring seam for `@openprim/notifications`.
  *
  * notifications is a channel-AGNOSTIC fan-out seam — it owns
  * preference resolution + per-channel dedup, never channel code. This wiring injects TWO channels: an
- * 'inapp' capture channel and an 'email' channel that DELEGATES to `@platform-modules/mail`. That
+ * 'inapp' capture channel and an 'email' channel that DELEGATES to `@openprim/mail`. That
  * delegation is the point: notifications sits ABOVE mail (mail is one delivery channel, not a peer of
  * the fan-out). A real host adds push/sms the same way; preferences + dedup come from host stores.
  *
@@ -18,8 +18,8 @@ import {
   type DeliveryResult,
   type NotifyEvent,
   type PreferenceStore,
-} from '@platform-modules/notifications'
-import type { createMail } from '@platform-modules/mail'
+} from '@openprim/notifications'
+import type { createMail } from '@openprim/mail'
 
 export type InAppCapture = { recipient: unknown; subject?: string; body: string }[]
 
@@ -54,7 +54,7 @@ export function createFollowerNotifications(
     },
   }
 
-  // The 'email' channel composes @platform-modules/mail — notifications ABOVE mail.
+  // The 'email' channel composes @openprim/mail — notifications ABOVE mail.
   const emailChannel: ChannelAdapter = {
     channel: 'email',
     async send(rendered, recipient): Promise<ChannelResult> {

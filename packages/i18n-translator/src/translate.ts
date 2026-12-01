@@ -1,18 +1,18 @@
 import { and, eq } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   isLocaleActive,
   markFailed,
   setTranslation,
   translationValue,
   type I18nContentSchema,
-} from '@platform-modules/i18n-content'
+} from '@openprim/i18n-content'
 import {
   executeWithFallback,
   getAdapter,
   type AIProvider,
   type FallbackChainEntry,
-} from '@platform-modules/ai'
+} from '@openprim/ai'
 import { NoAdaptersConfiguredError, SourceUnavailableError, UnknownLocaleError } from './errors.js'
 import { hashSource } from './hash.js'
 import type {

@@ -15,8 +15,8 @@ export default defineConfig(
       'src/sqlite/d1.ts',
     ],
     neverBundle: [
-      '@platform-modules/util',
-      '@platform-modules/util/health',
+      '@openprim/util',
+      '@openprim/util/health',
       'drizzle-orm',
       'drizzle-orm/neon-http',
       'drizzle-orm/neon-serverless',

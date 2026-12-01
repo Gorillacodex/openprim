@@ -1,5 +1,5 @@
 import { and, eq, isNotNull } from 'drizzle-orm'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { InvoiceIssuerScope } from '../issuers/types.js'
 import { scope as copyScope } from '../issuers/validate.js'
 import { byId as issuerById } from '../issuers/rows.js'

@@ -1,5 +1,5 @@
 /**
- * community blueprint · wiring seam for `@platform-modules/uploads`.
+ * community blueprint · wiring seam for `@openprim/uploads`.
  *
  * uploads is a SUBPATH-ONLY module (no barrel). This seam
  * composes its two TRUST-BOUNDARY gates — `/magic-bytes` (header content-type sniffing) and
@@ -10,8 +10,8 @@
  * is rejected HERE, before the post is ever published, indexed, or announced. The composition test's
  * fail-closed case turns on this gate running first.
  */
-import { detectMimeFromMagicBytes, type DetectedImageMime } from '@platform-modules/uploads/magic-bytes'
-import { assertSizeLimit } from '@platform-modules/uploads/size-limit'
+import { detectMimeFromMagicBytes, type DetectedImageMime } from '@openprim/uploads/magic-bytes'
+import { assertSizeLimit } from '@openprim/uploads/size-limit'
 
 export class RejectedAttachmentError extends Error {
   readonly name = 'RejectedAttachmentError'

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sql, type SQL } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import { isTransactionCapabilityError, type PostgresTransaction } from '@platform-modules/db'
-import { pushInvoiceIssuersSchema, setInvoiceIssuerActive } from '@platform-modules/invoicing/issuers'
-import { pushInvoiceDocumentsSchema, type InvoiceDocumentRuntime } from '@platform-modules/invoicing/documents'
-import { getOrderFinance } from '@platform-modules/commerce-orders/finance'
-import type { PreparePurchaseInput } from '@platform-modules/commerce-checkout/purchase'
+import { createPgliteClient } from '@openprim/db/pglite'
+import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
+import { pushInvoiceIssuersSchema, setInvoiceIssuerActive } from '@openprim/invoicing/issuers'
+import { pushInvoiceDocumentsSchema, type InvoiceDocumentRuntime } from '@openprim/invoicing/documents'
+import { getOrderFinance } from '@openprim/commerce-orders/finance'
+import type { PreparePurchaseInput } from '@openprim/commerce-checkout/purchase'
 import {
   connectMarketplaceInvoiceIssuer, listMarketplaceInvoiceIssuers, selectSellerInvoiceIssuer, getSellerInvoiceSelections,
   prepareMarketplacePurchase, prepareMarketplaceSaleDocuments, prepareMarketplaceRefundDocuments,

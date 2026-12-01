@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkStorageQuota } from './quota'
 
-describe('@platform-modules/uploads/quota', () => {
+describe('@openprim/uploads/quota', () => {
   it('returns true under the limit', () => {
     expect(checkStorageQuota(50, 40, 100)).toBe(true)
   })

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { MarketplaceSchema } from '../schema.js'
 
 /** Only this owner's source/version links are created; native account and payout records stay with their owners. */

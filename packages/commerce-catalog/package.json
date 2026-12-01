@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-catalog",
-  "version": "0.3.2",
+  "name": "@openprim/commerce-catalog",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,17 +36,17 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "optionalDependencies": {
-    "@platform-modules/i18n-content": "workspace:^",
-    "@platform-modules/i18n-translator": "workspace:^"
+    "@openprim/i18n-content": "workspace:^",
+    "@openprim/i18n-translator": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
+    "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@embedded-postgres/linux-x64": "18.4.0-beta.17",
     "@tooling/tsdown-config": "workspace:*",

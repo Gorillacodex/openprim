@@ -1,71 +1,77 @@
-# @platform-modules/tax
-
-## 0.2.3
-
-### Patch Changes
-
-- Updated dependencies [44d1826]
-  - @platform-modules/db@0.8.0
-
-## 0.2.2
-
-### Patch Changes
-
-- Updated dependencies [0f39d07]
-- Updated dependencies [9dd4758]
-  - @platform-modules/db@0.7.0
-
-## 0.2.1
-
-### Patch Changes
-
-- Updated dependencies [04866bc]
-  - @platform-modules/db@0.6.0
-
-## 0.2.0
-
-### Minor Changes
-
-- 7e1eb26: Add configured exact per-line discount/tax pricing and explicit net shipping in immutable order snapshots.
-
-## 0.1.3
-
-### Patch Changes
-
-- Updated dependencies [f498d41]
-  - @platform-modules/db@0.5.0
-
-## 0.1.2
-
-### Patch Changes
-
-- Updated dependencies [1fd8651]
-  - @platform-modules/db@0.4.0
-
-## 0.1.1
-
-### Patch Changes
-
-- Updated dependencies [df32439]
-  - @platform-modules/db@0.3.0
+# @openprim/tax
 
 ## 0.1.0
 
-### Minor Changes
+- Initial npm release under the `@openprim` scope.
+
+## Before the npm release
+
+### 0.2.3
+
+#### Patch Changes
+
+- Updated dependencies [44d1826]
+  - `db` (0.8.0)
+
+### 0.2.2
+
+#### Patch Changes
+
+- Updated dependencies [0f39d07]
+- Updated dependencies [9dd4758]
+  - `db` (0.7.0)
+
+### 0.2.1
+
+#### Patch Changes
+
+- Updated dependencies [04866bc]
+  - `db` (0.6.0)
+
+### 0.2.0
+
+#### Minor Changes
+
+- 7e1eb26: Add configured exact per-line discount/tax pricing and explicit net shipping in immutable order snapshots.
+
+### 0.1.3
+
+#### Patch Changes
+
+- Updated dependencies [f498d41]
+  - `db` (0.5.0)
+
+### 0.1.2
+
+#### Patch Changes
+
+- Updated dependencies [1fd8651]
+  - `db` (0.4.0)
+
+### 0.1.1
+
+#### Patch Changes
+
+- Updated dependencies [df32439]
+  - `db` (0.3.0)
+
+### 0.1.0
+
+#### Minor Changes
 
 - a20f6f7: Add the `./taxability` seam with `resolveTaxability` for IL domestic vs export treatment resolution above `rates-table`.
 
-## 0.0.2
+### 0.0.2
 
-### Patch Changes
+#### Patch Changes
 
 - Updated dependencies [f895518]
-  - @platform-modules/db@0.2.0
+  - `db` (0.2.0)
 
-## 0.0.1
+### 0.0.1
 
-### Patch Changes
+#### Patch Changes
 
 - d72b1ba: Initial publish — first versioned release.
 - Updated dependencies [d72b1ba]
-  - @platform-modules/db@0.0.1
+  - `db` (0.0.1)

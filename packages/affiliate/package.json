@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/affiliate",
-  "version": "0.3.4",
+  "name": "@openprim/affiliate",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -52,10 +56,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/ledger": "workspace:^",
-    "@platform-modules/billing": "workspace:^",
-    "@platform-modules/util": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@openprim/ledger": "workspace:^",
+    "@openprim/billing": "workspace:^",
+    "@openprim/util": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
@@ -66,8 +70,8 @@
     }
   },
   "devDependencies": {
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/ledger": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/ledger": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
@@ -78,6 +82,6 @@
     "vitest": "catalog:"
   },
   "optionalDependencies": {
-    "@platform-modules/commerce-promotions": "workspace:^"
+    "@openprim/commerce-promotions": "workspace:^"
   }
 }

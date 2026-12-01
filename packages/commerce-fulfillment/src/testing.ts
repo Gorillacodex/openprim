@@ -1,5 +1,5 @@
-import type { Order, OrderLine } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { Order, OrderLine } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { BuyLabelArgs, CarrierAdapter, FulfillmentPorts, StorageAdapter } from './seams.js'
 import type { FulfillmentDbSchema } from './schema.js'
 import type {

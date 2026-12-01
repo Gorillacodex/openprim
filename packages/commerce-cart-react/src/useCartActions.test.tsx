@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Cart, CartLine, PriceSnapshot } from '@platform-modules/commerce-cart'
+import type { Cart, CartLine, PriceSnapshot } from '@openprim/commerce-cart'
 import type { CartClient } from './client.js'
 import { CartProvider } from './CartProvider.js'
 import { useCart } from './useCart.js'
@@ -130,7 +130,7 @@ describe('useCartActions', () => {
 
   it('cross-currency addLine → MixedCurrencyError surfaced into error', async () => {
     const seeded = aCart({ currency: 'USD' })
-    const client = { getCart: vi.fn(async () => seeded), apply: vi.fn(async () => { const { MixedCurrencyError } = await import('@platform-modules/commerce-cart'); throw new MixedCurrencyError('USD', 'EUR') }), merge: vi.fn() }
+    const client = { getCart: vi.fn(async () => seeded), apply: vi.fn(async () => { const { MixedCurrencyError } = await import('@openprim/commerce-cart'); throw new MixedCurrencyError('USD', 'EUR') }), merge: vi.fn() }
     const { result } = setup(client, seeded)
     await act(async () => { await result.current.act.addLine({ variantId: 'v1', qty: 1, price: { amount: 100n, currency: 'EUR', priceMode: 'exclusive' } }).catch(() => {}) })
     expect(isMixedCurrencyError(result.current.act.error)).toBe(true)

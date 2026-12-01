@@ -5,7 +5,7 @@ import { createOrder } from './create-order.js'
 import { isOrderNotChargeableError } from './errors.js'
 import { startPg } from './pg-harness.js'
 import { order } from './schema.js'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { OrdersSchema } from './schema.js'
 import type { NewOrder } from './types.js'
 

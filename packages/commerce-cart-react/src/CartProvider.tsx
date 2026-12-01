@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { Cart } from '@platform-modules/commerce-cart'
+import type { Cart } from '@openprim/commerce-cart'
 import type { CartClient } from './client.js'
 import { CartProviderError } from './errors.js'
 import { useCartMutations } from './useCartMutations.js'

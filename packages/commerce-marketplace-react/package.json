@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-marketplace-react",
-  "version": "0.2.2",
+  "name": "@openprim/commerce-marketplace-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -28,12 +32,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/commerce-marketplace": "workspace:^",
-    "@platform-modules/commerce-catalog": "workspace:^",
-    "@platform-modules/commerce-orders": "workspace:^",
-    "@platform-modules/commerce-orders-react": "workspace:^",
-    "@platform-modules/commerce-catalog-react": "workspace:^",
-    "@platform-modules/ledger": "workspace:^"
+    "@openprim/commerce-marketplace": "workspace:^",
+    "@openprim/commerce-catalog": "workspace:^",
+    "@openprim/commerce-orders": "workspace:^",
+    "@openprim/commerce-orders-react": "workspace:^",
+    "@openprim/commerce-catalog-react": "workspace:^",
+    "@openprim/ledger": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

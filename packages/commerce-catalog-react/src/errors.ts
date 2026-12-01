@@ -2,7 +2,7 @@ import {
   isImmutableFieldError,
   isNoPriceForCurrencyError,
   isProductValidationError,
-} from '@platform-modules/commerce-catalog'
+} from '@openprim/commerce-catalog'
 
 /** Thrown when a catalog hook is used outside <CatalogProvider> (§2). */
 export class CatalogProviderError extends Error {

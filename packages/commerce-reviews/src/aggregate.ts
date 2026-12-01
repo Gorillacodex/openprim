@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { review, type ReviewsSchema } from './schema.js'
 import type { RatingAggregate, ReviewRating } from './types.js'
 

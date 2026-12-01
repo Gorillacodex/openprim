@@ -20,8 +20,8 @@ import {
 const editorHarness = vi.hoisted(() => ({ available: true }))
 const previewHarness = vi.hoisted(() => ({ builds: 0 }))
 
-vi.mock('@platform-modules/ui-editor', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@platform-modules/ui-editor')>()
+vi.mock('@openprim/ui-editor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@openprim/ui-editor')>()
   const { createElement } = await import('react')
   return {
     ...actual,
@@ -117,7 +117,7 @@ afterEach(() => {
   previewHarness.builds = 0
 })
 
-describe('@platform-modules/ui-primitives/editor-widget public seam', () => {
+describe('@openprim/ui-primitives/editor-widget public seam', () => {
   it('maps the public subpath to built JavaScript and declarations', () => {
     const packageJson = JSON.parse(
       readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),

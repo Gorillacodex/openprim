@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, lt, or } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import type { ProgramActor } from '../programs/types.js'
 import { ProgramConversionError, safely } from './errors.js'
 import { conversionView } from './rows.js'

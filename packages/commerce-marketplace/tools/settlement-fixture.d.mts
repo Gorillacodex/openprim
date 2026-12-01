@@ -1,8 +1,8 @@
-import type { TransactionalDatabase } from '@platform-modules/db'
-import type { PurchaseComposition, PurchaseView, PurchaseAttributionFacts } from '@platform-modules/commerce-checkout/purchase'
-import type { OrderFinanceRefund, OrderPaymentEvidence } from '@platform-modules/commerce-orders/finance'
-import type { Address } from '@platform-modules/commerce-fulfillment'
-import type { MarketplaceSettlementSchema, SellerTerms, SellerSettlementRule, ConfigureSellerTermsInput } from '@platform-modules/commerce-marketplace/settlement'
+import type { TransactionalDatabase } from '@openprim/db'
+import type { PurchaseComposition, PurchaseView, PurchaseAttributionFacts } from '@openprim/commerce-checkout/purchase'
+import type { OrderFinanceRefund, OrderPaymentEvidence } from '@openprim/commerce-orders/finance'
+import type { Address } from '@openprim/commerce-fulfillment'
+import type { MarketplaceSettlementSchema, SellerTerms, SellerSettlementRule, ConfigureSellerTermsInput } from '@openprim/commerce-marketplace/settlement'
 
 type Database<S extends MarketplaceSettlementSchema> = TransactionalDatabase<S>
 export const ADMIN: string

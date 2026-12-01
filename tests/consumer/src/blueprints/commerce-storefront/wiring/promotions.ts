@@ -1,5 +1,5 @@
 /**
- * commerce-storefront blueprint · wiring seam for `@platform-modules/commerce-promotions`.
+ * commerce-storefront blueprint · wiring seam for `@openprim/commerce-promotions`.
  */
 import {
   applyPromo,
@@ -8,8 +8,8 @@ import {
   recordRedemption,
   validatePromo,
   type PromotionsSchema,
-} from '@platform-modules/commerce-promotions'
-import type { Querier } from '@platform-modules/db'
+} from '@openprim/commerce-promotions'
+import type { Querier } from '@openprim/db'
 
 export type PromotionsDb = Querier<PromotionsSchema>
 

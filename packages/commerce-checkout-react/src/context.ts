@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 import type { CheckoutClient, CheckoutStartInput } from './client.js'
 import type { CheckoutWireError, PaymentConfirmError } from './errors.js'
-import type { StaleSplit } from '@platform-modules/commerce-checkout'
+import type { StaleSplit } from '@openprim/commerce-checkout'
 
 export type CheckoutPhase =
   | 'idle'

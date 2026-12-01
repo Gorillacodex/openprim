@@ -1,9 +1,9 @@
-import { normalizeRelativeUrl, isRelativeUrlError } from '@platform-modules/util/relative-url'
+import { normalizeRelativeUrl, isRelativeUrlError } from '@openprim/util/relative-url'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { PurchaseProvider, usePurchase, revivePurchaseResponse, isPurchaseBindingError } from '@platform-modules/commerce-checkout-react/purchase'
-import { preparePurchase, claimPurchaseCharge, recordPurchaseOutcome, getPurchase } from '@platform-modules/commerce-checkout/purchase'
+import { PurchaseProvider, usePurchase, revivePurchaseResponse, isPurchaseBindingError } from '@openprim/commerce-checkout-react/purchase'
+import { preparePurchase, claimPurchaseCharge, recordPurchaseOutcome, getPurchase } from '@openprim/commerce-checkout/purchase'
 import { nativePurchaseFixture, client, listing, composition, input, visitor } from '../../commerce-checkout/tools/purchase-proof-fixture.mjs'
 
 const harness = await nativePurchaseFixture(), { db, pool } = harness

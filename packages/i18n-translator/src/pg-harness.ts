@@ -5,7 +5,7 @@ import { arch, platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import { initdbCached, postgresCommand, stopPostgres, trackPostgresPool } from '@tooling/pg-template'
 
 async function getBins(): Promise<{ initdb: string; postgres: string }> {

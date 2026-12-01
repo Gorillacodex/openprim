@@ -1,4 +1,4 @@
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { OrderValidationError } from './errors.js'
 import { orderStep, type OrdersSchema } from './schema.js'
 import { assertUuid, type StepRecord } from './types.js'

@@ -10,7 +10,7 @@ import {
 const LS = '\u2028'
 const PS = '\u2029'
 
-describe('@platform-modules/seo/jsonld', () => {
+describe('@openprim/seo/jsonld', () => {
   it('neutralizes the security-union XSS payload (escape-all beats partial subsets)', () => {
     const payload = {
       trap: `</script></SCRIPT>< /script<!--&${LS}${PS}`,

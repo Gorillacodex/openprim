@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import type { PostgresTransaction } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import type { PostgresTransaction } from '@openprim/db'
 import { createPostgresStorage, postgresStorageSchema, pushPostgresStorageSchema, uploadStorageObjects } from './storage-postgres.js'
 import { isStorageError, type StorageBody, type ObjectStorageAdapter } from './storage.js'
 

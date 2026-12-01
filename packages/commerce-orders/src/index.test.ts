@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as orders from './index.js'
 
-describe('@platform-modules/commerce-orders public barrel', () => {
+describe('@openprim/commerce-orders public barrel', () => {
   it('exports every named core symbol', () => {
     for (const name of [
       'OrderChargeConflictError',
@@ -93,7 +93,7 @@ describe('@platform-modules/commerce-orders public barrel', () => {
   })
 })
 
-describe('@platform-modules/commerce-orders/returns subpath', () => {
+describe('@openprim/commerce-orders/returns subpath', () => {
   it('exports decideReturn and executeRefund from the returns entry', async () => {
     const returns = await import('./returns.js')
     expect(typeof returns.decideReturn).toBe('function')

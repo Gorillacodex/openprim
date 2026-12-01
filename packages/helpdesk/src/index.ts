@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/helpdesk` — polymorphic case substrate (messages, transitions, attachments, SLA).
+ * `@openprim/helpdesk` — polymorphic case substrate (messages, transitions, attachments, SLA).
  */
 export { addAttachment, listAttachments } from './attachments.js'
 export type { SupportCase } from './case.js'

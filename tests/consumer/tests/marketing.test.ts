@@ -10,7 +10,7 @@ import {
   type CampaignLegalContext,
   type CompliantRecipientMessage,
   type CompliantSendInput,
-} from '@platform-modules/marketing'
+} from '@openprim/marketing'
 
 const legal: CampaignLegalContext = {
   region: 'US',

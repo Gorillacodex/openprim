@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { searchEntities, type Hit, type SearchRegistry, type SearchWindow } from '@platform-modules/search'
-import { buildSafeHeadlineHtml, HEADLINE_OPTS } from '@platform-modules/util/fts/safe-headline'
-import { sanitizeTsquery } from '@platform-modules/util/fts/sanitize-tsquery'
+import { searchEntities, type Hit, type SearchRegistry, type SearchWindow } from '@openprim/search'
+import { buildSafeHeadlineHtml, HEADLINE_OPTS } from '@openprim/util/fts/safe-headline'
+import { sanitizeTsquery } from '@openprim/util/fts/sanitize-tsquery'
 
 type HarnessCtx = { tenantId: string; role: string }
 

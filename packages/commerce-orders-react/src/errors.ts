@@ -7,7 +7,7 @@ import {
   isOrderValidationError,
   isRefundExceedsPaidError,
   isImmutableFieldError,
-} from '@platform-modules/commerce-orders/contract'
+} from '@openprim/commerce-orders/contract'
 
 /** Thrown when an orders hook is used outside <OrdersProvider> (§5). */
 export class OrdersProviderError extends Error {

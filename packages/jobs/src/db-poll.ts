@@ -7,7 +7,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 
 export const jobsTable = pgTable('jobs', {
   id: uuid('id').primaryKey().defaultRandom(),

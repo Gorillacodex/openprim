@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { PaypalProvider } from '@platform-modules/billing/paypal'
-import { formatPayoutAmount, payoutRequestKey, type PayoutProvider } from '@platform-modules/billing/payouts'
-import { requestReviewedPayout, sendReviewedPayout, reconcileReviewedPayout, cancelReviewedPayout } from '@platform-modules/affiliate/payouts'
-import { affiliatePayoutTransfersTable } from '@platform-modules/affiliate/schema'
+import { PaypalProvider } from '@openprim/billing/paypal'
+import { formatPayoutAmount, payoutRequestKey, type PayoutProvider } from '@openprim/billing/payouts'
+import { requestReviewedPayout, sendReviewedPayout, reconcileReviewedPayout, cancelReviewedPayout } from '@openprim/affiliate/payouts'
+import { affiliatePayoutTransfersTable } from '@openprim/affiliate/schema'
 
 describe('reviewed payout consumer exports', () => {
   it('exposes the published optional capabilities without source-path imports', () => {

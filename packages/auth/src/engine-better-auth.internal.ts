@@ -4,7 +4,7 @@ import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { parseSetCookieHeader } from 'better-auth/cookies'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { jwt } from 'better-auth/plugins'
-import type { PostgresTransaction, TransactionalDatabase } from '@platform-modules/db'
+import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { EngineMismatchError, type AuthEngine, type Principal, type SignInResult } from './index.js'
 
 export const platformAccounts = pgTable('platform_accounts', {

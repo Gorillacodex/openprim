@@ -5,14 +5,14 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const TARBALL_SMOKE_PACKAGES = new Set([
-  '@platform-modules/content',
-  '@platform-modules/db',
-  '@platform-modules/fields',
+  '@openprim/content',
+  '@openprim/db',
+  '@openprim/fields',
 ])
 
 const REQUIRED_PUBLIC_EXPORTS = new Map([
   [
-    '@platform-modules/db',
+    '@openprim/db',
     {
       './sqlite/d1': {
         runtime: ['createD1Client', 'D1BatchError', 'd1AssertPreviousChanges', 'isD1BatchError'],
@@ -21,7 +21,7 @@ const REQUIRED_PUBLIC_EXPORTS = new Map([
     },
   ],
   [
-    '@platform-modules/content',
+    '@openprim/content',
     {
       '.': {
         runtime: [
@@ -39,7 +39,7 @@ const REQUIRED_PUBLIC_EXPORTS = new Map([
     },
   ],
   [
-    '@platform-modules/fields',
+    '@openprim/fields',
     {
       '.': {
         runtime: [
@@ -215,7 +215,7 @@ async function run() {
   for (const dir of packageDirs) {
     const manifestPath = path.join(dir, 'package.json')
     const pkg = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-    if (typeof pkg.name !== 'string' || !pkg.name.startsWith('@platform-modules/')) {
+    if (typeof pkg.name !== 'string' || !pkg.name.startsWith('@openprim/')) {
       continue
     }
 

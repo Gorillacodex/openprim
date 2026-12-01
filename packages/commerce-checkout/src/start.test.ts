@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import * as ordersModule from '@platform-modules/commerce-orders'
-import { order } from '@platform-modules/commerce-orders'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import * as ordersModule from '@openprim/commerce-orders'
+import { order } from '@openprim/commerce-orders'
+import type { TransactionalDatabase } from '@openprim/db'
 import {
   isCheckoutValidationError,
   isFulfillmentIncompleteError,
@@ -28,7 +28,7 @@ import {
   createFakePaymentProvider,
   fakeFulfillmentPorts,
 } from './testing/index.js'
-import type { FulfillmentDbSchema } from '@platform-modules/commerce-fulfillment'
+import type { FulfillmentDbSchema } from '@openprim/commerce-fulfillment'
 
 describe('startCheckout (real Postgres)', () => {
   let db: TransactionalDatabase<CheckoutDbSchema>

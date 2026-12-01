@@ -1,5 +1,5 @@
 import { and, desc, eq, lt, or, type SQL } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { ReviewValidationError } from './errors.js'
 import { REVIEW_ID_RE } from './ids.js'
 import { rowToReview } from './row-to-review.js'

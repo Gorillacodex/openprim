@@ -1,4 +1,4 @@
-import type { EditorExtensionConfig } from '@platform-modules/ui-editor'
+import type { EditorExtensionConfig } from '@openprim/ui-editor'
 import type { ReactNode } from 'react'
 
 export interface EditorWidgetMediaItem {

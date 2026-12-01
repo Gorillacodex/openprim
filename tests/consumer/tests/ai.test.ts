@@ -9,7 +9,7 @@ import {
   type AIAdapter,
   type AIRequest,
   type AIResponse,
-} from '@platform-modules/ai'
+} from '@openprim/ai'
 
 const baseReq: AIRequest = {
   model: 'gate-model',

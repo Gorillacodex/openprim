@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/billing` IntentStore (floor #6).
+ * commerce blueprint · wiring seam for `@openprim/billing` IntentStore (floor #6).
  *
  * billing owns the IntentStore CONTRACT + the SQL recipe + TTL;
  * the host owns the durable TABLE (mirrors `DedupStore`). This seam stands up the smallest faithful
@@ -14,7 +14,7 @@
  * charge exactly ONCE (see billing's own `index.test.ts` "funnels settled charges once"). So this store
  * is built ONCE per composition (in `beforeEach`, alongside the ledger), never fresh-per-call.
  */
-import type { IntentStore } from '@platform-modules/billing'
+import type { IntentStore } from '@openprim/billing'
 
 type IntentRow = {
   status: 'pending' | 'settled'

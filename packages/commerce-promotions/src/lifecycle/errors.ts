@@ -1,4 +1,4 @@
-import { isTransactionCapabilityError } from '@platform-modules/db'
+import { isTransactionCapabilityError } from '@openprim/db'
 import { isPromoQuotaExhaustedError, isPromoValidationError } from '../errors.js'
 import type { PromotionRejectionReason } from './types.js'
 

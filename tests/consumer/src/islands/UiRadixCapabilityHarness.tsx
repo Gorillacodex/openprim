@@ -1,4 +1,4 @@
-import { Button, Field, Input } from '@platform-modules/ui-primitives/radix'
+import { Button, Field, Input } from '@openprim/ui-primitives/radix'
 
 export default function UiRadixCapabilityHarness() {
   return (

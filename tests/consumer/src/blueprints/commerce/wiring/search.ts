@@ -1,9 +1,9 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/search`.
+ * commerce blueprint · wiring seam for `@openprim/search`.
  *
  * register ONE entity provider ('product') backed by an in-memory
  * list and expose searchEntities over it. A real host's provider runs a Postgres FTS query; the module
- * sanitizes the user query into a prefix-tsquery internally (`@platform-modules/util/fts`) before the
+ * sanitizes the user query into a prefix-tsquery internally (`@openprim/util/fts`) before the
  * provider sees it — so this in-memory provider recovers the bare lexemes and AND-matches them rather
  * than substring-matching the raw tsquery string.
  */
@@ -13,7 +13,7 @@ import {
   type SearchProvider,
   type SearchRegistry,
   type SearchResult,
-} from '@platform-modules/search'
+} from '@openprim/search'
 
 export type IndexedProduct = { id: string; title: string; description: string }
 

@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, lte, sql } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@platform-modules/db'
+import { getTransactionIdentity, type PostgresTransaction, type Querier } from '@openprim/db'
 import { ledgerEntries, walletBalances } from '../schema.js'
 import { ledgerEntryVesting, walletVesting } from '../vesting-schema.js'
 import { recomputeWithdrawable } from '../vesting.js'

@@ -1,4 +1,4 @@
-import type { FieldError, StoredSubmission } from '@platform-modules/forms'
+import type { FieldError, StoredSubmission } from '@openprim/forms'
 
 export type { FieldError, StoredSubmission }
 

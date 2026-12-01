@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { getTransactionIdentity, type PostgresTransaction } from '@platform-modules/db'
-import { generateOpaqueToken, hashToken } from '@platform-modules/util/tokens'
+import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
+import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import { databaseNow, isBuyer, loadManual, manualView } from './access.js'
 import { ManualShipmentError, manualResult } from './errors.js'
 import { manualShipment, type ManualFulfillmentDbSchema } from './schema.js'

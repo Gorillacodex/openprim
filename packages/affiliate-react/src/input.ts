@@ -1,4 +1,4 @@
-import type { EnrollAffiliateInput, CreateProgramLinkInput, SetProgramLinkActiveInput } from '@platform-modules/affiliate/programs'
+import type { EnrollAffiliateInput, CreateProgramLinkInput, SetProgramLinkActiveInput } from '@openprim/affiliate/programs'
 import type { ProgramReadInput, ProgramPayoutInput } from './types.js'
 import { invalid } from './errors.js'
 import * as v from './value.js'

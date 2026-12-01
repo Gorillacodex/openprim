@@ -1,5 +1,5 @@
 /**
- * saas-admin blueprint · wiring seam for `@platform-modules/billing`.
+ * saas-admin blueprint · wiring seam for `@openprim/billing`.
  *
  * suspending a member mid-cycle stamps a proration-refund INTENT
  * — billing's pure value exports (idempotencyKey, toMinorUnits) compose into the admin action and
@@ -11,9 +11,9 @@
  * generic-platform trap, so this blueprint touches only the helpers. LedgerSeam is re-exported as a
  * type to NAME the injection point the commerce blueprint fills.
  */
-import { idempotencyKey, toMinorUnits, type LedgerSeam } from '@platform-modules/billing'
+import { idempotencyKey, toMinorUnits, type LedgerSeam } from '@openprim/billing'
 
-/** Where the commerce blueprint injects @platform-modules/ledger's appendEntry (Pattern B). */
+/** Where the commerce blueprint injects @openprim/ledger's appendEntry (Pattern B). */
 export type AdminLedgerSeam = LedgerSeam
 
 export type RefundIntent = {

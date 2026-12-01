@@ -1,4 +1,4 @@
-/* @platform-modules/ui-tokens — base custom-property contract.
+/* @openprim/ui-tokens — base custom-property contract.
    Themeless: these are neutral reference defaults. A Distribution or instance
    theme overrides any subset by redeclaring the same custom properties. */
 :root {

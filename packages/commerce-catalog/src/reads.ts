@@ -1,6 +1,6 @@
 import { ProductValidationError } from './errors.js'
 import { and, asc, count, eq, gt, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import {
   category,
   collection,

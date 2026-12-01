@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
-import { createPgliteClient } from '@platform-modules/db/pglite'
+import { createPgliteClient } from '@openprim/db/pglite'
 import {
   accountsDbSchema, accountCredits, ledgerAccounts, accountReservations, accountReversals, accountRestorations,
   pushAccountsSchema, openAccount, getAccount, getAccountBalance, setAccountStatus,

@@ -1,5 +1,5 @@
 /**
- * `@platform-modules/util/maintenance` — maintenance-mode guard (pure, zero-dep, web-standard).
+ * `@openprim/util/maintenance` — maintenance-mode guard (pure, zero-dep, web-standard).
  *
  * A pure verdict function (NOT a framework middleware): the host wires the result into its own
  * `Request`→`Response` (Astro / Hono / Worker). No framework coupling (§5 host-agnostic rule).

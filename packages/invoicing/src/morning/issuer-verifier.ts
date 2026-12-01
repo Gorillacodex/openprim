@@ -13,7 +13,7 @@ export function createMorningIssuerVerifier(options: MorningClientOptions = {}):
     if (!valid.ok) throw new InvoiceIssuerError('ISSUER_INVALID_INPUT', 'credentials')
     try {
       await client.exchangeToken(valid.credentials)
-      const { sha256 } = await import('@platform-modules/util/crypto')
+      const { sha256 } = await import('@openprim/util/crypto')
       return { credentialRef: `morning:${await sha256(valid.credentials.apiUser)}` }
     } catch { throw new InvoiceIssuerError('ISSUER_VERIFICATION_FAILED') }
   } }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { QueryClient, QueryClientProvider, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createPreloader } from '@platform-modules/util/preload'
-import { createQueryPreloadTask, usePrefetchOnIntent } from '@platform-modules/query-react/prefetch'
+import { createPreloader } from '@openprim/util/preload'
+import { createQueryPreloadTask, usePrefetchOnIntent } from '@openprim/query-react/prefetch'
 
 function PreparedRoute() {
   const client = useQueryClient()

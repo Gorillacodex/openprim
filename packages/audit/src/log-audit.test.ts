@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { logAudit } from './log-audit.js'
 import type { AuditSchema } from './schema.js'
 import { countAudit, createTestDb, getAuditById } from './test-fixture.js'

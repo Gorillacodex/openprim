@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import type { PostgresTransaction } from '@platform-modules/db'
+import type { PostgresTransaction } from '@openprim/db'
 import { computeCommission, isSelfVendorPurchase, type CommissionPolicy } from '../commission.js'
 import { ProgramConversionError, safely } from './errors.js'
 import { conversionView, databaseNow, readPurchase, type ConversionRow } from './rows.js'

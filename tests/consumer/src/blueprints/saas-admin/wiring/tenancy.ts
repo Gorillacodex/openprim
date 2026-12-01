@@ -1,5 +1,5 @@
 /**
- * saas-admin blueprint · wiring seam for `@platform-modules/tenancy`.
+ * saas-admin blueprint · wiring seam for `@openprim/tenancy`.
  *
  * instantiate tenancy's real exports over the in-memory store
  * + a fake RBAC adapter, and seed the two-tenant fixture the composition test needs. The security
@@ -13,7 +13,7 @@ import {
   type RbacAdapter,
   type Tenant,
   type Tenancy,
-} from '@platform-modules/tenancy'
+} from '@openprim/tenancy'
 
 /** Fake RBAC: role → capabilities. A real host backs this with a roles/permissions table. */
 export function createFakeRbac(roleCapabilities: Record<string, string[]>): RbacAdapter {

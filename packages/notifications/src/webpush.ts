@@ -1,4 +1,4 @@
-import { base64url } from '@platform-modules/util/crypto'
+import { base64url } from '@openprim/util/crypto'
 import type { ChannelAdapter, ChannelResult, RenderedMessage } from './index.js'
 
 const RECORD_SIZE = 4096

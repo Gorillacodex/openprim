@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq, sql } from 'drizzle-orm'
-import { withTransactionIdentity } from '@platform-modules/db'
-import { openAccount, creditAccount, getAccountBalance, reserveAccountFunds, pushAccountsSchema } from '@platform-modules/ledger/accounts'
-import { pushSchema, vendor } from '@platform-modules/commerce-marketplace'
+import { withTransactionIdentity } from '@openprim/db'
+import { openAccount, creditAccount, getAccountBalance, reserveAccountFunds, pushAccountsSchema } from '@openprim/ledger/accounts'
+import { pushSchema, vendor } from '@openprim/commerce-marketplace'
 import { applySeller, getSellerProfile, getAdminSellerProfile, listSellerApplications, configureSellerShipping,
   configureSellerTerms, reviewSeller, createMarketplaceVendorReader, pushMarketplaceSettlementSchema,
-  marketplaceSettlementSchema, sellerAccountLink } from '@platform-modules/commerce-marketplace/settlement'
+  marketplaceSettlementSchema, sellerAccountLink } from '@openprim/commerce-marketplace/settlement'
 import { startNativeProofDatabase } from '../../../tools/native-financial-proof-db.mjs'
 
 const harness = await startNativeProofDatabase(marketplaceSettlementSchema, async db => {

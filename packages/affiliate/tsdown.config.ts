@@ -7,10 +7,10 @@ export default defineConfig(
     neverBundle: [
       'drizzle-orm',
       'react',
-      '@platform-modules/db',
-      '@platform-modules/util',
-      '@platform-modules/ledger',
-      '@platform-modules/billing',
+      '@openprim/db',
+      '@openprim/util',
+      '@openprim/ledger',
+      '@openprim/billing',
     ],
   }),
 )

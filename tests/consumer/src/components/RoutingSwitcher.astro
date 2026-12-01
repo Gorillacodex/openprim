@@ -1,5 +1,5 @@
 ---
-import { parseLocalePath, buildLocalePath } from '@platform-modules/i18n/routing';
+import { parseLocalePath, buildLocalePath } from '@openprim/i18n/routing';
 import { i18n } from '../messages';
 
 const { locale: activeLocale, rest } = parseLocalePath(Astro.url.pathname, i18n.locales);

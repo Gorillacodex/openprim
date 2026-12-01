@@ -4,8 +4,8 @@ export type {
   MenuRow,
   MenuTarget,
   MenuTree,
-} from '@platform-modules/menus'
-import type { MenuItemRow, MenuRow, MenuTarget, MenuTree } from '@platform-modules/menus'
+} from '@openprim/menus'
+import type { MenuItemRow, MenuRow, MenuTarget, MenuTree } from '@openprim/menus'
 
 export type EntityTarget = {
   entityType: string

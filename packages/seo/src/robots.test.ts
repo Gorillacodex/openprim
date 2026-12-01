@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildRobotsTxt } from './robots.js'
 
-describe('@platform-modules/seo/robots', () => {
+describe('@openprim/seo/robots', () => {
   it('buildRobotsTxt includes sitemap and disallow lines', () => {
     const txt = buildRobotsTxt({
       sitemapUrl: 'https://example.com/sitemap.xml',

@@ -1,4 +1,4 @@
-import { timingSafeEqual } from '@platform-modules/util/crypto'
+import { timingSafeEqual } from '@openprim/util/crypto'
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = ''

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { contentRevisionsMigrationSql } from './revisions.js'
 import { contentSchema, type ContentSchema } from './schema.js'
 import { contentTaxonomyMigrationSql } from './taxonomy.js'

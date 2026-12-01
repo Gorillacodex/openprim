@@ -1,5 +1,5 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
-import type { Querier } from '@platform-modules/db'
+import type { Querier } from '@openprim/db'
 import { UnknownLocaleError } from './errors.js'
 import { isLocaleActive } from './languages.js'
 import type { MarkFailedArgs, MarkStaleArgs, SetTranslationArgs } from './model.js'

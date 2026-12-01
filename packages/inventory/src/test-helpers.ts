@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { createPgliteClient } from '@platform-modules/db/pglite'
-import type { TransactionalDatabase } from '@platform-modules/db'
+import { createPgliteClient } from '@openprim/db/pglite'
+import type { TransactionalDatabase } from '@openprim/db'
 import { pushSchema } from './migrate.js'
 import { inventorySchema, type InventorySchema } from './schema.js'
 

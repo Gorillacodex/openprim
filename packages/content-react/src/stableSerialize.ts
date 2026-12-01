@@ -1,4 +1,4 @@
-import type { ListQuery } from '@platform-modules/content'
+import type { ListQuery } from '@openprim/content'
 
 /** Stable JSON key for effect deps — query object identity is not stable across renders. */
 export function stableSerializeQuery(query?: ListQuery): string {

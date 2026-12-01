@@ -1,5 +1,5 @@
 /**
- * commerce blueprint · wiring seam for `@platform-modules/fields` composed with catalog.
+ * commerce blueprint · wiring seam for `@openprim/fields` composed with catalog.
  *
  * Host-owned glue: run the fields migration on the same PGlite client the catalog fixture
  * uses, then expose facetedProductList — the ONLY place fields + catalog meet.
@@ -15,15 +15,15 @@ import {
   type FieldsSchema,
   type Actor as FieldsActor,
   type CodeFieldGroup,
-} from '@platform-modules/fields'
+} from '@openprim/fields'
 import {
   listProducts,
   type CatalogFilter,
   type CatalogSchema,
   type Page,
   type Product,
-} from '@platform-modules/commerce-catalog'
-import type { Querier, TransactionalDatabase } from '@platform-modules/db'
+} from '@openprim/commerce-catalog'
+import type { Querier, TransactionalDatabase } from '@openprim/db'
 import { createCommerceCatalogDb, type CatalogDb } from './catalog.js'
 
 export type FieldsDb = TransactionalDatabase<FieldsSchema>

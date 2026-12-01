@@ -1,4 +1,4 @@
-import type { RefundRequest, RefundResult } from '@platform-modules/billing'
+import type { RefundRequest, RefundResult } from '@openprim/billing'
 import type { Actor } from '../types.js'
 
 export type ReturnStatus =

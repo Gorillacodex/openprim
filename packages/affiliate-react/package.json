@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/affiliate-react",
-  "version": "0.2.1",
+  "name": "@openprim/affiliate-react",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -24,9 +28,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/affiliate": "workspace:^",
-    "@platform-modules/ledger": "workspace:^",
-    "@platform-modules/util": "workspace:^"
+    "@openprim/affiliate": "workspace:^",
+    "@openprim/ledger": "workspace:^",
+    "@openprim/util": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18",

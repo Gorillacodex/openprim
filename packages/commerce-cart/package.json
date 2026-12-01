@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/commerce-cart",
-  "version": "0.1.2",
+  "name": "@openprim/commerce-cart",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -40,13 +44,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/db": "workspace:^"
+    "@openprim/db": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
-    "@platform-modules/commerce-catalog": "workspace:*",
+    "@openprim/commerce-catalog": "workspace:*",
     "@electric-sql/pglite": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",

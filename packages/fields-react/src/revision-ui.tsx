@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FieldPath, FieldsRevision, FieldsRevisionDiff } from '@platform-modules/fields'
+import type { FieldPath, FieldsRevision, FieldsRevisionDiff } from '@openprim/fields'
 import type { FieldValidationIssue } from './complete-editor.js'
 
 function displayPath(path: readonly (string|number)[]):string{return path.map(String).join(' › ')}

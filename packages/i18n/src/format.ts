@@ -1,4 +1,4 @@
-import { memoize } from '@platform-modules/util/memo'
+import { memoize } from '@openprim/util/memo'
 
 const _nf = memoize(
   (locale: string, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, options),

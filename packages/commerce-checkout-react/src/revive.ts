@@ -1,4 +1,4 @@
-import type { StaleSplit } from '@platform-modules/commerce-checkout'
+import type { StaleSplit } from '@openprim/commerce-checkout'
 import { CheckoutWireError } from './errors.js'
 
 function asObject(v: unknown, ctx: string): Record<string, unknown> {

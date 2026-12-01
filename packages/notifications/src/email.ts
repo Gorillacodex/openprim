@@ -1,4 +1,4 @@
-import { MailProviderError, type MailMessage, type MailResult } from '@platform-modules/mail'
+import { MailProviderError, type MailMessage, type MailResult } from '@openprim/mail'
 import type { ChannelAdapter, ChannelResult, NotifyEvent, RenderedMessage } from './index.js'
 
 export type EmailRecipient = {
@@ -35,7 +35,7 @@ function defaultMapMessage(
 
 export type MailSend = (msg: MailMessage) => Promise<MailResult>
 
-/** Thin bridge — delegates send to `@platform-modules/mail`, does not re-implement. */
+/** Thin bridge — delegates send to `@openprim/mail`, does not re-implement. */
 export function createEmailChannel(
   mail: { send: MailSend },
   opts?: EmailChannelOpts,

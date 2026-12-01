@@ -1,4 +1,4 @@
-import type { TransactionalDatabase } from '@platform-modules/db'
+import type { TransactionalDatabase } from '@openprim/db'
 import type { Pool } from 'pg'
 
 /** Type declaration for the existing test-only native harness; no production package uses it. */

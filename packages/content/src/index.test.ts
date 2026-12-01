@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as content from './index.js'
 
-describe('@platform-modules/content public barrel', () => {
+describe('@openprim/content public barrel', () => {
   it('exports the full read+write contract + types + errors + schema', () => {
     for (const name of [
       'list',

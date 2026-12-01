@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
-import type { Vendor } from '@platform-modules/commerce-marketplace'
-import { DEFAULT_COMMISSION_BPS } from '@platform-modules/commerce-marketplace'
+import type { Vendor } from '@openprim/commerce-marketplace'
+import { DEFAULT_COMMISSION_BPS } from '@openprim/commerce-marketplace'
 import type { ApplyAsVendorWire } from './client.js'
 import { useMarketplaceContext } from './MarketplaceProvider.js'
 import { reviveVendor } from './revive.js'

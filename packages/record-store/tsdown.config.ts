@@ -6,7 +6,7 @@ export default defineConfig(
     entry: ['src/index.ts', 'src/querier/index.ts', 'src/d1/index.ts'],
     neverBundle: [
       '@cloudflare/workers-types',
-      '@platform-modules/db',
+      '@openprim/db',
       'drizzle-orm',
       'drizzle-orm/pg-core',
       'drizzle-orm/pglite',

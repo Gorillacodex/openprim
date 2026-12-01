@@ -1,4 +1,4 @@
-import type { Database } from '@platform-modules/db'
+import type { Database } from '@openprim/db'
 import { describe, expect, it } from 'vitest'
 import { isInventoryTransactionRequiredError } from '../errors.js'
 import type { InventorySchema } from '../schema.js'

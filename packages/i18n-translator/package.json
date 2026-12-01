@@ -1,6 +1,10 @@
 {
-  "name": "@platform-modules/i18n-translator",
-  "version": "0.1.10",
+  "name": "@openprim/i18n-translator",
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -28,20 +32,20 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@platform-modules/ai": "workspace:^",
-    "@platform-modules/db": "workspace:^",
-    "@platform-modules/i18n-content": "workspace:^",
-    "@platform-modules/jobs": "workspace:^"
+    "@openprim/ai": "workspace:^",
+    "@openprim/db": "workspace:^",
+    "@openprim/i18n-content": "workspace:^",
+    "@openprim/jobs": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@embedded-postgres/linux-x64": "18.4.0-beta.17",
-    "@platform-modules/ai": "workspace:*",
-    "@platform-modules/db": "workspace:*",
-    "@platform-modules/i18n-content": "workspace:*",
-    "@platform-modules/jobs": "workspace:*",
+    "@openprim/ai": "workspace:*",
+    "@openprim/db": "workspace:*",
+    "@openprim/i18n-content": "workspace:*",
+    "@openprim/jobs": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "@tooling/pg-template": "workspace:^",

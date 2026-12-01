@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getProductById } from '@platform-modules/commerce-catalog'
+import { getProductById } from '@openprim/commerce-catalog'
 import { getVendorOrders } from './orders.js'
 import { createVendorProduct, updateVendorProduct } from './product.js'
 import { computeVendorSplits } from './splits.js'

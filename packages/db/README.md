@@ -7,7 +7,7 @@ schema-generic; no domain table or provider-specific database connection is crea
 
 ```ts
 import pg from 'pg'
-import { createNodePgClient } from '@platform-modules/db/postgres/node-pg'
+import { createNodePgClient } from '@openprim/db/postgres/node-pg'
 
 const pool = new pg.Pool({ connectionString: databaseUrl })
 const db = createNodePgClient({ pool, schema })
