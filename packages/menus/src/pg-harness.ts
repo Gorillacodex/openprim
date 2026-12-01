@@ -65,7 +65,7 @@ async function waitForPg(conn: { host: string; port: number }, timeoutMs = 30_00
   throw new Error('postgres did not become ready in time')
 }
 
-export async function startPg(): Promise<{
+export async function startPg(options: { poolMax?: number } = {}): Promise<{
   db: TransactionalDatabase<MenusSchema>
   stop: () => Promise<void>
 }> {
@@ -129,7 +129,7 @@ export async function startPg(): Promise<{
 
     await waitForPg({ host: dataDir, port })
 
-    const pool = new pg.Pool({ host: dataDir, port, user: 'test', database: 'postgres', max: 1 })
+    const pool = new pg.Pool({ host: dataDir, port, user: 'test', database: 'postgres', max: options.poolMax ?? 1 })
     closePools.push(trackPostgresPool(pool))
     const db = drizzle(pool, { schema: menusSchema })
 
@@ -143,11 +143,11 @@ export async function startPg(): Promise<{
   }
 }
 
-/** Test helper — spins embedded PG and returns db + teardown. */
-export async function makePgHarness(): Promise<{
+/** Test helper — spins embedded PG and returns db + teardown. `poolMax` > 1 lets callers run truly concurrent queries. */
+export async function makePgHarness(options: { poolMax?: number } = {}): Promise<{
   db: TransactionalDatabase<MenusSchema>
   teardown: () => Promise<void>
 }> {
-  const { db, stop } = await startPg()
+  const { db, stop } = await startPg(options)
   return { db, teardown: stop }
 }

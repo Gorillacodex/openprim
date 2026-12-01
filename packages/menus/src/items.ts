@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
-import type { Querier } from '@openprim/db'
+import type { PostgresTransaction, Querier } from '@openprim/db'
+import { withAdvisoryLock } from '@openprim/db/locking'
 import type { Actor } from './authz.js'
 import { assertCanManageMenus } from './authz.js'
 import {
@@ -107,6 +108,35 @@ async function getSiblings(
     )
     .orderBy(asc(menuItems.position))
   return excludeId ? rows.filter((r) => r.id !== excludeId) : rows
+}
+
+type TransactionCapable = {
+  transaction?: <T>(fn: (tx: PostgresTransaction<MenusSchema>) => Promise<T>) => Promise<T>
+}
+
+/** Signed 64-bit advisory-lock key for one menu's tree (FNV-1a over the menu id). */
+function menuTreeLockKey(menuId: string): bigint {
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(`@openprim/menus:${menuId}`)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n)
+  }
+  return BigInt.asIntN(64, hash)
+}
+
+/**
+ * Runs a change to a menu's tree shape (positions, parents, depths) in one transaction that first
+ * takes a per-menu advisory lock. A failure partway through leaves nothing half-renumbered, and
+ * concurrent edits of the same menu run one after another, each reading the other's result.
+ * A handle without interactive transactions (neon-http) runs `fn` directly, as before.
+ */
+async function withMenuTreeLock<T>(
+  db: Querier<MenusSchema>,
+  menuId: string,
+  fn: (q: Querier<MenusSchema>) => Promise<T>,
+): Promise<T> {
+  const candidate = db as Querier<MenusSchema> & TransactionCapable
+  if (typeof candidate.transaction !== 'function') return fn(db)
+  return candidate.transaction((tx) => withAdvisoryLock(tx, menuTreeLockKey(menuId), () => fn(tx), 'postgres'))
 }
 
 async function resequenceSiblings(
@@ -243,15 +273,18 @@ export async function updateMenuItem(
 
 export async function removeMenuItem(db: Querier<MenusSchema>, actor: Actor, itemId: string): Promise<void> {
   assertCanManageMenus(actor)
-  const existing = await getItem(db, itemId)
-  await db.delete(menuItems).where(eq(menuItems.id, itemId))
-  const siblings = await getSiblings(db, existing.menuId, existing.parentId)
-  await resequenceSiblings(
-    db,
-    existing.menuId,
-    existing.parentId,
-    siblings.map((s) => s.id),
-  )
+  const { menuId } = await getItem(db, itemId)
+  await withMenuTreeLock(db, menuId, async (q) => {
+    const existing = await getItem(q, itemId)
+    await q.delete(menuItems).where(eq(menuItems.id, itemId))
+    const siblings = await getSiblings(q, existing.menuId, existing.parentId)
+    await resequenceSiblings(
+      q,
+      existing.menuId,
+      existing.parentId,
+      siblings.map((s) => s.id),
+    )
+  })
 }
 
 export async function moveMenuItem(
@@ -261,58 +294,61 @@ export async function moveMenuItem(
   input: { newParentId: string | null; newPosition: number },
 ): Promise<MenuItemRow> {
   assertCanManageMenus(actor)
-  const item = await getItem(db, itemId)
-  const { newParentId, newPosition } = input
+  const { menuId } = await getItem(db, itemId)
+  return withMenuTreeLock(db, menuId, async (q) => {
+    const item = await getItem(q, itemId)
+    const { newParentId, newPosition } = input
 
-  if (newParentId) {
-    const parent = await getItem(db, newParentId)
-    if (parent.menuId !== item.menuId) throw new MenuNotFoundError('item', newParentId)
-  }
+    if (newParentId) {
+      const parent = await getItem(q, newParentId)
+      if (parent.menuId !== item.menuId) throw new MenuNotFoundError('item', newParentId)
+    }
 
-  await assertNoCycle(db, itemId, newParentId)
+    await assertNoCycle(q, itemId, newParentId)
 
-  const subtreeExtra = await maxDescendantDepth(db, itemId)
-  const newDepth = newParentId ? (await getItem(db, newParentId)).depth + 1 : 0
-  assertDepthAllowed(newDepth)
-  if (newDepth + subtreeExtra >= MAX_MENU_DEPTH) throw new MenuDepthExceededError(MAX_MENU_DEPTH)
+    const subtreeExtra = await maxDescendantDepth(q, itemId)
+    const newDepth = newParentId ? (await getItem(q, newParentId)).depth + 1 : 0
+    assertDepthAllowed(newDepth)
+    if (newDepth + subtreeExtra >= MAX_MENU_DEPTH) throw new MenuDepthExceededError(MAX_MENU_DEPTH)
 
-  const oldParentId = item.parentId
-  const oldSiblings = (await getSiblings(db, item.menuId, oldParentId, itemId)).map((s) => s.id)
-  await resequenceSiblings(db, item.menuId, oldParentId, oldSiblings)
+    const oldParentId = item.parentId
+    const oldSiblings = (await getSiblings(q, item.menuId, oldParentId, itemId)).map((s) => s.id)
+    await resequenceSiblings(q, item.menuId, oldParentId, oldSiblings)
 
-  const newSiblings = (await getSiblings(db, item.menuId, newParentId, itemId)).map((s) => s.id)
-  const clamped = Math.max(0, Math.min(newPosition, newSiblings.length))
-  newSiblings.splice(clamped, 0, itemId)
-  await resequenceSiblings(db, item.menuId, newParentId, newSiblings)
+    const newSiblings = (await getSiblings(q, item.menuId, newParentId, itemId)).map((s) => s.id)
+    const clamped = Math.max(0, Math.min(newPosition, newSiblings.length))
+    newSiblings.splice(clamped, 0, itemId)
+    await resequenceSiblings(q, item.menuId, newParentId, newSiblings)
 
-  const depthDelta = newDepth - item.depth
-  const ts = nowMs()
-  await db
-    .update(menuItems)
-    .set({ parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
-    .where(eq(menuItems.id, itemId))
+    const depthDelta = newDepth - item.depth
+    const ts = nowMs()
+    await q
+      .update(menuItems)
+      .set({ parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+      .where(eq(menuItems.id, itemId))
 
-  if (depthDelta !== 0) {
-    const all = await db.select().from(menuItems).where(eq(menuItems.menuId, item.menuId))
-    const childrenByParent = new Map<string, typeof all>()
-    for (const row of all) {
-      if (row.parentId) {
-        const list = childrenByParent.get(row.parentId) ?? []
-        list.push(row)
-        childrenByParent.set(row.parentId, list)
+    if (depthDelta !== 0) {
+      const all = await q.select().from(menuItems).where(eq(menuItems.menuId, item.menuId))
+      const childrenByParent = new Map<string, typeof all>()
+      for (const row of all) {
+        if (row.parentId) {
+          const list = childrenByParent.get(row.parentId) ?? []
+          list.push(row)
+          childrenByParent.set(row.parentId, list)
+        }
+      }
+      const stack = [...(childrenByParent.get(itemId) ?? [])]
+      while (stack.length) {
+        const current = stack.pop()!
+        const nextDepth = current.depth + depthDelta
+        assertDepthAllowed(nextDepth)
+        await q.update(menuItems).set({ depth: nextDepth, updatedAtMs: ts }).where(eq(menuItems.id, current.id))
+        stack.push(...(childrenByParent.get(current.id) ?? []))
       }
     }
-    const stack = [...(childrenByParent.get(itemId) ?? [])]
-    while (stack.length) {
-      const current = stack.pop()!
-      const nextDepth = current.depth + depthDelta
-      assertDepthAllowed(nextDepth)
-      await db.update(menuItems).set({ depth: nextDepth, updatedAtMs: ts }).where(eq(menuItems.id, current.id))
-      stack.push(...(childrenByParent.get(current.id) ?? []))
-    }
-  }
 
-  return rowToItem({ ...item, parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+    return rowToItem({ ...item, parentId: newParentId, depth: newDepth, position: clamped, updatedAtMs: ts })
+  })
 }
 
 export async function reorderMenuItems(
@@ -323,16 +359,18 @@ export async function reorderMenuItems(
   orderedIds: string[],
 ): Promise<void> {
   assertCanManageMenus(actor)
-  const siblings = await getSiblings(db, menuId, parentId)
-  const siblingIds = new Set(siblings.map((s) => s.id))
-  if (
-    orderedIds.length !== siblingIds.size ||
-    new Set(orderedIds).size !== orderedIds.length
-  ) {
-    throw new MenuValidationError('orderedIds', 'must include every sibling exactly once')
-  }
-  for (const id of orderedIds) {
-    if (!siblingIds.has(id)) throw new MenuValidationError('orderedIds', 'unknown sibling id')
-  }
-  await resequenceSiblings(db, menuId, parentId, orderedIds)
+  await withMenuTreeLock(db, menuId, async (q) => {
+    const siblings = await getSiblings(q, menuId, parentId)
+    const siblingIds = new Set(siblings.map((s) => s.id))
+    if (
+      orderedIds.length !== siblingIds.size ||
+      new Set(orderedIds).size !== orderedIds.length
+    ) {
+      throw new MenuValidationError('orderedIds', 'must include every sibling exactly once')
+    }
+    for (const id of orderedIds) {
+      if (!siblingIds.has(id)) throw new MenuValidationError('orderedIds', 'unknown sibling id')
+    }
+    await resequenceSiblings(q, menuId, parentId, orderedIds)
+  })
 }
