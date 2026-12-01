@@ -49,6 +49,10 @@
     "./search-sqlite": {
       "types": "./dist/search-sqlite.d.ts",
       "import": "./dist/search-sqlite.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.js"
     }
   },
   "files": [
