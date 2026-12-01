@@ -9,10 +9,13 @@ export type DurableObjectAlarmContext = {
 export const REARM_DELAY_MS = 1500
 
 /**
- * Alarm-driven job runner — `nudge()` ensures an alarm is pending; `alarm()` drains
- * one unit per tick and self-reschedules while backlog remains (re-arm in `finally`).
+ * Alarm-driven job runner. `nudge()` ensures an alarm is pending. `alarm()` drains one unit per tick and re-arms in
+ * `finally` using `nextDueAt()`. By default this is `REARM_DELAY_MS` from now while backlog remains. Subclasses
+ * can return the earliest due time to avoid idle polling, or null when no follow-up alarm is needed.
  */
 export abstract class JobRunnerDO<E> {
+  #alarmUpdates = Promise.resolve()
+
   constructor(
     protected readonly ctx: DurableObjectAlarmContext,
     protected readonly registry: JobRegistry<E>,
@@ -20,15 +23,33 @@ export abstract class JobRunnerDO<E> {
     protected readonly dispatchOpts?: DispatchOpts<E>,
   ) {}
 
-  /** Idempotent wake — sets `setAlarm(now)` only when none is already pending. */
-  async nudge(): Promise<void> {
-    const pending = await this.ctx.getAlarm()
-    if (pending != null) return
-    await this.ctx.setAlarm(Date.now())
+  /**
+   * With no argument, ensure an alarm is pending. With `at`, ensure it is pending by that time.
+   * Use `nudge(Date.now())` to advance a future alarm when newly queued work is ready immediately.
+   */
+  async nudge(at?: number | Date): Promise<void> {
+    const target = typeof at === 'number' ? at : at?.getTime()
+    return this.#scheduleAlarm(target)
+  }
+
+  #scheduleAlarm(target?: number): Promise<void> {
+    const update = this.#alarmUpdates.then(async () => {
+      const pending = await this.ctx.getAlarm()
+      if (pending != null && (target === undefined || pending <= target)) return
+      await this.ctx.setAlarm(target ?? Date.now())
+    })
+    // The caller receives any failure. Later updates still run.
+    this.#alarmUpdates = update.catch(() => undefined)
+    return update
   }
 
   protected abstract pullNext(): Promise<JobEnvelope | null>
   protected abstract hasBacklog(): Promise<boolean>
+
+  /** When the next alarm is due (epoch ms), or null for none. Default: `REARM_DELAY_MS` from now while any backlog remains. */
+  protected async nextDueAt(): Promise<number | null> {
+    return (await this.hasBacklog()) ? Date.now() + REARM_DELAY_MS : null
+  }
 
   async alarm(): Promise<void> {
     try {
@@ -37,8 +58,9 @@ export abstract class JobRunnerDO<E> {
         await this.registry.dispatch(this.env, work, this.dispatchOpts)
       }
     } finally {
-      if (await this.hasBacklog()) {
-        await this.ctx.setAlarm(Date.now() + REARM_DELAY_MS)
+      const next = await this.nextDueAt()
+      if (next != null) {
+        await this.#scheduleAlarm(Math.max(next, Date.now()))
       }
     }
   }
