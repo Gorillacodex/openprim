@@ -105,6 +105,10 @@
     "./relative-url": {
       "types": "./dist/relative-url.d.ts",
       "import": "./dist/relative-url.js"
+    },
+    "./template": {
+      "types": "./dist/template.d.ts",
+      "import": "./dist/template.js"
     }
   },
   "files": [

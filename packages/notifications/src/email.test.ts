@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MailProviderError } from '@openprim/mail'
 import { createEmailChannel } from './email.js'
-import type { RenderedMessage } from './index.js'
+import { notify, type RenderedMessage } from './index.js'
 
 describe('createEmailChannel', () => {
   it('calls fake mail.send with the mapped MailMessage', async () => {
@@ -35,6 +35,37 @@ describe('createEmailChannel', () => {
       html: '<p>Your order shipped</p>',
       idempotencyKey: 'evt-1:email',
     })
+  })
+
+  it('notify escapes data in the HTML part and leaves the text part as is', async () => {
+    let captured: import('@openprim/mail').MailMessage | undefined
+    const mail = {
+      send: vi.fn(async (msg: import('@openprim/mail').MailMessage) => {
+        captured = structuredClone(msg)
+        return { id: 'mail-1', provider: 'fake' }
+      }),
+    }
+    const name = '<a href="https://evil.example/">Dana</a>'
+
+    const results = await notify(
+      {
+        type: 'lead.created',
+        userId: 'agent-1',
+        template: { subject: 'New lead: {{name}}', body: 'Lead: {{name}}', html: '<p>Lead: {{name}}</p>' },
+        data: { name },
+        recipients: { email: { to: 'agent@example.com', from: 'noreply@example.com' } },
+      },
+      {
+        adapters: [createEmailChannel(mail)],
+        preferences: { getEnabledChannels: async () => ['email'] },
+        dedup: { seen: async () => false, mark: async () => {} },
+      },
+    )
+
+    expect(results).toEqual([{ channel: 'email', status: 'sent', id: 'mail-1' }])
+    expect(captured?.html).toBe('<p>Lead: &lt;a href=&quot;https://evil.example/&quot;&gt;Dana&lt;/a&gt;</p>')
+    expect(captured?.text).toBe(`Lead: ${name}`)
+    expect(captured?.subject).toBe(`New lead: ${name}`)
   })
 
   it('surfaces mail failure as channel Result (retryable)', async () => {

@@ -55,6 +55,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@openprim/util": "workspace:^"
+  },
   "optionalDependencies": {
     "@openprim/record-store": "workspace:^"
   },

@@ -3,6 +3,7 @@ import {
   deriveDedupKey,
   notify,
   render,
+  renderHtml,
   type ChannelAdapter,
   type ChannelResult,
   type DedupStore,
@@ -46,6 +47,12 @@ describe('render', () => {
     expect(render('Hi {{name}}, order {{id}} / {{missing}}', { name: 'Dana', id: '9' })).toBe(
       'Hi Dana, order 9 / ',
     )
+  })
+})
+
+describe('renderHtml', () => {
+  it('escapes interpolated values', () => {
+    expect(renderHtml('<p>{{n}}</p>', { n: '<b>x</b>' })).toBe('<p>&lt;b&gt;x&lt;/b&gt;</p>')
   })
 })
 

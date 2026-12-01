@@ -4,6 +4,7 @@ import {
   MailProviderError,
   MailValidationError,
   render,
+  renderHtml,
   validateMessage,
   type MailAdapter,
   type MailMessage,
@@ -100,4 +101,9 @@ it('injected retry hook runs on transient adapter failure; MailValidationError i
 it('render interpolates {{key}} and leaves missing keys blank', () => {
   expect(render('Hi {{name}}', { name: 'A' })).toBe('Hi A')
   expect(render('Hi {{name}}', {})).toBe('Hi ')
+})
+
+it('renderHtml escapes interpolated values for HTML bodies; render leaves them as is', () => {
+  expect(renderHtml('<p>{{n}}</p>', { n: '<b>x</b>' })).toBe('<p>&lt;b&gt;x&lt;/b&gt;</p>')
+  expect(render('{{n}}', { n: '<b>x</b>' })).toBe('<b>x</b>')
 })

@@ -1139,7 +1139,9 @@
     "@openprim/mail": {
       "version": "0.1.0",
       "directory": "packages/mail",
-      "deps": [],
+      "deps": [
+        "@openprim/util"
+      ],
       "optional_deps": [
         "@openprim/record-store"
       ],
@@ -1913,6 +1915,9 @@
         },
         {
           "name": "relative-url"
+        },
+        {
+          "name": "template"
         },
         {
           "name": "timezone"

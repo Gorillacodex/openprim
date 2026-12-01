@@ -2,6 +2,14 @@
  * `@openprim/notifications` — multi-channel delivery seam (zero channel code).
  */
 
+import { render, renderHtml } from '@openprim/util/template'
+
+/**
+ * `{{key}}` interpolation, re-exported from `@openprim/util/template`. `render` is for plain-text
+ * bodies and subjects (values inserted as is); `renderHtml` is for HTML bodies (values escaped).
+ */
+export { render, renderHtml }
+
 /** Mirrors `@openprim/jobs` `IdempotencyStore` — host wires one store to both. */
 export interface DedupStore {
   seen(key: string): Promise<boolean>
@@ -66,11 +74,6 @@ export type NotifyContext = {
   retry?: (attempt: () => Promise<ChannelResult>) => Promise<ChannelResult>
 }
 
-/** Zero-dep `{{key}}` interpolation — missing keys become empty strings. */
-export function render(tpl: string, data: Record<string, string>): string {
-  return tpl.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => data[key] ?? '')
-}
-
 export function deriveDedupKey(
   event: NotifyEvent,
   channel: string,
@@ -100,7 +103,7 @@ function renderEvent(event: NotifyEvent): RenderedMessage {
       ? render(event.template.subject, event.data)
       : undefined,
     body: render(event.template.body, event.data),
-    html: event.template.html ? render(event.template.html, event.data) : undefined,
+    html: event.template.html ? renderHtml(event.template.html, event.data) : undefined,
   }
 }
 
