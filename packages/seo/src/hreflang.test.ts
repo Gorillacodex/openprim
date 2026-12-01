@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildHrefLangs, LOCALE_BCP47 } from './hreflang.js'
 
 describe('@openprim/seo/hreflang', () => {
@@ -8,10 +8,33 @@ describe('@openprim/seo/hreflang', () => {
       expect.arrayContaining([
         { hreflang: 'en', href: 'https://shop.test/en/deals' },
         { hreflang: LOCALE_BCP47.he, href: 'https://shop.test/he/deals' },
-        { hreflang: 'x-default', href: 'https://shop.test/he/deals' },
+        { hreflang: 'x-default', href: 'https://shop.test/en/deals' },
       ]),
     )
     expect(links.filter((l) => l.hreflang === 'x-default')).toHaveLength(1)
+  })
+
+  it('every locale of a page declares the same alternates, including x-default', () => {
+    const urlFn = (locale: 'he' | 'en') => (locale === 'he' ? 'https://shop.test/' : `https://shop.test/${locale}/`)
+    const fromHe = buildHrefLangs(['he', 'en'], 'he', urlFn)
+    const fromEn = buildHrefLangs(['he', 'en'], 'en', urlFn)
+    expect(fromEn).toEqual(fromHe)
+    expect(fromHe.find((l) => l.hreflang === 'x-default')?.href).toBe('https://shop.test/')
+  })
+
+  it('xDefault option picks the x-default locale independently of current', () => {
+    const urlFn = (locale: 'he' | 'en') => `https://shop.test/${locale}`
+    for (const current of ['he', 'en'] as const) {
+      const links = buildHrefLangs(['he', 'en'], current, urlFn, { xDefault: 'en' })
+      expect(links.find((l) => l.hreflang === 'x-default')?.href).toBe('https://shop.test/en')
+    }
+  })
+
+  it('falls back x-default to the first locale when xDefault is not in the list', () => {
+    const urlFn = vi.fn((locale: 'he' | 'en') => `https://shop.test/${locale}`)
+    const links = buildHrefLangs(['he', 'en'], 'en', urlFn, { xDefault: 'fr' as 'he' | 'en' })
+    expect(links.find((l) => l.hreflang === 'x-default')?.href).toBe('https://shop.test/he')
+    expect(urlFn).not.toHaveBeenCalledWith('fr')
   })
 
   it('falls back x-default to the first locale when current is not in the list', () => {

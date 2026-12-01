@@ -74,17 +74,47 @@ export function t<L extends string>(
   return vars ? interpolate(str, vars) : str
 }
 
-export function resolveLocale<L extends string>(i18n: I18n<L>, request: Request): L {
-  const url = new URL(request.url)
-  const seg = url.pathname.split('/')[1]
-  if (seg && (i18n.locales as readonly string[]).includes(seg)) return seg as L
-  const cookie = request.headers.get('cookie') ?? ''
-  const m = cookie.match(/(?:^|;\s*)locale=([^;]+)/)
-  if (m && (i18n.locales as readonly string[]).includes(m[1]!)) return m[1] as L
+export type LocaleSource = 'path' | 'cookie' | 'accept-language'
+
+export interface ResolveLocaleOptions {
+  /**
+   * Sources consulted in order before falling back to `defaultLocale`.
+   * Defaults to `['path', 'cookie', 'accept-language']`. Pass `['path']` when every URL must
+   * render exactly one locale (SEO sites, shared caches keyed by URL).
+   */
+  sources?: readonly LocaleSource[]
+}
+
+const DEFAULT_LOCALE_SOURCES: readonly LocaleSource[] = ['path', 'cookie', 'accept-language']
+
+function localeFromSource(request: Request, source: LocaleSource, locales: readonly string[]): string | undefined {
+  if (source === 'path') {
+    const seg = new URL(request.url).pathname.split('/')[1]
+    return seg && locales.includes(seg) ? seg : undefined
+  }
+  if (source === 'cookie') {
+    const cookie = request.headers.get('cookie') ?? ''
+    const m = cookie.match(/(?:^|;\s*)locale=([^;]+)/)
+    return m && locales.includes(m[1]!) ? m[1] : undefined
+  }
+  if (source !== 'accept-language') return undefined
   const al = request.headers.get('accept-language') ?? ''
   for (const part of al.split(',')) {
     const code = part.trim().split(/[-;]/)[0]
-    if (code && (i18n.locales as readonly string[]).includes(code)) return code as L
+    if (code && locales.includes(code)) return code
+  }
+  return undefined
+}
+
+export function resolveLocale<L extends string>(
+  i18n: I18n<L>,
+  request: Request,
+  options?: ResolveLocaleOptions,
+): L {
+  const locales = i18n.locales as readonly string[]
+  for (const source of options?.sources ?? DEFAULT_LOCALE_SOURCES) {
+    const locale = localeFromSource(request, source, locales)
+    if (locale !== undefined) return locale as L
   }
   return i18n.defaultLocale
 }
