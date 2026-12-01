@@ -1,5 +1,5 @@
 import { reactivateUser } from './reactivation.js'
-import { and, count, eq, gt, isNotNull, like, not } from 'drizzle-orm'
+import { and, count, eq, gt, isNotNull, like, ne, not, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
@@ -284,10 +284,11 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // removed from secrets. CAS on the WHERE clause prevents clobbering a concurrent
       // setPassword (if the hash changed between our read and this write, no-op is correct).
       // Must not deny an authenticated login — DB hiccup is best-effort.
+      let checkedHash = user.passwordHash
       try {
         if (rehashNeeded || (!port && pepper && shouldUpgradeHash(user.passwordHash, pepper.currentVersion))) {
           const upgradedHash = await passwords.hash(credentials.password)
-          await config.db
+          const [upgraded] = await config.db
             .update(tables.authUsers)
             .set({ passwordHash: upgradedHash })
             .where(
@@ -296,6 +297,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
                 eq(tables.authUsers.passwordHash, user.passwordHash),
               ),
             )
+            .returning({ id: tables.authUsers.id })
+          if (upgraded) checkedHash = upgradedHash
         }
       } catch {
         // transient failure benign — auth already succeeded; next login retries the upgrade
@@ -304,16 +307,35 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       const sessionId = crypto.randomUUID()
       const refreshToken = generateOpaqueToken()
       const refreshTokenHash = await hashToken(refreshToken)
-      const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
       const roles = parseRoles(user.roles)
 
-      await config.db.insert(tables.userSessions).values({
-        id: sessionId,
-        userId: user.id,
-        refreshTokenHash,
-        expiresAt,
-        status: 'active',
-      })
+      const users = tables.authUsers
+      const sessions = tables.userSessions
+      // Hold a shared lock through issuance so a concurrent account update is rechecked after it commits.
+      const column = (field: { name: string }) => sql.identifier(field.name)
+      const matches = and(
+        eq(users.id, user.id),
+        eq(users.sessionVersion, user.sessionVersion),
+        eq(users.passwordHash, checkedHash),
+        eq(users.roles, user.roles),
+        ne(users.status, 'disabled'),
+      )
+      const result = await config.db.execute(sql`
+        insert into ${sessions} (
+          ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
+          ${column(sessions.expiresAt)}, ${column(sessions.status)}
+        )
+        select ${sessionId}, ${users.id}, ${refreshTokenHash}, ${expiresAt}::timestamptz, 'active'
+        from ${users}
+        where ${matches}
+        for share
+        returning ${column(sessions.id)}
+      `)
+      const rows = Array.isArray(result) ? result : (result as { rows?: unknown } | null)?.rows
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new InvalidSessionError('the session ended during sign-in', 'session_ended')
+      }
 
       const accessToken = await signSession(
         {
@@ -549,6 +571,7 @@ export {
 export type { PepperBinding } from './password.js'
 export { shouldUpgradeHash } from './password.js'
 export type { AccessClaims } from './session.js'
+export { RefreshTransactionIsolationError } from './refresh.js'
 
 export { UserActivationError, isUserActivationError } from '../user-activation.js'
 export type { UserActivationErrorCode } from '../user-activation.js'

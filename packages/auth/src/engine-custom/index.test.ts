@@ -391,8 +391,9 @@ describe('pepper rotation', () => {
     const engine = createCustomEngine({ db: proxiedDb, jwtSecrets: [JWT_SECRET], pepper: pepperV2 })
 
     // signIn: SELECT user → verify old-pw OK → shouldUpgrade=true → hashPassword → UPDATE intercepted
-    // → setPassword races in first → CAS WHERE (originalHash ≠ newHash) → no-op → signIn succeeds
-    await engine.signIn({ email: 'cas-e2e@example.com', password: 'old-pw' })
+    // → setPassword races in first → CAS WHERE (originalHash ≠ newHash) → no-op → the conditional session insert sees the
+    // new hash and the bumped session version → no session, the sign-in with the old password fails
+    await expect(engine.signIn({ email: 'cas-e2e@example.com', password: 'old-pw' })).rejects.toMatchObject({ reason: 'session_ended' })
 
     // Proxy must have fired — otherwise the test is not exercising the guard at all.
     expect(intercepted).toBe(true)

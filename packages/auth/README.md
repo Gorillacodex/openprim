@@ -4,6 +4,17 @@ Use the core contracts and the explicit adapter subpaths described by the packag
 map. Applications authorize administrator operations; native engines own credential and
 session state. Do not store or compare credentials in presentation code.
 
+## Custom engine database
+
+`rotateRefreshToken` requires an interactive PostgreSQL transaction. Pass a transactional
+adapter such as `@openprim/db/postgres/neon-serverless`, or pass an existing transaction
+running at `READ COMMITTED`. A query-only adapter such as `@openprim/db/postgres/neon-http`
+cannot be used with this helper. The custom engine already requires a transactional adapter.
+Replay revocation takes a fresh snapshot after locking the account so it can include sessions
+committed while it waited. If a caller's transaction uses a different isolation level, replay
+revocation fails with `RefreshTransactionIsolationError` and code
+`AUTH_REFRESH_TRANSACTION_ISOLATION`.
+
 ## Custom password hashing
 
 Supply `passwordHasher` to `createCustomEngine` to use a host-managed password hasher.

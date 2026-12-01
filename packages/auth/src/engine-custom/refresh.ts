@@ -1,11 +1,21 @@
 import { and, eq, gt, sql } from 'drizzle-orm'
-import type { Querier } from '@openprim/db'
+import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
+import { AuthError } from '../index.js'
 import { authUsers, userSessions } from './schema.js'
 import { signSession, ACCESS_TOKEN_TTL_SECS } from './session.js'
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const GRACE_WINDOW_MS = 60_000
+
+export class RefreshTransactionIsolationError extends AuthError {
+  override readonly name = 'RefreshTransactionIsolationError'
+  readonly code = 'AUTH_REFRESH_TRANSACTION_ISOLATION'
+
+  constructor() {
+    super('Refresh token replay revocation requires a READ COMMITTED transaction')
+  }
+}
 
 export type SessionUserRow = {
   sessionId: string
@@ -63,8 +73,9 @@ async function mintAccessToken(
   )
 }
 
+/** Use a transactional adapter or a caller transaction with READ COMMITTED isolation. */
 export async function rotateRefreshToken<S extends Record<string, unknown>>(
-  db: Querier<S>,
+  db: TransactionalDatabase<S> | PostgresTransaction<S>,
   tables: { authUsers: typeof authUsers; userSessions: typeof userSessions },
   rawRefreshToken: string,
   jwtSecrets: string[],
@@ -122,34 +133,60 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       return { kind: 'grace', user, accessToken: await mintAccessToken(user, jwtSecrets) }
     }
 
-    // P2 — consumed RT replay past grace → family revoke (RFC 6819 §5.2.2.3).
+    // Only an active session can trigger replay revocation.
+    const activeReplay = and(
+      eq(tables.userSessions.previousRefreshTokenHash, oldHash),
+      eq(tables.userSessions.status, 'active'),
+    )
     const [reuseRow] = await db
       .select({
         sessionId: tables.userSessions.id,
         userId: tables.userSessions.userId,
       })
       .from(tables.userSessions)
-      .where(eq(tables.userSessions.previousRefreshTokenHash, oldHash))
+      .where(activeReplay)
       .limit(1)
 
     if (reuseRow) {
-      await db
-        .update(tables.userSessions)
-        .set({ status: 'revoked' })
-        .where(eq(tables.userSessions.id, reuseRow.sessionId))
+      return db.transaction(async (tx): Promise<RotateRefreshResult> => {
+        // A nested transaction inherits the caller's isolation. The session query needs a fresh snapshot after locking.
+        const [settings] = await tx.execute<{ isolation: string }>(sql`
+          select current_setting('transaction_isolation') as isolation
+        `)
+        if (settings?.isolation !== 'read committed') throw new RefreshTransactionIsolationError()
 
-      const [bumped] = await db
-        .update(tables.authUsers)
-        .set({ sessionVersion: sql`${tables.authUsers.sessionVersion} + 1` })
-        .where(eq(tables.authUsers.id, reuseRow.userId))
-        .returning({ sessionVersion: tables.authUsers.sessionVersion })
+        const [user] = await tx
+          .select({ id: tables.authUsers.id })
+          .from(tables.authUsers)
+          .where(eq(tables.authUsers.id, reuseRow.userId))
+          .for('no key update')
+        if (!user) return { kind: 'invalid' }
 
-      return {
-        kind: 'reuse_detected',
-        userId: reuseRow.userId,
-        sessionId: reuseRow.sessionId,
-        newSessionVersion: bumped?.sessionVersion ?? 0,
-      }
+        // A competing replay or revocation may have ended the session before we acquired the account lock.
+        // The observed replay remains valid if its active session rotates again.
+        const [replayedSession] = await tx
+          .select({ id: tables.userSessions.id })
+          .from(tables.userSessions)
+          .where(and(
+            eq(tables.userSessions.id, reuseRow.sessionId),
+            eq(tables.userSessions.userId, user.id),
+            eq(tables.userSessions.status, 'active'),
+          ))
+          .for('no key update')
+        if (!replayedSession) return { kind: 'invalid' }
+
+        const newSessionVersion = await bumpSessionVersion(tx, tables.authUsers, user.id)
+        await tx
+          .update(tables.userSessions)
+          .set({ status: 'revoked' })
+          .where(eq(tables.userSessions.userId, user.id))
+        return {
+          kind: 'reuse_detected',
+          userId: user.id,
+          sessionId: replayedSession.id,
+          newSessionVersion,
+        }
+      }, { isolationLevel: 'read committed' })
     }
 
     return { kind: 'invalid' }
