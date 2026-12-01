@@ -33,10 +33,10 @@ describe('formsTableSql', () => {
     }
   })
 
-  it('contains form_submissions_form_created_idx on (form_id, created_at desc)', () => {
+  it('contains form_submissions_form_created_id_idx on (form_id, created_at desc, id desc)', () => {
     const ddl = formsTableSql()
-    expect(ddl).toContain('form_submissions_form_created_idx')
-    expect(ddl).toMatch(/form_id,\s*created_at\s+DESC/i)
+    expect(ddl).toContain('form_submissions_form_created_id_idx')
+    expect(ddl).toMatch(/form_id,\s*created_at\s+DESC,\s*id\s+DESC/i)
   })
 
   it('applies per-statement-split and supports createDbSubmissionStore round-trip', async () => {
