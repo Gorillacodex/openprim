@@ -16,35 +16,43 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./api-keys": {
       "types": "./dist/api-keys/index.d.ts",
-      "import": "./dist/api-keys/index.js"
+      "import": "./dist/api-keys/index.js",
+      "default": "./dist/api-keys/index.js"
     },
     "./oauth-provider": {
       "types": "./dist/oauth-provider/index.d.ts",
-      "import": "./dist/oauth-provider/index.js"
+      "import": "./dist/oauth-provider/index.js",
+      "default": "./dist/oauth-provider/index.js"
     },
     "./engine-custom": {
       "types": "./dist/engine-custom/index.d.ts",
-      "import": "./dist/engine-custom/index.js"
+      "import": "./dist/engine-custom/index.js",
+      "default": "./dist/engine-custom/index.js"
     },
     "./engine-better-auth": {
       "types": "./dist/engine-better-auth.d.ts",
-      "import": "./dist/engine-better-auth.js"
+      "import": "./dist/engine-better-auth.js",
+      "default": "./dist/engine-better-auth.js"
     },
     "./otp-email": {
       "types": "./dist/otp-email.d.ts",
-      "import": "./dist/otp-email.js"
+      "import": "./dist/otp-email.js",
+      "default": "./dist/otp-email.js"
     },
     "./oidc-client": {
       "types": "./dist/oidc-client.d.ts",
-      "import": "./dist/oidc-client.js"
+      "import": "./dist/oidc-client.js",
+      "default": "./dist/oidc-client.js"
     },
     "./oidc-provider-better-auth": {
       "types": "./dist/oidc-provider-better-auth.d.ts",
-      "import": "./dist/oidc-provider-better-auth.js"
+      "import": "./dist/oidc-provider-better-auth.js",
+      "default": "./dist/oidc-provider-better-auth.js"
     }
   },
   "files": [

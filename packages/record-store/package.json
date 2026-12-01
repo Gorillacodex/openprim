@@ -16,15 +16,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./querier": {
       "types": "./dist/querier/index.d.ts",
-      "import": "./dist/querier/index.js"
+      "import": "./dist/querier/index.js",
+      "default": "./dist/querier/index.js"
     },
     "./d1": {
       "types": "./dist/d1/index.d.ts",
-      "import": "./dist/d1/index.js"
+      "import": "./dist/d1/index.js",
+      "default": "./dist/d1/index.js"
     }
   },
   "files": [

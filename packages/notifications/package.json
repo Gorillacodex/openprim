@@ -16,19 +16,23 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./email": {
       "types": "./dist/email.d.ts",
-      "import": "./dist/email.js"
+      "import": "./dist/email.js",
+      "default": "./dist/email.js"
     },
     "./webpush": {
       "types": "./dist/webpush.d.ts",
-      "import": "./dist/webpush.js"
+      "import": "./dist/webpush.js",
+      "default": "./dist/webpush.js"
     },
     "./inbox": {
       "types": "./dist/inbox.d.ts",
-      "import": "./dist/inbox.js"
+      "import": "./dist/inbox.js",
+      "default": "./dist/inbox.js"
     }
   },
   "files": [

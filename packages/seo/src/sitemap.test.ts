@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildHrefLangs } from './hreflang.js'
 import { buildUrlEntry, renderSitemapIndex, renderUrlSet } from './sitemap.js'
 
 describe('@openprim/seo/sitemap', () => {
@@ -28,6 +29,24 @@ describe('@openprim/seo/sitemap', () => {
     expect(xml).toContain('hreflang="he"')
   })
 
+  it('every locale URL of a page carries identical xhtml:link alternates, including x-default', () => {
+    const locales = ['he', 'en'] as const
+    const urlFn = (locale: (typeof locales)[number]) =>
+      locale === 'he' ? 'https://example.com/deals' : `https://example.com/${locale}/deals`
+    const xml = renderUrlSet(
+      locales.map((locale) => buildUrlEntry(urlFn(locale), { hrefLangs: buildHrefLangs(locales, locale, urlFn) })),
+    )
+    const alternatesPerUrl = xml
+      .split('<url>')
+      .slice(1)
+      .map((node) => node.split('\n').filter((line) => line.includes('<xhtml:link')))
+    expect(alternatesPerUrl).toHaveLength(2)
+    expect(alternatesPerUrl[1]).toEqual(alternatesPerUrl[0])
+    expect(alternatesPerUrl[0]).toContain(
+      '    <xhtml:link rel="alternate" hreflang="x-default" href="https://example.com/deals"/>',
+    )
+  })
+
   it('buildUrlEntry omits lastmod and hrefLangs when absent', () => {
     const entry = buildUrlEntry('https://example.com/page')
     expect(entry).toEqual({ loc: 'https://example.com/page' })
@@ -45,5 +64,63 @@ describe('@openprim/seo/sitemap', () => {
     expect(index).toContain('<sitemapindex')
     expect(index).toContain('</sitemapindex>')
     expect(index).not.toContain('<sitemap>')
+  })
+})
+
+describe('@openprim/seo/sitemap image entries', () => {
+  it('renders image:image entries with image:loc and declares the image namespace', () => {
+    const xml = renderUrlSet([
+      buildUrlEntry('https://example.com/listings/1', {
+        lastmod: '2026-12-01',
+        images: [{ loc: 'https://cdn.example.com/1/a.jpg' }, { loc: 'https://cdn.example.com/1/b.jpg?w=1&h=2' }],
+      }),
+      buildUrlEntry('https://example.com/about'),
+    ])
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"')
+    expect(xml).toContain(
+      [
+        '  <url>',
+        '    <loc>https://example.com/listings/1</loc>',
+        '    <lastmod>2026-12-01</lastmod>',
+        '    <image:image>',
+        '      <image:loc>https://cdn.example.com/1/a.jpg</image:loc>',
+        '    </image:image>',
+        '    <image:image>',
+        '      <image:loc>https://cdn.example.com/1/b.jpg?w=1&amp;h=2</image:loc>',
+        '    </image:image>',
+        '  </url>',
+      ].join('\n'),
+    )
+    expect(xml).toContain('  <url>\n    <loc>https://example.com/about</loc>\n  </url>')
+  })
+
+  it('writes images after the hreflang alternates of the same URL', () => {
+    const xml = renderUrlSet([
+      buildUrlEntry('https://example.com/he/p', {
+        hrefLangs: [{ hreflang: 'en', href: 'https://example.com/en/p' }],
+        images: [{ loc: 'https://cdn.example.com/p.jpg' }],
+      }),
+    ])
+    expect(xml.indexOf('<xhtml:link')).toBeLessThan(xml.indexOf('<image:image>'))
+  })
+
+  it('omits images and the image namespace when no entry has images', () => {
+    const entry = buildUrlEntry('https://example.com/page', { images: [] })
+    expect(entry).toEqual({ loc: 'https://example.com/page' })
+    expect(renderUrlSet([entry])).not.toContain('sitemap-image')
+  })
+
+  it('rejects more than 1000 images on one URL', () => {
+    const images = Array.from({ length: 1001 }, (_, i) => ({ loc: `https://cdn.example.com/${i}.jpg` }))
+    expect(() => renderUrlSet([{ loc: 'https://example.com/p', images }])).toThrow(RangeError)
+  })
+
+  it('refuses image locations that would make the sitemap invalid XML', () => {
+    for (const character of ['\u0000', '\uD800']) {
+      const entry = buildUrlEntry('https://example.com/p', {
+        images: [{ loc: 'https://cdn.example.com/' + character + '.jpg' }],
+      })
+      expect(() => renderUrlSet([entry])).toThrow(RangeError)
+    }
   })
 })
