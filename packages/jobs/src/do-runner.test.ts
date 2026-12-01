@@ -99,3 +99,69 @@ it('alarm re-arms in finally when handler throws and backlog remains', async () 
   await expect(runner.alarm()).rejects.toThrow('transient')
   expect(ctx.setAlarm).toHaveBeenCalledOnce()
 })
+
+class DueRunner extends TestRunner {
+  constructor(
+    ctx: DurableObjectAlarmContext,
+    registry: ReturnType<typeof createJobRegistry<Env>>,
+    queue: JobEnvelope[],
+    private due: number | null,
+  ) {
+    super(ctx, registry, queue)
+  }
+
+  protected override async nextDueAt(): Promise<number | null> {
+    return this.due
+  }
+}
+
+it('nudge(at) sets the alarm for a future due time, not now', async () => {
+  const ctx = fakeCtx()
+  const runner = new TestRunner(ctx, createJobRegistry<Env>(), [])
+  const at = Date.now() + 3_600_000
+  await runner.nudge(at)
+  expect(ctx.alarmAt()).toBe(at)
+})
+
+it('nudge(at) moves a pending alarm earlier, never later', async () => {
+  const ctx = fakeCtx()
+  const runner = new TestRunner(ctx, createJobRegistry<Env>(), [])
+  const later = Date.now() + 3_600_000
+  await runner.nudge(later)
+  await runner.nudge(later + 60_000)
+  expect(ctx.alarmAt()).toBe(later)
+  await runner.nudge(later - 60_000)
+  expect(ctx.alarmAt()).toBe(later - 60_000)
+  expect(ctx.setAlarm).toHaveBeenCalledTimes(2)
+})
+
+it('with nextDueAt, alarm re-arms at the backlog\'s due time instead of polling every REARM_DELAY_MS', async () => {
+  const ctx = fakeCtx()
+  const registry = createJobRegistry<Env>()
+  registry.register('a', okSchema(), async () => {})
+  const due = Date.now() + 3_600_000
+  const runner = new DueRunner(ctx, registry, [{ type: 'a', payload: { n: 1 } }], due)
+  await runner.alarm()
+  expect(ctx.setAlarm).toHaveBeenCalledOnce()
+  expect(ctx.alarmAt()).toBe(due)
+})
+
+it('with nextDueAt returning null, alarm does not re-arm', async () => {
+  const ctx = fakeCtx()
+  const registry = createJobRegistry<Env>()
+  registry.register('a', okSchema(), async () => {})
+  const runner = new DueRunner(ctx, registry, [{ type: 'a', payload: { n: 1 } }, { type: 'a', payload: { n: 2 } }], null)
+  await runner.alarm()
+  expect(ctx.setAlarm).not.toHaveBeenCalled()
+})
+
+it('a due time already past re-arms at once', async () => {
+  const ctx = fakeCtx()
+  const registry = createJobRegistry<Env>()
+  registry.register('a', okSchema(), async () => {})
+  const before = Date.now()
+  const runner = new DueRunner(ctx, registry, [{ type: 'a', payload: { n: 1 } }], before - 10_000)
+  await runner.alarm()
+  expect(ctx.alarmAt()).toBeGreaterThanOrEqual(before)
+  expect(ctx.alarmAt()).toBeLessThan(before + REARM_DELAY_MS)
+})
