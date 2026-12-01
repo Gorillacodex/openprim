@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createI18n, I18nConfigError, t, resolveLocale, interpolate } from './index'
+import { createI18n, I18nConfigError, t, resolveLocale, interpolate, type LocaleSource } from './index'
 
 const i18n = createI18n({
   locales: ['he', 'en'] as const,
@@ -51,6 +51,10 @@ describe('resolveLocale', () => {
     expect(resolveLocale(i18n, r, { sources: ['cookie', 'path'] })).toBe('he')
     expect(resolveLocale(i18n, r, { sources: ['accept-language'] })).toBe('en')
     expect(resolveLocale(i18n, r, { sources: [] })).toBe('he')
+  })
+  it('falls back to the default when runtime configuration names an unrecognized source', () => {
+    const r = new Request('https://x.com/', { headers: { 'accept-language': 'en' } })
+    expect(resolveLocale(i18n, r, { sources: ['unknown' as LocaleSource] })).toBe('he')
   })
 })
 

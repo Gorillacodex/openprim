@@ -97,6 +97,7 @@ function localeFromSource(request: Request, source: LocaleSource, locales: reado
     const m = cookie.match(/(?:^|;\s*)locale=([^;]+)/)
     return m && locales.includes(m[1]!) ? m[1] : undefined
   }
+  if (source !== 'accept-language') return undefined
   const al = request.headers.get('accept-language') ?? ''
   for (const part of al.split(',')) {
     const code = part.trim().split(/[-;]/)[0]
