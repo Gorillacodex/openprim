@@ -3,18 +3,36 @@ import type { Querier } from '@openprim/db'
 import { ReviewsMigrateError } from './errors.js'
 import type { ReviewsSchema } from './schema.js'
 
+const INCOMPATIBLE_TABLE = 'incompatible-existing-table'
+
+function isIncompatibleTableError(e: unknown): boolean {
+  for (let cur = e, depth = 0; typeof cur === 'object' && cur !== null && depth < 5; depth++) {
+    if ((cur as { message?: unknown }).message === INCOMPATIBLE_TABLE) return true
+    cur = (cur as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
+ * Creates the `review` table and its indexes if missing. Never drops anything: a `review` table
+ * in the current schema that lacks `purchase_id` (for example the host's own, unrelated table)
+ * makes it throw `ReviewsMigrateError` with detail `'incompatible-existing-table'` and leaves
+ * the table and its data untouched.
+ */
 export async function pushReviewsSchema(db: Querier<ReviewsSchema>): Promise<void> {
   try {
-    // Preflight: if the review table exists but lacks purchase_id, drop it (dev-only — no prod data)
+    // Preflight: refuse to adopt an existing review table of another shape.
     await db.execute(sql`
       DO $$
       BEGIN
         IF EXISTS (
-          SELECT 1 FROM information_schema.tables WHERE table_name = 'review'
+          SELECT 1 FROM information_schema.tables
+          WHERE table_schema = current_schema() AND table_name = 'review'
         ) AND NOT EXISTS (
-          SELECT 1 FROM information_schema.columns WHERE table_name = 'review' AND column_name = 'purchase_id'
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'review' AND column_name = 'purchase_id'
         ) THEN
-          DROP TABLE review CASCADE;
+          RAISE EXCEPTION 'incompatible-existing-table';
         END IF;
       END$$
     `)
@@ -45,6 +63,7 @@ export async function pushReviewsSchema(db: Querier<ReviewsSchema>): Promise<voi
     // Product-status index (unchanged)
     await db.execute(sql`CREATE INDEX IF NOT EXISTS review_product_status_idx ON review (product_id, status)`)
   } catch (e) {
+    if (isIncompatibleTableError(e)) throw new ReviewsMigrateError(INCOMPATIBLE_TABLE)
     throw new ReviewsMigrateError(e instanceof Error ? e.message : String(e))
   }
 }
