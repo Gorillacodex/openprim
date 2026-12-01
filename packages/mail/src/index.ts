@@ -137,7 +137,7 @@ export function createMail(adapter: MailAdapter, opts?: CreateMailOpts) {
   }
 }
 
-/** Zero-dep `{{key}}` interpolation — missing keys become empty strings. */
-export function render(tpl: string, data: Record<string, string>): string {
-  return tpl.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => data[key] ?? '')
-}
+/**
+ * Interpolation for plain-text messages and ordinary HTML text slots.
+ */
+export { HtmlTemplateContextError, isHtmlTemplateContextError, render, renderHtml } from '@openprim/util/template'

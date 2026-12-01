@@ -128,6 +128,11 @@
       "types": "./dist/relative-url.d.ts",
       "import": "./dist/relative-url.js",
       "default": "./dist/relative-url.js"
+    },
+    "./template": {
+      "types": "./dist/template.d.ts",
+      "import": "./dist/template.js",
+      "default": "./dist/template.js"
     }
   },
   "files": [
@@ -137,6 +142,9 @@
     "build": "tsdown",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "parse5": "8.0.1"
   },
   "devDependencies": {
     "@tooling/tsdown-config": "workspace:*",

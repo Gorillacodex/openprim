@@ -27,6 +27,8 @@ export default defineConfig(
       'src/fts/sanitize-tsquery.ts',
       'src/fts/safe-headline.ts',
       'src/fts/rank.ts',
+      'src/template.ts',
     ],
+    neverBundle: ['parse5'],
   }),
 )

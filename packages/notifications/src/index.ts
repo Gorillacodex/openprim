@@ -2,6 +2,14 @@
  * `@openprim/notifications` — multi-channel delivery seam (zero channel code).
  */
 
+import { render, renderHtml } from '@openprim/util/template'
+
+/**
+ * Interpolation for plain-text messages and ordinary HTML text slots.
+ */
+export { render, renderHtml }
+export { HtmlTemplateContextError, isHtmlTemplateContextError } from '@openprim/util/template'
+
 /** Mirrors `@openprim/jobs` `IdempotencyStore` — host wires one store to both. */
 export interface DedupStore {
   seen(key: string): Promise<boolean>
@@ -17,7 +25,12 @@ export type NotifyEvent = {
   type: string
   userId: string
   dedupKey?: string
-  template: { subject?: string; body: string; html?: string }
+  template: {
+    subject?: string
+    body: string
+    /** Trusted markup with slots in ordinary HTML text. Invalid slots reject before delivery. */
+    html?: string
+  }
   data: Record<string, string>
   recipients: Record<string, unknown>
 }
@@ -66,11 +79,6 @@ export type NotifyContext = {
   retry?: (attempt: () => Promise<ChannelResult>) => Promise<ChannelResult>
 }
 
-/** Zero-dep `{{key}}` interpolation — missing keys become empty strings. */
-export function render(tpl: string, data: Record<string, string>): string {
-  return tpl.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => data[key] ?? '')
-}
-
 export function deriveDedupKey(
   event: NotifyEvent,
   channel: string,
@@ -100,7 +108,7 @@ function renderEvent(event: NotifyEvent): RenderedMessage {
       ? render(event.template.subject, event.data)
       : undefined,
     body: render(event.template.body, event.data),
-    html: event.template.html ? render(event.template.html, event.data) : undefined,
+    html: event.template.html ? renderHtml(event.template.html, event.data) : undefined,
   }
 }
 
