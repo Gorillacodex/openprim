@@ -16,27 +16,33 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./cf-queues": {
       "types": "./dist/cf-queues.d.ts",
-      "import": "./dist/cf-queues.js"
+      "import": "./dist/cf-queues.js",
+      "default": "./dist/cf-queues.js"
     },
     "./db-poll": {
       "types": "./dist/db-poll.d.ts",
-      "import": "./dist/db-poll.js"
+      "import": "./dist/db-poll.js",
+      "default": "./dist/db-poll.js"
     },
     "./outbox": {
       "types": "./dist/outbox.d.ts",
-      "import": "./dist/outbox.js"
+      "import": "./dist/outbox.js",
+      "default": "./dist/outbox.js"
     },
     "./do-runner": {
       "types": "./dist/do-runner.d.ts",
-      "import": "./dist/do-runner.js"
+      "import": "./dist/do-runner.js",
+      "default": "./dist/do-runner.js"
     },
     "./db-poll/leases": {
       "types": "./dist/leased-poll.d.ts",
-      "import": "./dist/leased-poll.js"
+      "import": "./dist/leased-poll.js",
+      "default": "./dist/leased-poll.js"
     }
   },
   "files": [

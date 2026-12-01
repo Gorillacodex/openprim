@@ -36,6 +36,10 @@ const REQUIRED_PUBLIC_EXPORTS = new Map([
         ],
         types: [],
       },
+      './schema': {
+        runtime: ['contentSchema'],
+        types: ['ContentSchema'],
+      },
     },
   ],
   [

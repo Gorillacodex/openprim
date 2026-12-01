@@ -12,7 +12,7 @@ export const formSubmissions = pgTable(
     spam: boolean('spam').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().$defaultFn(() => new Date()),
   },
-  (t) => [index('form_submissions_form_created_idx').on(t.formId, desc(t.createdAt))],
+  (t) => [index('form_submissions_form_created_id_idx').on(t.formId, desc(t.createdAt), desc(t.id))],
 )
 
 export const formsSchema = { formSubmissions }
@@ -32,6 +32,6 @@ CREATE TABLE IF NOT EXISTS ${table} (
   spam boolean NOT NULL DEFAULT false,
   created_at timestamptz(3) NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS form_submissions_form_created_idx ON ${table} (form_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS form_submissions_form_created_id_idx ON ${table} (form_id, created_at DESC, id DESC);
 `.trim()
 }

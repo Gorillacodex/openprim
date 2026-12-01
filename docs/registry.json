@@ -713,6 +713,9 @@
           "name": "revisions"
         },
         {
+          "name": "schema"
+        },
+        {
           "name": "search-sqlite"
         },
         {

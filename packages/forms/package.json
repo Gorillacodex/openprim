@@ -16,15 +16,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./antispam": {
       "types": "./dist/antispam.d.ts",
-      "import": "./dist/antispam.js"
+      "import": "./dist/antispam.js",
+      "default": "./dist/antispam.js"
     },
     "./store": {
       "types": "./dist/store.d.ts",
-      "import": "./dist/store.js"
+      "import": "./dist/store.js",
+      "default": "./dist/store.js"
     }
   },
   "files": [
