@@ -10,7 +10,7 @@ import type {
   SignInResult,
   UserAdminEngine,
 } from '../index.js'
-import { InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
+import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
 import {
@@ -35,22 +35,48 @@ export type RateLimitHook = (
   subjectKey: string,
 ) => Promise<{ allowed: boolean }>
 
+/**
+ * Host-supplied password hashing. `verify` performs a full check of the encoded hash and
+ * reports whether a successful check should upgrade it through `hash`.
+ */
+export type PasswordHasher = {
+  hash(password: string): Promise<string>
+  verify(password: string, stored: string): Promise<{ ok: boolean; rehashNeeded: boolean }>
+}
+
 export type CustomEngineConfig<S extends Record<string, unknown> = typeof customAuthSchema> = {
   db: TransactionalDatabase<S> | PostgresTransaction<S>
   schema?: S
   jwtSecrets: string[]
-  pepper: PepperBinding
+  /** Supply all active built-in pepper secrets while migrating existing hashes through the port. */
+  pepper?: PepperBinding
+  /** Host-managed password hashing. */
+  passwordHasher?: PasswordHasher
   accessCookieName?: string
   refreshCookieName?: string
   rateLimit?: RateLimitHook
-}
+} & ({ pepper: PepperBinding } | { passwordHasher: PasswordHasher })
 
 export class InvalidEngineConfigError extends Error {
   override readonly name = 'InvalidEngineConfigError'
 
-  constructor(message: string, readonly field: 'jwtSecrets' | 'pepper') {
+  constructor(message: string, readonly field: 'jwtSecrets' | 'pepper' | 'passwordHasher') {
     super(message)
   }
+}
+
+export class PasswordHasherError extends AuthError {
+  override readonly name = 'PasswordHasherError'
+  readonly code = 'AUTH_PASSWORD_HASH_FAILED'
+
+  constructor() {
+    super('password hashing failed')
+  }
+}
+
+export function isPasswordHasherError(error: unknown): error is PasswordHasherError {
+  return typeof error === 'object' && error !== null &&
+    'code' in error && error.code === 'AUTH_PASSWORD_HASH_FAILED'
 }
 
 export type UserSessionState = {
@@ -109,6 +135,86 @@ async function assertUserExists<S extends Record<string, unknown>>(
   }
 }
 
+type PasswordVerification = { ok: boolean; rehashNeeded: boolean }
+
+type Passwords = {
+  hash(password: string): Promise<string>
+  verify(password: string, stored: string): Promise<PasswordVerification>
+  /** Runs the configured verifiers against sentinels for an unavailable account. */
+  dummyVerify(password: string): Promise<void>
+  prepareLogin?: () => Promise<string>
+}
+
+const REJECTED_PASSWORD: Readonly<PasswordVerification> = { ok: false, rehashNeeded: false }
+
+function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding | undefined): Passwords {
+  if (port) {
+    const builtInPrefix = `${SCHEME}$`
+    const hash = async (password: string): Promise<string> => {
+      try {
+        const stored = await port.hash(password)
+        if (typeof stored === 'string' && stored.trim() && (!pepper || !stored.startsWith(builtInPrefix))) {
+          return stored
+        }
+      } catch {
+        // The adapter may put credentials in its diagnostics.
+      }
+      throw new PasswordHasherError()
+    }
+    let dummy: Promise<string> | undefined
+    const getDummy = (): Promise<string> => {
+      dummy ??= hash(generateOpaqueToken()).catch((error: unknown) => {
+        dummy = undefined
+        throw error
+      })
+      return dummy
+    }
+
+    const verifyPort = async (password: string, stored: string): Promise<PasswordVerification | undefined> => {
+      try {
+        const { ok, rehashNeeded } = await port.verify(password, stored)
+        if (typeof ok === 'boolean' && typeof rehashNeeded === 'boolean') return { ok, rehashNeeded }
+      } catch {
+        // Infrastructure errors and unsupported encodings both fail the credential check.
+      }
+      return undefined
+    }
+
+    const verify = async (password: string, stored?: string): Promise<PasswordVerification> => {
+      const sentinel = await getDummy()
+      const legacyHash = pepper && stored?.startsWith(builtInPrefix) ? stored : undefined
+      const portResult = await verifyPort(password, legacyHash === undefined && stored !== undefined ? stored : sentinel)
+      const legacyOk = pepper
+        ? await verifyPassword(password, legacyHash ?? buildVerificationSentinel(pepper.currentVersion), pepper)
+          .catch(() => undefined)
+        : false
+
+      if (!portResult || legacyOk === undefined || stored === undefined) return REJECTED_PASSWORD
+      if (legacyHash !== undefined) return { ok: legacyOk, rehashNeeded: legacyOk }
+      return portResult
+    }
+    return {
+      hash,
+      verify,
+      prepareLogin: getDummy,
+      async dummyVerify(password) {
+        await verify(password)
+      },
+    }
+  }
+  const binding = pepper!
+  return {
+    hash: (password) => hashPassword(password, binding),
+    async verify(password, stored) {
+      const ok = await verifyPassword(password, stored, binding)
+      return { ok, rehashNeeded: false }
+    },
+    async dummyVerify(password) {
+      await verifyPassword(password, buildVerificationSentinel(binding.currentVersion), binding)
+    },
+  }
+}
+
 export function createCustomEngine<S extends Record<string, unknown> = typeof customAuthSchema>(
   config: CustomEngineConfig<S>,
 ): AuthEngine & UserAdminEngine {
@@ -126,14 +232,20 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       'jwtSecrets',
     )
   }
-  if (!config.pepper.secrets[config.pepper.currentVersion]) {
+  const pepper = config.pepper
+  const port = config.passwordHasher
+  if (port !== undefined && (typeof port?.hash !== 'function' || typeof port?.verify !== 'function')) {
+    throw new InvalidEngineConfigError('createCustomEngine: passwordHasher must provide hash and verify', 'passwordHasher')
+  }
+  if ((port === undefined || pepper !== undefined) && !pepper?.secrets?.[pepper.currentVersion]) {
     throw new InvalidEngineConfigError(
-      `createCustomEngine: pepper secret missing for currentVersion "${config.pepper.currentVersion}"`,
+      `createCustomEngine: pepper secret missing for currentVersion "${config.pepper?.currentVersion}"`,
       'pepper',
     )
   }
 
   const jwtSecrets = config.jwtSecrets
+  const passwords = createPasswords(port, pepper)
 
   return {
     async signIn(credentials: SignInCredentials): Promise<SignInResult> {
@@ -144,6 +256,9 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
           throw err
         }
       }
+
+      // The first attempt initializes the port sentinel before checking whether the account exists.
+      if (passwords.prepareLogin) await passwords.prepareLogin()
 
       const [user] = await config.db
         .select()
@@ -157,12 +272,12 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         // Without this, the fast no-KDF path leaks which emails are registered admins.
         // The sentinel is built from the canonical ITERATIONS, so its cost can never drift from
         // the real-account verify path (iteration-parity is the property that closes the oracle).
-        const sentinel = buildVerificationSentinel(config.pepper.currentVersion)
-        await verifyPassword(credentials.password, sentinel, config.pepper)
+        // The port uses its own sentinel encoding. In migration mode both verifiers do work.
+        await passwords.dummyVerify(credentials.password)
         throw new InvalidSessionError('invalid credentials', 'bad_credentials')
       }
 
-      const ok = await verifyPassword(credentials.password, user.passwordHash, config.pepper)
+      const { ok, rehashNeeded } = await passwords.verify(credentials.password, user.passwordHash)
       if (!ok) throw new InvalidSessionError('invalid credentials', 'bad_credentials')
 
       // Lazy pepper upgrade: re-hash under currentVersion so old versions can eventually be
@@ -170,8 +285,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // setPassword (if the hash changed between our read and this write, no-op is correct).
       // Must not deny an authenticated login — DB hiccup is best-effort.
       try {
-        if (shouldUpgradeHash(user.passwordHash, config.pepper.currentVersion)) {
-          const upgradedHash = await hashPassword(credentials.password, config.pepper)
+        if (rehashNeeded || (!port && pepper && shouldUpgradeHash(user.passwordHash, pepper.currentVersion))) {
+          const upgradedHash = await passwords.hash(credentials.password)
           await config.db
             .update(tables.authUsers)
             .set({ passwordHash: upgradedHash })
@@ -293,7 +408,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
 
     async createUser(input) {
       const userId = crypto.randomUUID()
-      const passwordHash = await hashPassword(input.password, config.pepper)
+      const passwordHash = await passwords.hash(input.password)
       const roles = input.roles ?? ['user']
       await config.db.insert(tables.authUsers).values({
         id: userId,
@@ -308,7 +423,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
     },
 
     async setPassword(userId: string, password: string): Promise<void> {
-      const passwordHash = await hashPassword(password, config.pepper)
+      const passwordHash = await passwords.hash(password)
       await config.db.transaction(async (tx) => {
         await tx
           .update(tables.authUsers)
@@ -323,7 +438,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
     },
 
     async verifyPassword(password: string, storedHash: string): Promise<boolean> {
-      return verifyPassword(password, storedHash, config.pepper)
+      return (await passwords.verify(password, storedHash)).ok
     },
 
     async listUsers(opts) {
