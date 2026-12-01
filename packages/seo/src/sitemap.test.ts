@@ -95,4 +95,13 @@ describe('@openprim/seo/sitemap image entries', () => {
     const images = Array.from({ length: 1001 }, (_, i) => ({ loc: `https://cdn.example.com/${i}.jpg` }))
     expect(() => renderUrlSet([{ loc: 'https://example.com/p', images }])).toThrow(RangeError)
   })
+
+  it('refuses image locations that would make the sitemap invalid XML', () => {
+    for (const character of ['\u0000', '\uD800']) {
+      const entry = buildUrlEntry('https://example.com/p', {
+        images: [{ loc: 'https://cdn.example.com/' + character + '.jpg' }],
+      })
+      expect(() => renderUrlSet([entry])).toThrow(RangeError)
+    }
+  })
 })

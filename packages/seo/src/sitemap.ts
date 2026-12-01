@@ -10,6 +10,7 @@ export interface SitemapImage {
 
 /** The image sitemap extension allows at most this many images per URL. */
 export const MAX_IMAGES_PER_URL = 1000
+const INVALID_XML_CHARACTER = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u
 
 export interface UrlEntry {
   loc: string
@@ -58,7 +59,12 @@ function renderImages(images: SitemapImage[]): string {
     throw new RangeError(`renderUrlSet: at most ${MAX_IMAGES_PER_URL} images per URL`)
   }
   return images
-    .map((image) => `    <image:image>\n      <image:loc>${escapeXml(image.loc)}</image:loc>\n    </image:image>`)
+    .map(({ loc }) => {
+      if (INVALID_XML_CHARACTER.test(loc)) {
+        throw new RangeError('renderUrlSet: image location contains an invalid XML character')
+      }
+      return `    <image:image>\n      <image:loc>${escapeXml(loc)}</image:loc>\n    </image:image>`
+    })
     .join('\n')
 }
 
