@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPgliteClient } from '../../db/src/postgres/pglite.js'
-import { formsSchema } from './schema.js'
+import { formSubmissions, formsSchema } from './schema.js'
 import { createDbSubmissionStore, recordSubmission, type SubmissionStore } from './store.js'
 import { issueRenderToken } from './antispam.js'
 import type { FormDef } from './types.js'
@@ -56,6 +56,68 @@ describe('createDbSubmissionStore', () => {
     expect(await store.get('contact', rec.id)).not.toBeNull()
     await store.delete('contact', rec.id)
     expect(await store.get('contact', rec.id)).toBeNull()
+  })
+})
+
+describe('list paging', () => {
+  async function setup() {
+    const db = createPgliteClient({ schema: formsSchema })
+    await db.execute(CREATE_TABLE)
+    return { db, store: createDbSubmissionStore(db) }
+  }
+
+  async function pageAll(s: SubmissionStore, limit: number) {
+    const ids: string[] = []
+    let cursor: string | undefined
+    let pages = 0
+    do {
+      const page = await s.list('contact', { limit, cursor })
+      ids.push(...page.items.map((i) => i.id))
+      cursor = page.nextCursor
+      pages++
+    } while (cursor && pages < 10)
+    return { ids, pages }
+  }
+
+  it('returns all 5 rows sharing one createdAt across 3 pages of 2, with no duplicates', async () => {
+    const { db, store: s } = await setup()
+    const at = new Date('2026-06-01T12:00:00.000Z')
+    await db.insert(formSubmissions).values(
+      Array.from({ length: 5 }, (_, i) => ({ formId: 'contact', data: { n: String(i) }, createdAt: at })),
+    )
+    const { ids, pages } = await pageAll(s, 2)
+    expect(pages).toBe(3)
+    expect(ids).toHaveLength(5)
+    expect(new Set(ids).size).toBe(5)
+  })
+
+  it('orders newest first across pages when createdAt differs', async () => {
+    const { db, store: s } = await setup()
+    const base = Date.parse('2026-06-01T12:00:00.000Z')
+    await db.insert(formSubmissions).values(
+      [0, 1, 1, 2, 3].map((offset, i) => ({
+        formId: 'contact',
+        data: { n: String(i) },
+        createdAt: new Date(base + offset),
+      })),
+    )
+    const { ids } = await pageAll(s, 2)
+    const rows = await Promise.all(ids.map((id) => s.get('contact', id)))
+    const times = rows.map((r) => Date.parse(r!.createdAt))
+    expect(times).toEqual([...times].sort((a, b) => b - a))
+    expect(new Set(ids).size).toBe(5)
+  })
+
+  it('still accepts a legacy createdAt ISO cursor', async () => {
+    const { store: s } = await setup()
+    await s.record({ formId: 'contact', data: { n: '1' } })
+    const page = await s.list('contact', { cursor: new Date(Date.now() + 60_000).toISOString() })
+    expect(page.items).toHaveLength(1)
+  })
+
+  it('rejects a malformed cursor with RangeError', async () => {
+    const { store: s } = await setup()
+    await expect(s.list('contact', { cursor: 'not-a-cursor' })).rejects.toBeInstanceOf(RangeError)
   })
 })
 
