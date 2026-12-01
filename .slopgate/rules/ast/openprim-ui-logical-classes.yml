@@ -1,0 +1,13 @@
+id: openprim-ui-logical-classes
+language: tsx
+severity: error
+message: use logical inline-direction utilities in UI primitives
+note: '{"severity":"high","category":"convention","resolution":"Use logical padding, margin, inset, border, and text alignment utilities so the layout mirrors in RTL."}'
+files:
+  - '**/packages/ui-primitives/src/**/*.tsx'
+ignores:
+  - '**/*.test.*'
+  - '**/*.spec.*'
+rule:
+  kind: string_fragment
+  regex: '(^|[[:space:]:])!?-?(?:(?:pl|pr|ml|mr|left|right)-[^[:space:]]*|border-[lr](?:-[^[:space:]]*)?|text-(?:left|right))!?(?:$|[[:space:]])'

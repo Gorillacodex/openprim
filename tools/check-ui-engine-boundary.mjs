@@ -8,6 +8,7 @@ const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.astro
 const ALLOWED_PLATFORM_SUBPATHS = new Set([
   'radix',
   'astryx',
+  'direction',
   'editor-widget',
   'virtual',
   'QueryBoundary',

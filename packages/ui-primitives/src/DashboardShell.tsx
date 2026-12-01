@@ -23,19 +23,19 @@ export function DashboardShell({
     <div className="flex min-h-screen flex-col bg-bg text-fg md:flex-row">
       <a
         href={`#${DASHBOARD_MAIN_ID}`}
-        className="sr-only focus:not-sr-only focus:absolute focus:left-0 focus:top-0 focus:z-50 focus:bg-surface focus:text-fg focus:outline focus:outline-accent focus:p-2"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-0 focus:top-0 focus:z-50 focus:bg-surface focus:text-fg focus:outline focus:outline-accent focus:p-2"
       >
         Skip to main content
       </a>
       <nav
         id={DASHBOARD_SIDEBAR_ID}
         aria-label="Sidebar"
-        className="border-b border-border bg-surface md:border-b-0 md:border-r"
+        className="border-b border-border bg-surface md:border-b-0 md:border-e"
       >
         {onSidebarToggle ? (
           <button
             type="button"
-            className="w-full border-b border-border bg-surface-raised px-3 py-2 text-left text-sm font-medium text-fg focus-visible:outline focus-visible:outline-accent md:hidden"
+            className="w-full border-b border-border bg-surface-raised px-3 py-2 text-start text-sm font-medium text-fg focus-visible:outline focus-visible:outline-accent md:hidden"
             aria-expanded={!sidebarCollapsed}
             aria-controls={`${DASHBOARD_SIDEBAR_ID}-content`}
             onClick={onSidebarToggle}

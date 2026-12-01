@@ -24,6 +24,7 @@ export default defineConfig({
       '@radix-ui/react-avatar',
       '@radix-ui/react-checkbox',
       '@radix-ui/react-dialog',
+      '@radix-ui/react-direction',
       '@radix-ui/react-dropdown-menu',
       '@radix-ui/react-radio-group',
       '@radix-ui/react-tabs',

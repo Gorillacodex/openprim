@@ -7,6 +7,14 @@ export const VISUAL_BASELINES = {
     approvedBy: 'integration review',
     description: 'Palette picker baseline.',
   },
+  'ui-primitives-rtl.png': {
+    approvedBy: 'integration review',
+    description: 'Primitives harness with right-to-left layout.',
+  },
+  'ui-primitives-rtl-select.png': {
+    approvedBy: 'integration review',
+    description: 'Right-to-left Select with the indicator at inline start.',
+  },
 } as const
 
 export function assertApprovedBaseline(name: keyof typeof VISUAL_BASELINES) {

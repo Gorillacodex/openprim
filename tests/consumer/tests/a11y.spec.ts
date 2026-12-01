@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { assertApprovedBaseline } from './visual-baselines'
 
 type MediaCase = {
@@ -50,6 +50,21 @@ async function expectNoRoleClickViolations(page: Page) {
   expect(count).toBe(0)
 }
 
+async function openRtlFixture(page: Page) {
+  await page.goto('/ui-primitives-a11y-rtl')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expect(page.locator('astro-island')).not.toHaveAttribute('ssr', '')
+}
+
+async function expectRtlIndicator(item: Locator) {
+  const indicator = item.getByText('✓', { exact: true })
+  await expect(indicator).toBeVisible()
+  const [itemBox, indicatorBox] = await Promise.all([item.boundingBox(), indicator.boundingBox()])
+  if (!itemBox || !indicatorBox) throw new Error('Expected a rendered item and indicator')
+  expect(indicatorBox.x).toBeGreaterThan(itemBox.x + itemBox.width / 2)
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(itemBox.x + itemBox.width)
+}
+
 test.describe('ui primitives accessibility gate', () => {
   test('goes red on an injected no-role click target', async ({ page }) => {
     await page.goto('/ui-primitives-a11y-bad')
@@ -73,7 +88,44 @@ test.describe('ui primitives accessibility gate', () => {
       await expectNoRoleClickViolations(page)
       await expect(page.getByRole('heading', { name: 'UI primitives gate fixture' })).toBeVisible()
     })
+    test(`stays green in RTL under ${mediaCase.name}`, async ({ page }) => {
+      await openRtlFixture(page)
+      await applyMedia(page, mediaCase)
+
+      expect((await runAxe(page, mediaCase)).violations).toEqual([])
+      await expectNoRoleClickViolations(page)
+    })
   }
+
+  test('moves tab focus and places portalled item indicators in RTL', async ({ page }) => {
+    await openRtlFixture(page)
+    const overview = page.getByRole('tab', { name: 'Overview' })
+    await overview.focus()
+    await overview.press('ArrowLeft')
+    await expect(page.getByRole('tab', { name: 'Details' })).toBeFocused()
+
+    await page.getByRole('combobox', { name: 'Status' }).click()
+    await expectRtlIndicator(page.getByRole('option', { name: 'Ready' }))
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: 'View options' }).click()
+    await expectRtlIndicator(page.getByRole('menuitemcheckbox', { name: 'Show updates' }))
+  })
+
+  test('matches the reviewed RTL fixture and Select baselines', async ({ page }) => {
+    assertApprovedBaseline('ui-primitives-rtl.png')
+    assertApprovedBaseline('ui-primitives-rtl-select.png')
+
+    await openRtlFixture(page)
+    await expect(page.getByTestId('ui-primitives-a11y')).toHaveScreenshot('ui-primitives-rtl.png', {
+      maxDiffPixelRatio: 0.006,
+    })
+    await page.getByRole('combobox', { name: 'Status' }).click()
+    await expectRtlIndicator(page.getByRole('option', { name: 'Ready' }))
+    await expect(page.getByRole('listbox')).toHaveScreenshot('ui-primitives-rtl-select.png', {
+      maxDiffPixelRatio: 0.02,
+    })
+  })
 
   test('stores visual baselines only after explicit approval', async ({ page }) => {
     assertApprovedBaseline('ui-primitives-clean.png')

@@ -56,6 +56,7 @@
     "./astryx": { "types": "./dist/astryx/index.d.ts", "import": "./dist/astryx/index.js" },
     "./astryx/positioning": { "types": "./dist/astryx/positioning/index.d.ts", "import": "./dist/astryx/positioning/index.js" },
     "./cva": { "types": "./dist/cva.d.ts", "import": "./dist/cva.js" },
+    "./direction": { "types": "./dist/direction.d.ts", "import": "./dist/direction.js" },
     "./editor-widget": { "types": "./dist/editor-widget/index.d.ts", "import": "./dist/editor-widget/index.js" },
     "./radix": { "types": "./dist/radix/index.d.ts", "import": "./dist/radix/index.js" },
     "./virtual": { "types": "./dist/virtual.d.ts", "import": "./dist/virtual.js" }
@@ -74,6 +75,7 @@
     "@radix-ui/react-avatar": "catalog:",
     "@radix-ui/react-checkbox": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
+    "@radix-ui/react-direction": "catalog:",
     "@radix-ui/react-dropdown-menu": "catalog:",
     "@radix-ui/react-radio-group": "catalog:",
     "@radix-ui/react-select": "catalog:",
@@ -126,6 +128,7 @@
     "@radix-ui/react-avatar": ">=1",
     "@radix-ui/react-checkbox": ">=1",
     "@radix-ui/react-dialog": ">=1",
+    "@radix-ui/react-direction": ">=1.1.4 <2",
     "@radix-ui/react-dropdown-menu": ">=2",
     "@radix-ui/react-radio-group": ">=1",
     "@radix-ui/react-select": ">=2",

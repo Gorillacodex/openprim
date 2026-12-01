@@ -207,17 +207,68 @@ describe('withColumnResizing', () => {
     const handle = screen.getByRole('separator', { name: 'Resize Name column' })
     expect(handle.getAttribute('aria-valuenow')).toBe('120')
 
-    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    const rtl = document.documentElement.dir === 'rtl'
+    fireEvent.keyDown(handle, { key: rtl ? 'ArrowLeft' : 'ArrowRight' })
     expect(onWidthsChange).toHaveBeenCalledWith({ name: 136 })
     expect(screen.getByRole('separator', { name: 'Resize Name column' }).getAttribute('aria-valuenow')).toBe('136')
 
-    for (let i = 0; i < 10; i++) fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(handle, { key: rtl ? 'ArrowRight' : 'ArrowLeft' })
     expect(screen.getByRole('separator', { name: 'Resize Name column' }).getAttribute('aria-valuenow')).toBe('48')
 
     const table = screen.getByRole('table')
     const col = table.querySelector('colgroup col')
     expect((col as HTMLElement).style.width).toBe('48px')
     expect(table.className).toContain('table-fixed')
+  })
+
+  it('resizes with pointer movement toward inline end and clamps at the minimum', () => {
+    const onWidthsChange = vi.fn()
+    render(
+      <DataTable
+        caption="People"
+        columns={columns}
+        rows={rows}
+        getRowId={(row) => row.id}
+        capabilities={[withColumnResizing({ defaultWidths: { name: 120 }, onWidthsChange })]}
+      />,
+    )
+    const handle = screen.getByRole('separator', { name: 'Resize Name column' })
+    expect(handle).toHaveClass('end-0')
+    const towardsEnd = document.documentElement.dir === 'rtl' ? -1 : 1
+
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 + 32 * towardsEnd })
+    expect(handle).toHaveAttribute('aria-valuenow', '152')
+    expect(onWidthsChange).toHaveBeenCalledWith({ name: 152 })
+
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 - 88 * towardsEnd })
+    expect(handle).toHaveAttribute('aria-valuenow', '48')
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 })
+    expect(handle).toHaveAttribute('aria-valuenow', '48')
+  })
+
+  it('resizes according to local layout direction and keeps that direction during a drag', () => {
+    const rtl = document.documentElement.dir === 'rtl'
+    render(
+      <div data-testid="resize-layout" dir={rtl ? 'ltr' : 'rtl'}>
+        <DataTable
+          caption="People"
+          columns={columns}
+          rows={rows}
+          getRowId={(row) => row.id}
+          capabilities={[withColumnResizing({ defaultWidths: { name: 120 } })]}
+        />
+      </div>,
+    )
+    const handle = screen.getByRole('separator', { name: 'Resize Name column' })
+    fireEvent.keyDown(handle, { key: rtl ? 'ArrowRight' : 'ArrowLeft' })
+    expect(handle).toHaveAttribute('aria-valuenow', '136')
+
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100 })
+    screen.getByTestId('resize-layout').dir = rtl ? 'rtl' : 'ltr'
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: rtl ? 116 : 84 })
+    expect(handle).toHaveAttribute('aria-valuenow', '152')
   })
 
   it('only columns flagged resizable get a handle; without the capability none do', () => {

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup } from '@testing-library/react/pure'
 import { afterEach, expect } from 'vitest'
 import { toHaveNoViolations } from 'vitest-axe/dist/matchers.js'
 

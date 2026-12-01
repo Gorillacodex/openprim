@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as RadixToast from '@radix-ui/react-toast'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from './cva'
+import { useDirection } from './direction'
 
 export interface ToastOptions {
   title: string
@@ -42,6 +43,7 @@ function nextToastId(): string {
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const direction = useDirection()
   const [toasts, setToasts] = React.useState<ToastRecord[]>([])
 
   const dismiss = React.useCallback((id?: string) => {
@@ -63,12 +65,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ToastContext.Provider value={{ toast, dismiss }}>
-      <RadixToast.Provider swipeDirection="right">
+      <RadixToast.Provider swipeDirection={direction === 'rtl' ? 'left' : 'right'}>
         {children}
         {toasts.map((item) => (
           <ToastItem key={item.id} item={item} onOpenChange={handleOpenChange} />
         ))}
-      <RadixToast.Viewport className="fixed bottom-0 right-0 z-50 flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:max-w-sm" />
+        <RadixToast.Viewport
+          dir={direction}
+          className="fixed bottom-0 end-0 z-50 flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:max-w-sm"
+        />
       </RadixToast.Provider>
     </ToastContext.Provider>
   )
@@ -98,7 +103,7 @@ function ToastItem({
       ) : null}
       <RadixToast.Close
         aria-label="Dismiss notification"
-        className="absolute right-2 top-2 rounded-sm text-inherit opacity-70 hover:bg-[var(--openprim-neutral-a3)] active:bg-[var(--openprim-neutral-a4)] focus-visible:outline-[var(--openprim-focus-ring-width)] focus-visible:outline-[var(--openprim-focus-ring-color)] focus-visible:outline-offset-[var(--openprim-focus-ring-offset)]"
+        className="absolute end-2 top-2 rounded-sm text-inherit opacity-70 hover:bg-[var(--openprim-neutral-a3)] active:bg-[var(--openprim-neutral-a4)] focus-visible:outline-[var(--openprim-focus-ring-width)] focus-visible:outline-[var(--openprim-focus-ring-color)] focus-visible:outline-offset-[var(--openprim-focus-ring-offset)]"
       >
         ×
       </RadixToast.Close>
