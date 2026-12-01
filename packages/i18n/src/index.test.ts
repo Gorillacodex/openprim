@@ -34,6 +34,24 @@ describe('resolveLocale', () => {
     expect(resolveLocale(i18n, new Request('https://x.com/', { headers: { 'accept-language': 'en-US,en;q=0.9' } }))).toBe('en')
     expect(resolveLocale(i18n, new Request('https://x.com/'))).toBe('he')
   })
+  it("ignores cookie and Accept-Language under sources: ['path']", () => {
+    const r = new Request('https://x.com/', {
+      headers: { cookie: 'locale=en', 'accept-language': 'en-US,en;q=0.9' },
+    })
+    expect(resolveLocale(i18n, r, { sources: ['path'] })).toBe('he')
+  })
+  it("still reads the path prefix under sources: ['path']", () => {
+    const r = new Request('https://x.com/en/about', { headers: { cookie: 'locale=he' } })
+    expect(resolveLocale(i18n, r, { sources: ['path'] })).toBe('en')
+  })
+  it('consults only the listed sources, in the given order', () => {
+    const r = new Request('https://x.com/en/about', {
+      headers: { cookie: 'locale=he', 'accept-language': 'en' },
+    })
+    expect(resolveLocale(i18n, r, { sources: ['cookie', 'path'] })).toBe('he')
+    expect(resolveLocale(i18n, r, { sources: ['accept-language'] })).toBe('en')
+    expect(resolveLocale(i18n, r, { sources: [] })).toBe('he')
+  })
 })
 
 describe('createI18n', () => {
