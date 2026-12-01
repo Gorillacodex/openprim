@@ -16,55 +16,68 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./health": {
       "types": "./dist/health.d.ts",
-      "import": "./dist/health.js"
+      "import": "./dist/health.js",
+      "default": "./dist/health.js"
     },
     "./locking": {
       "types": "./dist/locking.d.ts",
-      "import": "./dist/locking.js"
+      "import": "./dist/locking.js",
+      "default": "./dist/locking.js"
     },
     "./postgres/neon-http": {
       "types": "./dist/postgres/neon-http.d.ts",
-      "import": "./dist/postgres/neon-http.js"
+      "import": "./dist/postgres/neon-http.js",
+      "default": "./dist/postgres/neon-http.js"
     },
     "./postgres/neon-serverless": {
       "types": "./dist/postgres/neon-serverless.d.ts",
-      "import": "./dist/postgres/neon-serverless.js"
+      "import": "./dist/postgres/neon-serverless.js",
+      "default": "./dist/postgres/neon-serverless.js"
     },
     "./postgres/postgres-js": {
       "types": "./dist/postgres/postgres-js.d.ts",
-      "import": "./dist/postgres/postgres-js.js"
+      "import": "./dist/postgres/postgres-js.js",
+      "default": "./dist/postgres/postgres-js.js"
     },
     "./postgres/pglite": {
       "types": "./dist/postgres/pglite.d.ts",
-      "import": "./dist/postgres/pglite.js"
+      "import": "./dist/postgres/pglite.js",
+      "default": "./dist/postgres/pglite.js"
     },
     "./sqlite/d1": {
       "types": "./dist/sqlite/d1.d.ts",
-      "import": "./dist/sqlite/d1.js"
+      "import": "./dist/sqlite/d1.js",
+      "default": "./dist/sqlite/d1.js"
     },
     "./neon-http": {
       "types": "./dist/postgres/neon-http.d.ts",
-      "import": "./dist/postgres/neon-http.js"
+      "import": "./dist/postgres/neon-http.js",
+      "default": "./dist/postgres/neon-http.js"
     },
     "./neon-serverless": {
       "types": "./dist/postgres/neon-serverless.d.ts",
-      "import": "./dist/postgres/neon-serverless.js"
+      "import": "./dist/postgres/neon-serverless.js",
+      "default": "./dist/postgres/neon-serverless.js"
     },
     "./postgres-js": {
       "types": "./dist/postgres/postgres-js.d.ts",
-      "import": "./dist/postgres/postgres-js.js"
+      "import": "./dist/postgres/postgres-js.js",
+      "default": "./dist/postgres/postgres-js.js"
     },
     "./pglite": {
       "types": "./dist/postgres/pglite.d.ts",
-      "import": "./dist/postgres/pglite.js"
+      "import": "./dist/postgres/pglite.js",
+      "default": "./dist/postgres/pglite.js"
     },
     "./postgres/node-pg": {
       "types": "./dist/postgres/node-pg.d.ts",
-      "import": "./dist/postgres/node-pg.js"
+      "import": "./dist/postgres/node-pg.js",
+      "default": "./dist/postgres/node-pg.js"
     }
   },
   "files": [
