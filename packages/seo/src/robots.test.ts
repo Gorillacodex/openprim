@@ -94,4 +94,16 @@ describe('@openprim/seo/robots per-agent groups and comments', () => {
     expect(() => buildRobotsTxt({ ...base, groups: [{ userAgents: ['GPTBot'] }] })).toThrow(RangeError)
     expect(() => buildRobotsTxt({ ...base, groups: [{ userAgents: ['*'], disallow: ['/'] }] })).toThrow(RangeError)
   })
+
+  it('keeps inline comments and invalid identifiers out of crawler groups', () => {
+    const base = { sitemapUrl: 'https://example.com/sitemap.xml' }
+    for (const agent of ['* # wildcard', 'GPTBot # comment', ' ', 'GPTBot/1.0']) {
+      expect(() => buildRobotsTxt({ ...base, groups: [{ userAgents: [agent], allow: ['/'] }] })).toThrow(RangeError)
+    }
+    for (const path of ['private', '/private#comment']) {
+      expect(() => buildRobotsTxt({ ...base, groups: [{ userAgents: ['GPTBot'], disallow: [path] }] })).toThrow(RangeError)
+    }
+    expect(buildRobotsTxt({ ...base, groups: [{ userAgents: [' GPTBot '], disallow: [''] }] }))
+      .toContain('\nUser-agent: GPTBot\nDisallow: \n')
+  })
 })

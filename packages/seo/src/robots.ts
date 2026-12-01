@@ -1,6 +1,6 @@
 /** One robots.txt group for named crawlers, rendered after the `User-agent: *` group. */
 export interface RobotsGroup {
-  /** Crawler tokens, for example `['GPTBot', 'ClaudeBot']`. Not `*`: the `*` group comes from the top-level options. */
+  /** RFC 9309 crawler identifiers, for example `['GPTBot', 'ClaudeBot']`. Configure the wildcard group with the top-level options. */
   userAgents: string[]
   allow?: string[]
   disallow?: string[]
@@ -22,6 +22,14 @@ function line(value: string, field: string): string {
   return value
 }
 
+function groupPath(value: string, field: string): string {
+  const path = line(value, field).trim()
+  if (path !== '' && (!path.startsWith('/') || path.includes('#'))) {
+    throw new RangeError(`buildRobotsTxt: ${field} must be empty or a URI path pattern`)
+  }
+  return path
+}
+
 function groupLines(group: RobotsGroup): string[] {
   if (group.userAgents.length === 0) throw new RangeError('buildRobotsTxt: a group needs at least one user agent')
   const allow = group.allow ?? []
@@ -32,11 +40,15 @@ function groupLines(group: RobotsGroup): string[] {
   }
   return [
     ...group.userAgents.map((agent) => {
-      if (agent.trim() === '*') throw new RangeError('buildRobotsTxt: use the top-level options for the * group')
-      return `User-agent: ${line(agent, 'userAgents')}`
+      const token = line(agent, 'userAgents').trim()
+      if (token === '*') throw new RangeError('buildRobotsTxt: use the top-level options for the * group')
+      if (!/^[A-Za-z_-]+$/.test(token)) {
+        throw new RangeError('buildRobotsTxt: userAgents must be RFC 9309 crawler identifiers')
+      }
+      return `User-agent: ${token}`
     }),
-    ...allow.map((path) => `Allow: ${line(path, 'allow')}`),
-    ...disallow.map((path) => `Disallow: ${line(path, 'disallow')}`),
+    ...allow.map((path) => `Allow: ${groupPath(path, 'allow')}`),
+    ...disallow.map((path) => `Disallow: ${groupPath(path, 'disallow')}`),
   ]
 }
 
