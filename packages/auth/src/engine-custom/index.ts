@@ -35,11 +35,27 @@ export type RateLimitHook = (
   subjectKey: string,
 ) => Promise<{ allowed: boolean }>
 
+/**
+ * Host-supplied password hashing, the same shape as neogika's `PasswordHashingPort`. `verify`
+ * reports whether the stored hash should be replaced (`rehashNeeded`), for example after a cost
+ * or pepper change; the engine then re-hashes through `hash`.
+ */
+export type PasswordHasher = {
+  hash(password: string): Promise<string>
+  verify(password: string, stored: string): Promise<{ ok: boolean; rehashNeeded: boolean }>
+}
+
 export type CustomEngineConfig<S extends Record<string, unknown> = typeof customAuthSchema> = {
   db: TransactionalDatabase<S> | PostgresTransaction<S>
   schema?: S
   jwtSecrets: string[]
-  pepper: PepperBinding
+  /** Required unless `passwordHasher` is set; unused when it is. */
+  pepper?: PepperBinding
+  /**
+   * When set, every password hash and verify goes through it (sign-up, sign-in, password change,
+   * rehash) and the built-in PBKDF2 + pepper scheme is not used.
+   */
+  passwordHasher?: PasswordHasher
   accessCookieName?: string
   refreshCookieName?: string
   rateLimit?: RateLimitHook
@@ -109,6 +125,45 @@ async function assertUserExists<S extends Record<string, unknown>>(
   }
 }
 
+type Passwords = {
+  hash(password: string): Promise<string>
+  verify(password: string, stored: string): Promise<{ ok: boolean; rehashNeeded: boolean }>
+  /** Spends one verify's worth of work on the unknown/disabled-account branch; result ignored. */
+  dummyVerify(password: string): Promise<void>
+}
+
+function createPasswords(port: PasswordHasher | undefined, pepper: PepperBinding | undefined): Passwords {
+  if (port) {
+    // Built once per engine, on first need, from a fresh random value that is stored nowhere.
+    let dummy: Promise<string> | undefined
+    const getDummy = (): Promise<string> => {
+      dummy ??= port.hash(generateOpaqueToken()).catch((error: unknown) => {
+        dummy = undefined
+        throw error
+      })
+      return dummy
+    }
+    return {
+      hash: (password) => port.hash(password),
+      verify: (password, stored) => port.verify(password, stored),
+      async dummyVerify(password) {
+        await port.verify(password, await getDummy())
+      },
+    }
+  }
+  const binding = pepper!
+  return {
+    hash: (password) => hashPassword(password, binding),
+    async verify(password, stored) {
+      const ok = await verifyPassword(password, stored, binding)
+      return { ok, rehashNeeded: ok && shouldUpgradeHash(stored, binding.currentVersion) }
+    },
+    async dummyVerify(password) {
+      await verifyPassword(password, buildVerificationSentinel(binding.currentVersion), binding)
+    },
+  }
+}
+
 export function createCustomEngine<S extends Record<string, unknown> = typeof customAuthSchema>(
   config: CustomEngineConfig<S>,
 ): AuthEngine & UserAdminEngine {
@@ -126,14 +181,16 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       'jwtSecrets',
     )
   }
-  if (!config.pepper.secrets[config.pepper.currentVersion]) {
+  const pepper = config.pepper
+  if (!config.passwordHasher && !(pepper && pepper.secrets[pepper.currentVersion])) {
     throw new InvalidEngineConfigError(
-      `createCustomEngine: pepper secret missing for currentVersion "${config.pepper.currentVersion}"`,
+      `createCustomEngine: pepper secret missing for currentVersion "${config.pepper?.currentVersion}"`,
       'pepper',
     )
   }
 
   const jwtSecrets = config.jwtSecrets
+  const passwords = createPasswords(config.passwordHasher, config.pepper)
 
   return {
     async signIn(credentials: SignInCredentials): Promise<SignInResult> {
@@ -157,12 +214,13 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         // Without this, the fast no-KDF path leaks which emails are registered admins.
         // The sentinel is built from the canonical ITERATIONS, so its cost can never drift from
         // the real-account verify path (iteration-parity is the property that closes the oracle).
-        const sentinel = buildVerificationSentinel(config.pepper.currentVersion)
-        await verifyPassword(credentials.password, sentinel, config.pepper)
+        // With a passwordHasher the dummy is the port's own hash of a random value, so it is in the
+        // port's format and costs exactly one real verify.
+        await passwords.dummyVerify(credentials.password)
         throw new InvalidSessionError('invalid credentials', 'bad_credentials')
       }
 
-      const ok = await verifyPassword(credentials.password, user.passwordHash, config.pepper)
+      const { ok, rehashNeeded } = await passwords.verify(credentials.password, user.passwordHash)
       if (!ok) throw new InvalidSessionError('invalid credentials', 'bad_credentials')
 
       // Lazy pepper upgrade: re-hash under currentVersion so old versions can eventually be
@@ -170,8 +228,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       // setPassword (if the hash changed between our read and this write, no-op is correct).
       // Must not deny an authenticated login — DB hiccup is best-effort.
       try {
-        if (shouldUpgradeHash(user.passwordHash, config.pepper.currentVersion)) {
-          const upgradedHash = await hashPassword(credentials.password, config.pepper)
+        if (rehashNeeded) {
+          const upgradedHash = await passwords.hash(credentials.password)
           await config.db
             .update(tables.authUsers)
             .set({ passwordHash: upgradedHash })
@@ -293,7 +351,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
 
     async createUser(input) {
       const userId = crypto.randomUUID()
-      const passwordHash = await hashPassword(input.password, config.pepper)
+      const passwordHash = await passwords.hash(input.password)
       const roles = input.roles ?? ['user']
       await config.db.insert(tables.authUsers).values({
         id: userId,
@@ -308,7 +366,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
     },
 
     async setPassword(userId: string, password: string): Promise<void> {
-      const passwordHash = await hashPassword(password, config.pepper)
+      const passwordHash = await passwords.hash(password)
       await config.db.transaction(async (tx) => {
         await tx
           .update(tables.authUsers)
@@ -323,7 +381,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
     },
 
     async verifyPassword(password: string, storedHash: string): Promise<boolean> {
-      return verifyPassword(password, storedHash, config.pepper)
+      return (await passwords.verify(password, storedHash)).ok
     },
 
     async listUsers(opts) {
