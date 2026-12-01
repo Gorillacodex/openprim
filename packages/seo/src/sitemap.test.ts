@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildHrefLangs } from './hreflang.js'
 import { buildUrlEntry, renderSitemapIndex, renderUrlSet } from './sitemap.js'
 
 describe('@openprim/seo/sitemap', () => {
@@ -26,6 +27,24 @@ describe('@openprim/seo/sitemap', () => {
     expect(xml).toContain('https://example.com/deals?a=1&amp;b=2')
     expect(xml).toContain('hreflang="en"')
     expect(xml).toContain('hreflang="he"')
+  })
+
+  it('every locale URL of a page carries identical xhtml:link alternates, including x-default', () => {
+    const locales = ['he', 'en'] as const
+    const urlFn = (locale: (typeof locales)[number]) =>
+      locale === 'he' ? 'https://example.com/deals' : `https://example.com/${locale}/deals`
+    const xml = renderUrlSet(
+      locales.map((locale) => buildUrlEntry(urlFn(locale), { hrefLangs: buildHrefLangs(locales, locale, urlFn) })),
+    )
+    const alternatesPerUrl = xml
+      .split('<url>')
+      .slice(1)
+      .map((node) => node.split('\n').filter((line) => line.includes('<xhtml:link')))
+    expect(alternatesPerUrl).toHaveLength(2)
+    expect(alternatesPerUrl[1]).toEqual(alternatesPerUrl[0])
+    expect(alternatesPerUrl[0]).toContain(
+      '    <xhtml:link rel="alternate" hreflang="x-default" href="https://example.com/deals"/>',
+    )
   })
 
   it('buildUrlEntry omits lastmod and hrefLangs when absent', () => {
