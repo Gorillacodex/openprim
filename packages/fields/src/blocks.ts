@@ -1,5 +1,6 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
 import type { TransactionIdentity } from '@openprim/db'
+import type { D1BatchItem, D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import {
   assertActiveFieldsTransaction,
@@ -8,6 +9,7 @@ import {
   assertReceiptReplay,
   authorizedFieldsContext,
   fieldsRequestHash,
+  principalScope,
   readFieldsReceipt,
   verifyFieldsBackup,
   writeFieldsReceipt,
@@ -78,6 +80,10 @@ export interface ReusableBlockResolver { resolve(id: string, context: FieldsCont
 export interface BlockRenderer<R> { render(node: ValidatedInlineBlockNode, definition: FieldBlockDefinitionVersion, context: FieldsContext): Promise<R> | R }
 export interface CurrentBlockDocument { readonly ref: EntityRef; readonly document: BlockDocument; readonly version: FieldsValueVersion; readonly definitionVersions: Readonly<Record<string, number>> }
 export interface BlockDocumentMutationOptions { readonly expectedVersion: FieldsValueVersion; readonly operationId: string; readonly expectedTransactionIdentity: TransactionIdentity; readonly parentRevisionId: string }
+export interface D1BlockDocumentMutationOptions extends Omit<BlockDocumentMutationOptions, 'expectedTransactionIdentity'> {
+  /** Prove current authority, validation inputs, and the parent revision inside the host-owned batch. */
+  readonly prepareEvidence: (db: Pick<D1Client, 'prepare'>) => readonly D1BatchItem[]
+}
 export const EMPTY_BLOCK_DOCUMENT_VERSION: FieldsValueVersion = '0'
 
 const validatedBlockNodeBrand: unique symbol = Symbol('validatedBlockNode') as never
@@ -637,15 +643,30 @@ export async function getBlockDocument(db: FieldsReader, ref: EntityRef, context
   const row = await readDocumentRow(db, ref)
   return row ? currentDocumentFromRow(row) : null
 }
-export async function setBlockDocument(tx: FieldsTransaction, ref: EntityRef, document: ValidatedBlockDocument, mutation: BlockDocumentMutationOptions, registry: ResolvedFieldBlockRegistry, context: FieldsContext): Promise<CurrentBlockDocument> {
-  assertActiveFieldsTransaction(tx, mutation.expectedTransactionIdentity)
-  const authorized = await assertFieldsAuthorized(context, 'write', ref)
+async function blockDocumentRequest(ref: EntityRef, document: ValidatedBlockDocument,
+  mutation: Omit<BlockDocumentMutationOptions, 'expectedTransactionIdentity'>, registry: ResolvedFieldBlockRegistry,
+) {
   if (!isValidatedDocument(document)) throw new FieldsLifecycleError('validation', 'block document has not passed validation')
   if (document[validatedRegistryVersion] !== registry.version) throw new FieldsLifecycleError('stale-version', 'block registry changed after document validation')
   if (!mutation.parentRevisionId || mutation.parentRevisionId.length > 256) throw new FieldsLifecycleError('validation', 'parentRevisionId is required', 'parentRevisionId')
   const definitionVersions = collectDefinitionVersions(document)
   const serialized = serializeBlockDocument(document)
   const requestHash = await fieldsRequestHash({ ref, expectedVersion: mutation.expectedVersion, document: JSON.parse(serialized), definitionVersions, parentRevisionId: mutation.parentRevisionId, registryVersion: registry.version })
+  return { definitionVersions, serialized, requestHash }
+}
+
+function writeBlockDocument(row: DocumentRow) {
+  return sql`INSERT INTO field_block_documents (entity_type, entity_id, version, document, definition_versions, parent_revision_id, updated_by, updated_at)
+    VALUES (${row.entityType}, ${row.entityId}, ${row.version}, ${row.document}, ${JSON.stringify(row.definitionVersions)}, ${row.parentRevisionId}, ${row.updatedBy}, ${row.updatedAt})
+    ON CONFLICT (entity_type, entity_id) DO UPDATE SET version = EXCLUDED.version, document = EXCLUDED.document,
+      definition_versions = EXCLUDED.definition_versions, parent_revision_id = EXCLUDED.parent_revision_id,
+      updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`
+}
+
+export async function setBlockDocument(tx: FieldsTransaction, ref: EntityRef, document: ValidatedBlockDocument, mutation: BlockDocumentMutationOptions, registry: ResolvedFieldBlockRegistry, context: FieldsContext): Promise<CurrentBlockDocument> {
+  assertActiveFieldsTransaction(tx, mutation.expectedTransactionIdentity)
+  const authorized = await assertFieldsAuthorized(context, 'write', ref)
+  const { definitionVersions, serialized, requestHash } = await blockDocumentRequest(ref, document, mutation, registry)
   const receipt = await readFieldsReceipt(tx, mutation.operationId)
   if (receipt) {
     assertReceiptReplay(receipt, { kind: 'fields:set-block-document', context: authorized, requestHash })
@@ -659,12 +680,82 @@ export async function setBlockDocument(tx: FieldsTransaction, ref: EntityRef, do
   if (currentVersion !== mutation.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block document changed')
   const numericVersion = Number(existingRow?.version ?? 0) + 1
   const now = new Date().toISOString()
-  await tx.execute(sql`INSERT INTO field_block_documents (entity_type, entity_id, version, document, definition_versions, parent_revision_id, updated_by, updated_at) VALUES (${ref.entityType}, ${ref.entityId}, ${numericVersion}, ${serialized}, ${JSON.stringify(definitionVersions)}, ${mutation.parentRevisionId}, ${authorized.principal.id}, ${now}) ON CONFLICT (entity_type, entity_id) DO UPDATE SET version = EXCLUDED.version, document = EXCLUDED.document, definition_versions = EXCLUDED.definition_versions, parent_revision_id = EXCLUDED.parent_revision_id, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`)
   const row: DocumentRow = { entityType: ref.entityType, entityId: ref.entityId, version: numericVersion, document: serialized, definitionVersions, parentRevisionId: mutation.parentRevisionId, updatedBy: authorized.principal.id, updatedAt: now }
+  await tx.execute(writeBlockDocument(row))
   const result = await currentDocumentFromRow(row)
   await writeFieldsReceipt(tx, { operationId: mutation.operationId, kind: 'fields:set-block-document', context: authorized, requestHash, result: Object.freeze({ version: result.version }) })
   return result
 }
+
+/** Prepare the canonical document and receipt for one host-owned native D1 batch. */
+export async function prepareSetBlockDocumentD1(
+  db: Pick<D1Client, 'execute' | 'prepare'>, ref: EntityRef, document: ValidatedBlockDocument,
+  mutation: D1BlockDocumentMutationOptions, registry: ResolvedFieldBlockRegistry, context: FieldsContext,
+): Promise<D1PreparedContribution<CurrentBlockDocument>> {
+  const authorized = await assertFieldsAuthorized(context, 'write', ref)
+  if (typeof mutation.prepareEvidence !== 'function') {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 block writes require prepared host evidence')
+  }
+  if (typeof mutation.operationId !== 'string' || !mutation.operationId || mutation.operationId.length > 256) {
+    throw new FieldsLifecycleError('validation', 'operationId is required', 'operationId')
+  }
+  const { definitionVersions, serialized, requestHash } = await blockDocumentRequest(ref, document, mutation, registry)
+  const encoder = new TextEncoder()
+  const bounded = (value: string) => {
+    if (encoder.encode(value).byteLength > 1_000_000) {
+      throw new FieldsLifecycleError('validation', 'block document exceeds the D1 bound-value limit', 'd1BoundValueBytes')
+    }
+    return value
+  }
+  bounded(serialized)
+  bounded(JSON.stringify(definitionVersions))
+
+  const kind = 'fields:set-block-document:d1'
+  const scope = principalScope(authorized)
+  const receipt = await readFieldsReceipt(db, mutation.operationId)
+  const evidence = mutation.prepareEvidence(Object.freeze({ prepare: db.prepare.bind(db) }))
+  if (!Array.isArray(evidence) || evidence.length === 0 || evidence.length > 47) {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 block writes require bounded host evidence')
+  }
+  if (receipt) {
+    assertReceiptReplay(receipt, { kind, context: authorized, requestHash })
+    const result = receipt.result
+    if (typeof result !== 'object' || result === null || !('version' in result) || typeof result.version !== 'string') {
+      throw new FieldsLifecycleError('integrity', 'block document receipt is malformed')
+    }
+    const guard = db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM fields_operation_receipts
+      WHERE operation_id = ${mutation.operationId} AND kind = ${kind} AND principal_scope = ${scope}
+        AND request_hash = ${requestHash} AND result = ${JSON.stringify(result)})
+      THEN 1 ELSE json_extract('block-receipt-changed', '$') END AS ok`)
+    return Object.freeze({ items: Object.freeze([guard, ...evidence] as const), result: Object.freeze({
+      ref: Object.freeze({ ...ref }), document: normalizeDocument(JSON.parse(serialized), DEFAULT_BLOCK_POLICY),
+      version: result.version, definitionVersions,
+    }) })
+  }
+
+  const current = await readDocumentRow(db, ref)
+  const version = current ? (await currentDocumentFromRow(current)).version : EMPTY_BLOCK_DOCUMENT_VERSION
+  if (version !== mutation.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block document changed')
+  const identity = sql`entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}`
+  const currentGuard = current
+    ? sql`EXISTS (SELECT 1 FROM field_block_documents WHERE ${identity} AND version = ${Number(current.version)}
+        AND document = ${bounded(String(current.document))} AND definition_versions = ${bounded(String(current.definitionVersions))}
+        AND parent_revision_id = ${current.parentRevisionId} AND updated_by = ${current.updatedBy} AND updated_at = ${current.updatedAt})`
+    : sql`NOT EXISTS (SELECT 1 FROM field_block_documents WHERE ${identity})`
+  const guard = db.prepare(sql`SELECT CASE WHEN ${currentGuard}
+    AND NOT EXISTS (SELECT 1 FROM fields_operation_receipts WHERE operation_id = ${mutation.operationId})
+    THEN 1 ELSE json_extract('block-document-changed', '$') END AS ok`)
+  const now = new Date().toISOString()
+  const row: DocumentRow = { entityType: ref.entityType, entityId: ref.entityId, version: Number(current?.version ?? 0) + 1,
+    document: serialized, definitionVersions, parentRevisionId: mutation.parentRevisionId, updatedBy: authorized.principal.id, updatedAt: now }
+  const result = await currentDocumentFromRow(row)
+  const write = db.prepare(writeBlockDocument(row))
+  const commitReceipt = db.prepare(sql`INSERT INTO fields_operation_receipts
+    (operation_id, kind, principal_scope, request_hash, result, created_at)
+    VALUES (${mutation.operationId}, ${kind}, ${scope}, ${requestHash}, ${JSON.stringify({ version: result.version })}, ${now})`)
+  return Object.freeze({ items: Object.freeze([guard, ...evidence, write, commitReceipt] as const), result })
+}
+
 export async function deleteBlockDocument(tx: FieldsTransaction, ref: EntityRef, mutation: BlockDocumentMutationOptions, context: FieldsContext): Promise<void> {
   assertActiveFieldsTransaction(tx, mutation.expectedTransactionIdentity)
   const authorized = await assertFieldsAuthorized(context, 'write', ref)

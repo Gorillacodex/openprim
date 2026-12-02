@@ -47,7 +47,7 @@ describe('public surface', () => {
       'previewOptionsPageDeactivation', 'applyOptionsPageDeactivation', 'getOptionsValues', 'setOptionsValues',
       'EMPTY_BLOCK_DOCUMENT_VERSION', 'DEFAULT_BLOCK_POLICY', 'defineFieldBlock', 'resolveFieldBlocks',
       'createFieldBlock', 'validateBlockDocument', 'parseBlockDocument', 'serializeBlockDocument',
-      'validateBlockPublication', 'renderBlockDocument', 'getBlockDocument', 'setBlockDocument',
+      'validateBlockPublication', 'renderBlockDocument', 'getBlockDocument', 'setBlockDocument', 'prepareSetBlockDocumentD1',
       'deleteBlockDocument', 'createReusableBlockResolver', 'previewFieldBlockChange', 'applyFieldBlockChange',
       'captureFieldsRevision', 'createFieldsAutosave', 'getFieldsRevision', 'listFieldsRevisions',
       'diffFieldsRevisions', 'restoreFieldsRevision', 'pruneFieldsAutosaves',
