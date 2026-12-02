@@ -56,6 +56,7 @@ function definitionEvidenceGuard(statement: SQLWrapper, rows: readonly Record<st
 
 export function definitionD1Reads(db: D1DefinitionDb, deps: ContentDefinitionD1ChangeDependencies) {
   const guards: D1BatchItem[] = []
+  const authorityGuards = new Set<D1BatchItem>()
   const prepared: Prepare = Object.freeze({
     prepare<Row>(statement: SQLWrapper): D1BatchItem<Row> {
       assertStatementBounds(statement)
@@ -87,7 +88,10 @@ export function definitionD1Reads(db: D1DefinitionDb, deps: ContentDefinitionD1C
       if (!authority?.policyVersion || !Array.isArray(authority.items) || authority.items.length === 0) {
         throw new ContentDefinitionError('authorization-drift', 'definition change authority is unavailable')
       }
-      guards.push(...authority.items)
+      for (const item of authority.items) {
+        if (!authorityGuards.has(item)) guards.push(item)
+        authorityGuards.add(item)
+      }
       return { policyVersion: authority.policyVersion }
     },
   }

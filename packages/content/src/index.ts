@@ -179,6 +179,7 @@ export {
   applyContentTypeChange,
   previewContentStatusChange,
   applyContentStatusChange,
+  readContentCodeRegistryVersion,
   previewContentCodeReconciliation,
   applyContentCodeReconciliation,
   restoreContentBackup,

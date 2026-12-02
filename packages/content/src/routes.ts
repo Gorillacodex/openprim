@@ -35,8 +35,10 @@ export class ContentRouteError extends Error {
   constructor(readonly code:ContentRouteErrorCode,readonly detail:string,readonly field?:string){super(`content route ${code}: ${detail}${field?` (${field})`:''}`)}
 }
 
+type RouteType = Pick<ResolvedContentType, 'key' | 'publiclyQueryable' | 'hierarchical' | 'rewrite' | 'hasArchive' | 'queryVariable'>
+
 interface RouteRecord {
-  type:ResolvedContentType
+  type:RouteType
   singleBase:readonly string[]|null
   archiveBase:readonly string[]|null
   queryVariable:string|null
@@ -66,7 +68,7 @@ function decodePath(url:URL):string[]{
 }
 function startsWith(value:readonly string[],prefix:readonly string[]):boolean{return prefix.every((segment,index)=>value[index]===segment)}
 function same(value:readonly string[],other:readonly string[]):boolean{return value.length===other.length&&startsWith(value,other)}
-function routeRecord(type:ResolvedContentType):RouteRecord{
+function routeRecord(type:RouteType):RouteRecord{
   const singleBase=type.rewrite===false?null:cleanSlug(type.rewrite.slug,`${type.key}.rewrite.slug`)
   let archiveBase:readonly string[]|null=null
   if(type.hasArchive===true){
@@ -107,7 +109,7 @@ function pageNumber(segment:string|undefined):number|null{
   return Number.isSafeInteger(value)&&value>=1&&value<=MAX_PAGE?value:null
 }
 
-export function compileContentRoutes(types:readonly ResolvedContentType[]):CompiledContentRoutes{
+export function compileContentRoutes(types:readonly RouteType[]):CompiledContentRoutes{
   const keys=new Set<string>(),records=types.filter((type)=>type.publiclyQueryable).map((type)=>{
     if(keys.has(type.key))throw new ContentRouteError('route-conflict',`duplicate resolved type ${type.key}`)
     keys.add(type.key);return routeRecord(type)

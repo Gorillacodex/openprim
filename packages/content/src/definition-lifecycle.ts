@@ -2,6 +2,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
 import { CONTENT_HIERARCHY_MAX_DEPTH } from './hierarchy.js'
 import { assertActiveContentTransaction, type ContentSchemaValue, type ContentTransaction } from './schema.js'
+import { compileContentRoutes, ContentRouteError } from './routes.js'
 import type { ContentPrincipal } from './authz.js'
 export type { ContentPrincipal } from './authz.js'
 import {
@@ -886,6 +887,27 @@ async function currentCodeRegistryVersion(db: ContentDefinitionExecutor): Promis
   return canonicalContentMigrationHash({ types, statuses })
 }
 
+export async function readContentCodeRegistryVersion(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  authorization: ContentDefinitionAuthorization,
+): Promise<string> {
+  await authorization.assert(db, principal, 'reconcileCode')
+  return currentCodeRegistryVersion(db)
+}
+
+function validateCodeContentRoutes(current: readonly ContentTypeDefinition[], next: CodeContentRegistrySnapshot): void {
+  const proposedKeys = new Set(next.types.map(type => type.key))
+  try {
+    compileContentRoutes([...current.filter(type => !proposedKeys.has(type.key)), ...next.types])
+  } catch (error) {
+    if (error instanceof ContentRouteError) {
+      throw new ContentDefinitionError('strategy-conflict', 'code deployment conflicts with the prospective public routes')
+    }
+    throw error
+  }
+}
+
 function normalizedCodeSnapshot(snapshot: CodeContentRegistrySnapshot): CodeContentRegistrySnapshot {
   const version = typeof snapshot.version === 'string' ? snapshot.version.trim() : ''
   if (!version || version.length > 256) throw new ContentDefinitionError('invalid-definition', 'code registry version must contain 1..256 characters', 'version')
@@ -1012,6 +1034,7 @@ export async function previewContentCodeReconciliation(
   const nextCanonicalHash = await canonicalContentMigrationHash(next)
   const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
   const currentStatusRows = await __contentStatusInternals.statusRows(db)
+  validateCodeContentRoutes(currentTypeRows.map(resolvedTypeRow), next)
   const nextTypes = new Map(next.types.map((definition) => [definition.key, definition]))
   const nextStatuses = new Map(next.statuses.map((definition) => [definition.key, definition]))
   const typeImpacts: ContentDefinitionImpact[] = []
@@ -1020,7 +1043,7 @@ export async function previewContentCodeReconciliation(
   for (const row of currentTypeRows) {
     const nextDefinition = nextTypes.get(row.key)
     const current = resolvedTypeRow(row)
-    const nextHash = nextDefinition ? await canonicalContentMigrationHash(nextDefinition) : undefined
+    const nextHash = nextDefinition ? await canonicalContentMigrationHash(normalizeContentTypeDefinition(nextDefinition)) : undefined
     const needsImpact = (row.origin === 'code' && nextDefinition === undefined)
       || (nextDefinition !== undefined && (row.canonicalHash !== nextHash || row.origin !== 'code'))
     if (!needsImpact) continue
@@ -1030,7 +1053,7 @@ export async function previewContentCodeReconciliation(
   for (const row of currentStatusRows) {
     const nextDefinition = nextStatuses.get(row.key)
     const current = resolvedStatusRow(row)
-    const nextHash = nextDefinition ? await canonicalContentMigrationHash(nextDefinition) : undefined
+    const nextHash = nextDefinition ? await canonicalContentMigrationHash(normalizeContentStatusDefinition(nextDefinition)) : undefined
     const needsImpact = (row.origin === 'code' && nextDefinition === undefined)
       || (nextDefinition !== undefined && (row.canonicalHash !== nextHash || row.origin !== 'code'))
     if (!needsImpact) continue
@@ -1159,6 +1182,8 @@ export async function applyContentCodeReconciliation(
     for (const [metric, count] of Object.entries(stored.affectedCounts)) affectedCounts[`status:${stored.key}:${metric}`] = count
   }
 
+  const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
+  validateCodeContentRoutes(currentTypeRows.map(resolvedTypeRow), next)
   for (const { stored, strategies } of verifiedTypeImpacts) {
     for (const statement of await planTypeStrategyWrites(db, stored.key, strategies, { codeTypes: next.types, codeStatuses: next.statuses })) {
       await db.execute(statement)
@@ -1172,7 +1197,6 @@ export async function applyContentCodeReconciliation(
     await db.execute(sql`UPDATE content_entries SET status = ${target.key}, status_definition_revision = ${revision} WHERE status = ${stored.key}`)
   }
 
-  const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
   const currentStatusRows = await __contentStatusInternals.statusRows(db)
   const { statements, changedKeys } = await planCodeRegistryWrites(currentTypeRows, currentStatusRows, next)
   for (const statement of statements) await db.execute(statement)
@@ -1273,7 +1297,7 @@ async function planCodeRegistryWrites(
 export const __contentCodeReconciliationInternals = Object.freeze({
   normalizedCodeSnapshot, resolvedTypeRow, resolvedStatusRow, typeImpactEvidence, statusCorpus,
   corpusEvidence, validateStrategies, typeStrategyCoverage, verifyBackups, planTypeStrategyWrites,
-  planCodeRegistryWrites, matchesStoredDefinitionHash,
+  planCodeRegistryWrites, matchesStoredDefinitionHash, validateCodeContentRoutes,
 })
 
 export interface ContentBackupEntrySnapshot {

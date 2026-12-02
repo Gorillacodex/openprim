@@ -18,6 +18,7 @@ import {
   applyContentTypeChange,
   contentBackupDestinationHash,
   previewContentCodeReconciliation,
+  readContentCodeRegistryVersion,
   previewContentStatusChange,
   previewContentTypeChange,
   restoreContentBackup,
@@ -382,7 +383,8 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
     types: Object.freeze([nextBook]),
     statuses: Object.freeze([nextDraft]),
   })
-  const expectedCurrentVersion = await canonicalContentMigrationHash({ types: [], statuses: [] })
+  const expectedCurrentVersion = await readContentCodeRegistryVersion(fixture.db, principal, authorization())
+  expect(expectedCurrentVersion).toBe(await canonicalContentMigrationHash({ types: [], statuses: [] }))
   const typeStrategies = Object.freeze({
     book: Object.freeze([
       { kind: 'mapStatus', mappings: { review: 'draft' } },

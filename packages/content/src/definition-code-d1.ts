@@ -174,6 +174,7 @@ async function observe(
   }
   const keys = [...typeKeys].sort()
   await scope.checkTypes(keys)
+  lifecycle.validateCodeContentRoutes([...existingTypes.values()], input.next)
   const newKeys = [
     ...input.next.types.filter(type => !existingTypes.has(type.key)).map(type => ['type', type.key]),
     ...input.next.statuses.filter(status => !registry.statuses.some(row => row.key === status.key)).map(status => ['status', status.key]),
