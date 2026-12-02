@@ -8,4 +8,4 @@ D1 preparation reads committed registry, parent, and term state. Its batch pins 
 
 The preparation can compose with other statements over the committed registry. A host that initializes new definitions, resolves references to other uncommitted creates, or applies publication transitions in the same batch needs a separate composition contract. A fresh create contribution cannot infer those future records.
 
-D1 contributions enforce the package's prepared statement and bound-value limits. Preflight duplicate slugs use the canonical typed conflict and the batch and database uniqueness guard races. Failed stale guards leave the whole native batch available for recovery by a new preparation.
+D1 contributions enforce the package's prepared statement and bound-value limits. Exact create replay compares the current body as its own bound value and compares the remaining entry data separately, so a valid maximum-size body can replay. Preflight duplicate slugs use the canonical typed conflict and the batch and database uniqueness guard races. Failed stale guards leave the whole native batch available for recovery by a new preparation.
