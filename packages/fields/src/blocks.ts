@@ -669,7 +669,7 @@ function hasPassword(fields: readonly import('./schema.js').AnyFieldDefinition[]
   }
   return false
 }
-async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyFieldDefinition[], input: unknown, context: FieldsContext, field: string): Promise<FieldValueMap> {
+async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyFieldDefinition[], input: unknown, context: FieldsContext, field: string, mode: 'block' | 'native-import' = 'block'): Promise<FieldValueMap> {
   const source = plainRecord(input, field), definitions = new Map(fields.map((definition) => [definition.key, definition])), output: Record<string, unknown> = {}
   for (const name of Object.keys(source)) if (!definitions.has(name)) throw new FieldsLifecycleError('validation', 'block value names an unknown field', `${field}.${name}`)
   const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
@@ -696,7 +696,7 @@ async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyF
       continue
     }
     if (definition.type === 'group') {
-      output[definition.key] = await validateBlockFieldMap((definition.settings as { fields: readonly import('./schema.js').AnyFieldDefinition[] }).fields, value, context, `${field}.${definition.key}`)
+      output[definition.key] = await validateBlockFieldMap((definition.settings as { fields: readonly import('./schema.js').AnyFieldDefinition[] }).fields, value, context, `${field}.${definition.key}`, mode)
       continue
     }
     if (definition.type === 'repeater') {
@@ -708,7 +708,7 @@ async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyF
         const row = plainRecord(value[index], `${field}.${definition.key}.${index}`), rowId = string(row.rowId, `${field}.${definition.key}.${index}.rowId`, 256)
         if (rowIds.has(rowId)) throw new FieldsLifecycleError('validation', 'repeater row id is duplicated', `${field}.${definition.key}.${index}.rowId`)
         rowIds.add(rowId)
-        rows.push(Object.freeze({ rowId, values: await validateBlockFieldMap(settings.fields, row.values, context, `${field}.${definition.key}.${index}.values`) }))
+        rows.push(Object.freeze({ rowId, values: await validateBlockFieldMap(settings.fields, row.values, context, `${field}.${definition.key}.${index}.values`, mode) }))
       }
       output[definition.key] = Object.freeze(rows)
       continue
@@ -724,17 +724,19 @@ async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyF
         rowIds.add(rowId)
         const layout = settings.layouts.find((candidate) => candidate.key === layoutKey)
         if (!layout) throw new FieldsLifecycleError('validation', 'flexible row references unknown layout', `${field}.${definition.key}.${index}.layoutKey`)
-        rows.push(Object.freeze({ rowId, layoutKey, values: await validateBlockFieldMap(layout.fields, row.values, context, `${field}.${definition.key}.${index}.values`) }))
+        rows.push(Object.freeze({ rowId, layoutKey, values: await validateBlockFieldMap(layout.fields, row.values, context, `${field}.${definition.key}.${index}.values`, mode) }))
       }
       output[definition.key] = Object.freeze(rows)
       continue
     }
     if (definition.type === 'clone') {
       if (!context.cloneResolver) throw new FieldsLifecycleError('capability-unavailable', 'clone resolver is required for block field validation')
-      output[definition.key] = await validateBlockFieldMap(context.cloneResolver.resolve(definition), value, context, `${field}.${definition.key}`)
+      output[definition.key] = await validateBlockFieldMap(context.cloneResolver.resolve(definition), value, context, `${field}.${definition.key}`, mode)
       continue
     }
-    output[definition.key] = await validateFieldValue(definition, value, registry, valueContext)
+    output[definition.key] = mode === 'native-import' && value === null && !definition.required
+      ? null
+      : await validateFieldValue(definition, value, registry, valueContext)
   }
   return Object.freeze(output) as FieldValueMap
 }

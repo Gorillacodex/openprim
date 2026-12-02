@@ -6,6 +6,7 @@ import { makePgHarness } from './pg-harness.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
 import { fieldsRuntimeMigrationSql } from './revisions.js'
 import { canonicalFieldGroupHash, fieldsSchema, type FieldGroup, type FieldsSchema } from './schema.js'
+import { exportFields, exportFieldsD1 } from './export.js'
 import type { EntityRef } from './model.js'
 import type { MediaFieldRef, TermFieldRef } from './values.js'
 import { createFieldTypeRegistry, type FieldsAuthorization, type FieldsContext, type FieldsPrincipal } from './types.js'
@@ -31,6 +32,7 @@ import {
   startFieldsImport,
   type FieldsExportManifest,
   type FieldsImportCommand,
+  type FieldsImportJournal,
   type FieldsImportLimits,
   type FieldsImportRemappers,
 } from './import.js'
@@ -58,6 +60,130 @@ async function emptyCodeRegistry(): Promise<CodeFieldsRegistrySnapshot> { const 
 const remappers: FieldsImportRemappers = Object.freeze({ entity: async (value:EntityRef) => value, user: async (id:string) => id, media: async (value:MediaFieldRef) => value, term: async (value:TermFieldRef) => value, reusableBlock: async (id:string) => id })
 function command(operationId:string,plan:{planId:string;manifestHash:string;scope:{tenantKey:string;entityTypes:readonly string[]}},journal?:{version:string;nextSection:string|null;nextOffset:number}):FieldsImportCommand{return Object.freeze({operationId,expectedPlanId:plan.planId,expectedManifestHash:plan.manifestHash,scope:plan.scope,expectedJournalVersion:journal?.version??null,expectedSection:(journal?.nextSection??null) as FieldsImportCommand['expectedSection'],expectedOffset:journal?.nextOffset??null})}
 async function manifest():Promise<FieldsExportManifest>{const canonicalHash=await canonicalFieldGroupHash(group);return Object.freeze({version:1,definitions:Object.freeze({groups:Object.freeze([group]),versions:Object.freeze([Object.freeze({groupKey:'profile',revision:1,canonicalHash,definition:group,createdAt:'2026-08-22T00:00:00.000Z',origin:'db' as const})]),optionsPages:Object.freeze([]),blocks:Object.freeze([]),blockVersions:Object.freeze([])}),entities:Object.freeze([Object.freeze({sourceRef:Object.freeze({entityType:'content',entityId:'entry-1'}),values:Object.freeze({profile:Object.freeze({title:'Imported title'})}),definitionVersions:Object.freeze({profile:1})})]),omissions:Object.freeze([])})}
+
+async function d1Fixture() {
+  const worker = new Miniflare({
+    modules: true, d1Databases: ['DB'],
+    script: 'export default { fetch() { return new Response(null) } }',
+  })
+  teardown = () => worker.dispose()
+  const binding = await worker.getD1Database('DB')
+  await binding.exec('CREATE TABLE field_values (id TEXT PRIMARY KEY); CREATE TABLE field_groups (id TEXT PRIMARY KEY);')
+  const statements = [...fieldsRecursiveEavForwardMigrationSql('d1'), ...fieldsRuntimeMigrationSql('d1')]
+  for (let index = 0; index < statements.length; index += 50) {
+    await binding.batch(statements.slice(index, index + 50).map((statement) => binding.prepare(statement)))
+  }
+  return createD1Client<FieldsSchema>(binding)
+}
+
+describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engine) => {
+  it('round-trips empty optional leaves and rejects malformed values before staging', async () => {
+    const d1 = engine === 'D1' ? await d1Fixture() : undefined
+    const pg = d1 ? undefined : (await fixture()).db
+    const db = d1 ?? pg!
+    const registry = createFieldTypeRegistry()
+    const code = await emptyCodeRegistry()
+    const auth = context()
+    const scope = { tenantKey: 'tenant-1', entityTypes: ['content'] }
+    const sourceRef = { entityType: 'content', entityId: 'entry-1' }
+    const selection = { entities: [sourceRef], includeOptions: true }
+    const original = await manifest()
+    const text = { key: 'text', name: 'text', label: 'Text', type: 'text', settings: {} } as const
+    const definition: FieldGroup = {
+      ...group,
+      fields: [
+        { ...text, key: 'required', name: 'required', required: true },
+        { key: 'nested', name: 'nested', label: 'Nested', type: 'group', settings: { fields: [
+          text,
+          { key: 'related', name: 'related', label: 'Related', type: 'relationship', settings: { return: 'ref' } },
+        ] } },
+        { key: 'items', name: 'items', label: 'Items', type: 'repeater', settings: { fields: [text] } },
+        { key: 'sections', name: 'sections', label: 'Sections', type: 'flexible', settings: {
+          layouts: [{ key: 'section', name: 'section', label: 'Section', fields: [text] }],
+        } },
+      ],
+    }
+    const definitionVersions = { profile: 1 }
+    const values = { profile: {
+      required: 'Required text',
+      nested: { text: null, related: null },
+      items: [{ rowId: 'row-1', values: { text: null } }],
+      sections: [{ rowId: 'row-2', layoutKey: 'section', values: { text: null } }],
+    } }
+    const definitions = {
+      ...original.definitions,
+      groups: [definition],
+      versions: [{ ...original.definitions.versions[0]!, definition, canonicalHash: await canonicalFieldGroupHash(definition) }],
+      optionsPages: [{ key: 'site', title: 'Site', readCapability: 'read', writeCapability: 'write', manageCapability: 'manage' }],
+    }
+
+    async function start(inputValues: Readonly<Record<string, Readonly<Record<string, unknown>>>>) {
+      const input = { ...original, definitions, entities: [{ sourceRef, values: inputValues, definitionVersions }],
+        options: [{ pageKey: 'site', values, definitionVersions, revision: 1 }] }
+      const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(input)), limits, registry)
+      const plan = d1 ? await planFieldsImportD1(d1, scope, parsed, 'replaceMapped', remappers, registry, code, auth)
+        : await planFieldsImport(pg!, scope, parsed, 'replaceMapped', remappers, registry, code, auth)
+      const staging = { hostSessionId: crypto.randomUUID(), visibility: 'hiddenUntilPublish' } as const
+      const startCommand = command(`start:${staging.hostSessionId}`, plan)
+      if (d1) {
+        const contribution = await prepareStartFieldsImportD1(d1, plan, staging, startCommand, registry, code, auth)
+        await d1.batch(contribution.items)
+        return { plan, journal: contribution.result }
+      }
+      const journal = await pg!.transaction((tx) => startFieldsImport(tx, plan, staging, startCommand, registry, code, auth))
+      return { plan, journal }
+    }
+
+    async function resume(plan: Awaited<ReturnType<typeof start>>['plan'], journal: FieldsImportJournal) {
+      const next = command(`resume:${journal.importId}:${journal.version}`, plan, journal)
+      if (d1) {
+        const contribution = await prepareResumeFieldsImportD1(d1, journal.importId, 10, next, registry, code, auth)
+        await d1.batch(contribution.items)
+        return contribution.result
+      }
+      return pg!.transaction((tx) => resumeFieldsImport(tx, journal.importId, 10, next, registry, code, auth))
+    }
+
+    const invalid = [
+      [{ ...values.profile, nested: { text: 42 } }, { name: 'FieldValidationError' }],
+      [{ ...values.profile, required: null }, { name: 'FieldValidationError' }],
+      [{ ...values.profile, required: undefined }, { code: 'validation', field: 'import.content.entry-1.profile.required' }],
+      [{ ...values.profile, nested: null }, { code: 'validation', field: 'import.content.entry-1.profile.nested' }],
+      [{ ...values.profile, items: null }, { code: 'validation', field: 'import.content.entry-1.profile.items' }],
+      [{ ...values.profile, sections: null }, { code: 'validation', field: 'import.content.entry-1.profile.sections' }],
+    ] as const
+    for (const [input, error] of invalid) {
+      const started = await start({ profile: input })
+      let journal = started.journal
+      while (journal.nextSection !== 'entities' && journal.state !== 'staged') journal = await resume(started.plan, journal)
+      expect(journal.nextSection).toBe('entities')
+      await expect(resume(started.plan, journal)).rejects.toMatchObject(error)
+      const rows = await db.execute(sql`SELECT COUNT(*) AS count FROM fields_import_staging
+        WHERE host_session_id = ${journal.importId} AND section = 'entities'`)
+      expect(Number(firstRow<{ count: number }>(rows).count)).toBe(0)
+    }
+
+    const started = await start(values)
+    let journal = started.journal
+    while (journal.state !== 'staged') journal = await resume(started.plan, journal)
+    const read = d1 ? exportFieldsD1 : exportFields
+    const hidden = await read(db, selection, auth)
+    expect(hidden.entities).toEqual([{ sourceRef, values: {}, definitionVersions: {} }])
+    expect(hidden.options ?? []).toEqual([])
+    const publishCommand = command(`publish:${journal.importId}`, started.plan, journal)
+    if (d1) {
+      const contribution = await preparePublishFieldsImportD1(d1, journal.importId, publishCommand, registry, code, auth)
+      await d1.batch(contribution.items)
+      expect(contribution.result.state).toBe('published')
+    } else {
+      const published = await pg!.transaction((tx) => publishFieldsImport(tx, journal.importId, publishCommand, registry, code, auth))
+      expect(published.state).toBe('published')
+    }
+    const exported = await read(db, selection, auth)
+    expect(exported.entities).toEqual([expect.objectContaining({ sourceRef, values })])
+    expect(exported.options).toEqual([expect.objectContaining({ pageKey: 'site', values })])
+  })
+})
 
 describe('fields staged import',()=>{
   it('pins the authorized parent-revision mapping in the portable plan', async () => {

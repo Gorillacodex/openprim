@@ -363,7 +363,7 @@ function mappingKey(kind:string,value:string):string{return `${kind}:${value}`}
 function hashUuid(hex:string):string{const clean=hex.slice(0,32).padEnd(32,'0').split('');clean[12]='4';clean[16]=(['8','9','a','b'][Number.parseInt(clean[16]??'0',16)%4])!;const value=clean.join('');return `${value.slice(0,8)}-${value.slice(8,12)}-${value.slice(12,16)}-${value.slice(16,20)}-${value.slice(20,32)}`}
 async function deterministicRevisionId(manifestHash:string,sourceRevisionKey:string):Promise<string>{return hashUuid(await fieldsRequestHash({kind:'fields-import-revision',manifestHash,sourceRevisionKey}))}
 
-async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unknown>>,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string):Promise<Readonly<Record<string,unknown>>>{
+async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unknown>>,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string,preserveEmptyLeaves:boolean):Promise<Readonly<Record<string,unknown>>>{
   const out:Record<string,unknown>={...input}
   const remapFields=async(definitions:readonly AnyFieldDefinition[],source:Record<string,unknown>,target:Record<string,unknown>,path:string):Promise<void>=>{
     for(const definition of definitions){
@@ -373,7 +373,7 @@ async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unkno
       if(definition.type==='group'&&value&&typeof value==='object'&&!Array.isArray(value)){const child={...(value as Record<string,unknown>)};await remapFields((definition.settings as {fields:readonly AnyFieldDefinition[]}).fields,value as Record<string,unknown>,child,fieldPathValue);target[definition.key]=Object.freeze(child);continue}
       if(definition.type==='repeater'&&Array.isArray(value)){const rows=[];for(const [index,rowRaw] of value.entries()){const row=plain(rowRaw,`${fieldPathValue}.${index}`),values=plain(row.values,`${fieldPathValue}.${index}.values`),mapped={...values};await remapFields((definition.settings as {fields:readonly AnyFieldDefinition[]}).fields,values,mapped,`${fieldPathValue}.${index}.values`);rows.push(Object.freeze({...row,values:Object.freeze(mapped)}))}target[definition.key]=Object.freeze(rows);continue}
       if(definition.type==='flexible'&&Array.isArray(value)){const rows=[];for(const [index,rowRaw] of value.entries()){const row=plain(rowRaw,`${fieldPathValue}.${index}`),layout=(definition.settings as {layouts:readonly {key:string;fields:readonly AnyFieldDefinition[]}[]}).layouts.find((item)=>item.key===row.layoutKey);if(!layout)fail('validation',`unknown flexible layout at ${fieldPathValue}.${index}`);const values=plain(row.values,`${fieldPathValue}.${index}.values`),mapped={...values};await remapFields(layout.fields,values,mapped,`${fieldPathValue}.${index}.values`);rows.push(Object.freeze({...row,values:Object.freeze(mapped)}))}target[definition.key]=Object.freeze(rows);continue}
-      if(definition.type==='clone')continue
+      if(definition.type==='clone'||(preserveEmptyLeaves&&value===null&&!definition.required))continue
       if(definition.type==='entity'||definition.type==='entityLink'){
         if(value===null){target[definition.key]=null;continue}
         const sourceRef=ref(value,fieldPathValue),mapped=await remappers.entity(sourceRef)
@@ -401,9 +401,9 @@ async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unkno
   await remapFields(group.fields,input,out,group.key)
   return Object.freeze(out)
 }
-async function remapEntityValues(values:EntityFieldValueMap,versions:Readonly<Record<string,number>>,manifest:FieldsExportManifest,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string):Promise<EntityFieldValueMap>{
+async function remapEntityValues(values:EntityFieldValueMap,versions:Readonly<Record<string,number>>,manifest:FieldsExportManifest,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string,preserveEmptyLeaves=false):Promise<EntityFieldValueMap>{
   const out:Record<string,Readonly<Record<string,unknown>>>={}
-  for(const [groupKey,map] of Object.entries(values)){const revision=versions[groupKey];if(!revision)fail('validation',`missing pinned version for ${groupKey}`);const definition=manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===revision)?.definition;if(!definition)fail('integrity',`missing manifest definition ${groupKey}@${revision}`);out[groupKey]=await remapFieldMap(definition,map,remappers,mappings,conflicts,sourceKeyValue)}
+  for(const [groupKey,map] of Object.entries(values)){const revision=versions[groupKey];if(!revision)fail('validation',`missing pinned version for ${groupKey}`);const definition=manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===revision)?.definition;if(!definition)fail('integrity',`missing manifest definition ${groupKey}@${revision}`);out[groupKey]=await remapFieldMap(definition,map,remappers,mappings,conflicts,sourceKeyValue,preserveEmptyLeaves)}
   return Object.freeze(out)
 }
 async function remapBlockReusableIds(document:BlockDocument,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string):Promise<BlockDocument>{
@@ -454,7 +454,7 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
     if(!scope.entityTypes.includes(mapped.entityType))fail('access-denied','mapped entity falls outside import scope')
     await assertFieldsAuthorized(context,'write',mapped)
     mappings[mappingKey('entity',sourceKey(item.sourceRef))]=sourceKey(mapped)
-    entityOut.push(Object.freeze({sourceRef:mapped,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,sourceKey(item.sourceRef)),definitionVersions:item.definitionVersions}))
+    entityOut.push(Object.freeze({sourceRef:mapped,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,sourceKey(item.sourceRef),true),definitionVersions:item.definitionVersions}))
   }
   const revisionOut:FieldsRevisionExport[]=[]
   for (const item of parsed.manifest.revisions ?? []) {
@@ -479,7 +479,7 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
     }))
   }
   const optionOut:NonNullable<FieldsExportManifest['options']>[number][]=[]
-  for(const item of parsed.manifest.options??[]){await assertFieldsAuthorized(context,'write',{entityType:'options',entityId:item.pageKey});optionOut.push(Object.freeze({...item,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,`options:${item.pageKey}`)}))}
+  for(const item of parsed.manifest.options??[]){await assertFieldsAuthorized(context,'write',{entityType:'options',entityId:item.pageKey});optionOut.push(Object.freeze({...item,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,`options:${item.pageKey}`,true)}))}
   const blockOut:NonNullable<FieldsExportManifest['blockDocuments']>[number][]=[]
   for(const item of parsed.manifest.blockDocuments??[]){const mapped=await remappers.entity(item.sourceRef);if(!mapped){conflicts.push(Object.freeze({section:'blockDocuments',sourceKey:sourceKey(item.sourceRef),kind:'missingDependency'}));continue}if(!scope.entityTypes.includes(mapped.entityType))fail('access-denied','mapped block document falls outside import scope');await assertFieldsAuthorized(context,'write',mapped);blockOut.push(Object.freeze({...item,sourceRef:mapped,document:await remapBlockReusableIds(item.document,remappers,mappings,conflicts,sourceKey(item.sourceRef))}))}
 
@@ -1018,7 +1018,7 @@ function filterWritableValues(fields:readonly AnyFieldDefinition[],input:Readonl
 async function writeImportedGroupValues(tx:FieldsTransaction,plan:FieldsImportPlan,refValue:EntityRef,groupKey:string,sourceRevision:number,values:Readonly<Record<string,unknown>>,sessionId:string,registry:FieldTypeRegistry,context:FieldsContext):Promise<void>{
   const source=plan.manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===sourceRevision);if(!source)fail('integrity',`missing source group definition ${groupKey}@${sourceRevision}`)
   const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),group=source.definition,writable=importWritableGroup(group),filtered=filterWritableValues(group.fields,values),runtimeContext=Object.freeze({...context,fieldTypeRegistry:registry})
-  const validated=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext as FieldsContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`)
+  const validated=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext as FieldsContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`,'native-import')
   const existing=await execRows<Record<string,unknown>>(tx,sql`SELECT node_id AS "nodeId",path,parent_node_id AS "parentNodeId",field_key AS "fieldKey" FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey} ORDER BY path`),byPath=new Map(existing.map((row)=>[String(row.path),String(row.nodeId)])),byId=new Map(existing.map((row)=>[String(row.nodeId),row])),protectedIds=new Set<string>(),sensitiveKeys=sensitiveFieldKeys(group.fields)
   for(const row of existing)if(sensitiveKeys.has(String(row.fieldKey))){let cursor:Record<string,unknown>|undefined=row;while(cursor){const id=String(cursor.nodeId);if(protectedIds.has(id))break;protectedIds.add(id);const parentId:unknown=cursor.parentNodeId;cursor=parentId===null||parentId===undefined?undefined:byId.get(String(parentId))}}
   if(protectedIds.size){const ids=[...protectedIds];await tx.execute(sql`UPDATE field_value_nodes SET definition_revision=${destinationRevision},host_session_id=${sessionId},updated_at=${new Date().toISOString()} WHERE node_id IN (${sql.join(ids.map((id)=>sql`${id}`),sql`, `)})`);await tx.execute(sql`DELETE FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey} AND node_id NOT IN (${sql.join(ids.map((id)=>sql`${id}`),sql`, `)})`)}else await tx.execute(sql`DELETE FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey}`)
@@ -1088,7 +1088,7 @@ async function normalizeStagedForPublish(tx:FieldsReader,plan:FieldsImportPlan,i
   const after=plain(item.after,'staged.after')
   if(item.kind==='entity'||item.kind==='optionsValues'){
     const values=plain(after.values,'staged.values'),versions=revisionsMap(after.definitionVersions,'staged.definitionVersions'),normalized:Record<string,unknown>={},refValue=item.kind==='entity'?ref(after.sourceRef,'staged.entity.sourceRef'):{entityType:'options',entityId:boundedString(after.pageKey,'staged.options.pageKey',128)},runtimeContext=Object.freeze({...context,fieldTypeRegistry:registry}) as FieldsContext
-    for(const [groupKey,value] of Object.entries(values)){const revision=versions[groupKey],source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===revision);if(!revision||!source)fail('integrity',`missing source group definition ${groupKey}`);const writable=importWritableGroup(source.definition),filtered=filterWritableValues(source.definition.fields,plain(value,`staged.values.${groupKey}`));normalized[groupKey]=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`)}
+    for(const [groupKey,value] of Object.entries(values)){const revision=versions[groupKey],source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===revision);if(!revision||!source)fail('integrity',`missing source group definition ${groupKey}`);const writable=importWritableGroup(source.definition),filtered=filterWritableValues(source.definition.fields,plain(value,`staged.values.${groupKey}`));normalized[groupKey]=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`,'native-import')}
     return Object.freeze({...item,after:snapshotStorage({...after,values:Object.freeze(normalized)},'staged.normalized')})
   }
   if(item.kind==='revision'&&after.blockDocument!==undefined){const parsed=blockDocument(after.blockDocument,DEFAULT_IMPORT_LIMITS,'staged.revision.blockDocument'),document=pinsMapped?parsed:remapBlockPins(plan,parsed),serialized=await validateImportedBlockDocument(tx,document,registry,codeRegistry,context);return Object.freeze({...item,after:snapshotStorage({...after,blockDocument:JSON.parse(serialized)},'staged.normalized')})}
