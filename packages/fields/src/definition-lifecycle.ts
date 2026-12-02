@@ -201,7 +201,7 @@ type FieldsReceiptInput = {
   result: FieldStorageValue
 }
 
-function fieldsReceiptWrite(input: FieldsReceiptInput) {
+export function fieldsReceiptWrite(input: FieldsReceiptInput) {
   return sql`INSERT INTO fields_operation_receipts (operation_id, kind, principal_scope, request_hash, result, created_at)
     VALUES (${input.operationId}, ${input.kind}, ${principalScope(input.context)}, ${input.requestHash},
       ${JSON.stringify(input.result)}, ${new Date().toISOString()})`
