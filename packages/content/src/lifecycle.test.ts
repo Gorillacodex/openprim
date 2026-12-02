@@ -156,6 +156,35 @@ describe('content lifecycle',()=>{
   },90_000)
 
 
+  it('advances the optimistic entry version on password set and clear even when the clock is behind', async () => {
+    const fx = await lifecycleFixture()
+    try {
+      const deps = writeDeps()
+      const created = await fx.db.transaction(tx => createContentEntry(tx, {
+        operationId: 'password:version:create', slug: 'password-version', type: 'book', title: 'Password version', body: '',
+      }, admin, deps))
+      const expected = new Date('2099-01-01T00:00:00.000Z')
+      await fx.db.execute(sql`UPDATE content_entries SET updated_at = ${expected.toISOString()} WHERE id = ${created.id}`)
+      const passwordDeps = { passwords: passwordAdapter, outbox: deps.outbox }
+      const protectedEntry = await fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'set', password: 'test-password', operationId: 'password:version:set', expectedUpdatedAt: expected,
+      }, admin, passwordDeps))
+      expect(protectedEntry.updatedAt.getTime()).toBe(expected.getTime() + 1)
+
+      await expect(fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'clear', operationId: 'password:version:stale', expectedUpdatedAt: expected,
+      }, admin, passwordDeps))).rejects.toMatchObject({ code: 'stale-version' })
+
+      const cleared = await fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'clear', operationId: 'password:version:clear', expectedUpdatedAt: protectedEntry.updatedAt,
+      }, admin, passwordDeps))
+      expect(cleared.updatedAt.getTime()).toBe(expected.getTime() + 2)
+      expect(cleared.passwordProtected).toBe(false)
+    } finally {
+      await fx.stop()
+    }
+  }, 90_000)
+
   it('rejects plain database handles and rolls back mutation/revision/outbox together',async()=>{
     const fx=await lifecycleFixture()
     try{
