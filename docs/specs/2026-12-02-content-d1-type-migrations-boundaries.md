@@ -1,0 +1,9 @@
+# Guarded content type migrations on D1
+
+Type previews capture the complete referenced content projection and all source taxonomy assignments required by narrowing. Apply repeats current keyed authority against the preview policy and rejects unhandled incompatibilities before preparing mutations. The host grants type-wide migration authority when authorizing an operation that affects the corpus.
+
+Native apply supports explicit deactivation, status mapping, hierarchy flattening, taxonomy detachment, dormant feature retention, and backed purge of the Content-owned excerpt, featured media, page attributes, and post format columns. Mapping targets are distinct active statuses accepted by the updated type and retain the source publication and scheduling semantics. The target must have its current immutable revision. Multiple mappings apply to the original source statuses simultaneously. Flattening clears parent references. Taxonomy detachment deletes selected assignments only for the edited type. Deactivation and retention preserve the existing data.
+
+Purge requires an exact immutable backup manifest. Its ID, scope hash, corpus version and hash, complete typed item counts, and byte count are verified before any write. A D1 backup verifier reads the manifest through the same captured read capability so stored backup evidence also has a commit guard. An effect failure rolls back migrated data, definition revision, receipt, and audit. Exact replay checks current authority and returns the recorded result without reapplying strategies.
+
+Type reassignment requires complete target route, hierarchy, status, field and taxonomy compatibility. Its native application needs a separate cross-boundary contribution. Backups for features owned by a sibling primitive need prepared storage contributions from that owner.
