@@ -188,6 +188,7 @@ export {
 } from './hierarchy.js'
 export {
   createContentEntry,
+  prepareCreateContentEntryD1,
   prepareContentRevisionD1,
   prepareContentCommandD1,
   prepareRestoreContentRevisionD1,
@@ -209,6 +210,9 @@ export {
   restoreContentAutosave,
   ContentLifecycleError,
   type ContentLifecycleErrorCode,
+  type ContentCreateEntryInput,
+  type ContentD1CreateDependencies,
+  type ContentD1CreateResult,
   type ContentD1RevisionContributionResult,
   type ContentD1CommandInput,
   type ContentD1CommandResult,

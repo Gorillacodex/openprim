@@ -59,6 +59,7 @@ describe('@openprim/content public barrel', () => {
       'preparePermanentContentDelete',
       'ContentHierarchyError',
       'createContentEntry',
+      'prepareCreateContentEntryD1',
       'updateContentEntry',
       'transitionContent',
       'trashContent',

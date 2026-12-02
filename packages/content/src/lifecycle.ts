@@ -339,8 +339,8 @@ async function replaceTerms(tx: ContentTransaction, entryId: string, termIds: re
   await tx.execute(sql`DELETE FROM content_entry_terms WHERE entry_id = ${entryId}`)
   for (const termId of termIds) await tx.execute(sql`INSERT INTO content_entry_terms (entry_id, term_id) VALUES (${entryId}, ${termId})`)
 }
-async function initialStatus(tx: ContentTransaction, type: ResolvedContentType): Promise<ResolvedContentStatus> {
-  const statuses = (await resolveContentStatuses(tx)).filter((status) => status.active && (type.statusKeys === undefined || type.statusKeys.includes(status.key)))
+function initialStatus(type: ResolvedContentType, registry: readonly ResolvedContentStatus[]): ResolvedContentStatus {
+  const statuses = registry.filter((status) => status.active && (type.statusKeys === undefined || type.statusKeys.includes(status.key)))
   const found = statuses.find((status) => status.key === 'draft') ?? statuses.find((status) => !status.published && !status.internal) ?? statuses[0]
   if (!found) throw new ContentLifecycleError('integrity', 'content type has no active status')
   return found
@@ -667,37 +667,111 @@ function updateContentSql(proposed: ContentEntry, expectedUpdatedAt: Date): SQL 
     WHERE id = ${proposed.id} AND updated_at = ${expectedUpdatedAt.toISOString()} RETURNING id`
 }
 
-export async function createContentEntry(
-  tx: ContentTransaction,
-  input: ContentWriteInput & { operationId: string },
+export type ContentCreateEntryInput = ContentWriteInput & { operationId: string }
+
+async function normalizeContentCreate(
+  db: ContentLifecycleReader,
+  input: ContentCreateEntryInput,
   principal: ContentPrincipal,
-  deps: ContentWriteDependencies,
-): Promise<ContentEntry> {
-  assertActiveContentTransaction(tx)
+  deps: Omit<ContentWriteDependencies, 'outbox'>,
+  validation?: ContentWriteValidation,
+) {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new ContentLifecycleError('validation', 'input must be an object')
+  }
   const operationId = nonEmptyString(input.operationId, 'operationId', 256)
   const typeKey = nonEmptyString(input.type, 'type', 128)
   let type: ResolvedContentType
-  try { type = await resolveContentType(tx, typeKey) } catch { throw new ContentLifecycleError('access-denied', 'content type is unavailable') }
-  assertTypeActive(type)
-  authorizeContentAction({ principal, type, operation: 'create' })
-  const { operationId: _operationId, ...writeInput } = input
-  const normalized = await normalizeWrite(tx, type, writeInput, deps, principal, 'create')
-  const hash = await requestHash({ typeKey, input: normalized })
-  const replay = await readReceipt(tx, operationId)
-  if (replay) {
-    const entry = await replayEntry(tx, replay, hash, principal)
-    if (!entry) throw new ContentLifecycleError('operation-conflict', 'recorded create result is no longer available')
-    return entry
+  try {
+    type = await resolveContentType(db, typeKey)
+    assertTypeActive(type)
+    authorizeContentAction({ principal, type, operation: 'create' })
+  } catch {
+    throw new ContentLifecycleError('access-denied', 'content type is unavailable')
   }
-  const status = await initialStatus(tx, type)
+  const { operationId: _operationId, ...writeInput } = input
+  let normalized: NormalizedWrite
+  try {
+    normalized = await normalizeWrite(db, type, writeInput, deps, principal, 'create', undefined, validation)
+  } catch (error) {
+    if (error instanceof ContentHierarchyError && error.code === 'invalid-parent') throw unavailableCreateParent()
+    throw error
+  }
+  const hash = await requestHash({ typeKey, input: normalized })
+  return { operationId, type, normalized, hash }
+}
+
+interface CreateParent extends Record<string, unknown> {
+  id: string
+  type: string
+  status: string
+  visibility: ContentVisibility
+  author: string
+  updatedAt: string | Date
+  deletedAt: string | Date | null
+  typeDefinitionRevision: number | string
+  statusDefinitionRevision: number | string
+}
+
+function createParentQuery(parentId: string): SQL {
+  return sql`SELECT id, type, status, visibility, author, updated_at AS "updatedAt", deleted_at AS "deletedAt",
+    type_definition_revision AS "typeDefinitionRevision", status_definition_revision AS "statusDefinitionRevision"
+    FROM content_entries WHERE id = ${parentId}`
+}
+
+function unavailableCreateParent(): ContentHierarchyError {
+  return new ContentHierarchyError('invalid-parent', 'parent is unavailable or belongs to another active hierarchy')
+}
+
+function authorizeCreateParent(
+  parent: CreateParent | undefined,
+  type: ResolvedContentType,
+  statuses: readonly ResolvedContentStatus[],
+  principal: ContentPrincipal,
+): asserts parent is CreateParent {
+  const status = statuses.find((candidate) => candidate.key === parent?.status)
+  if (!parent || parent.type !== type.key || parent.deletedAt !== null || parent.status === 'trashed'
+    || Number(parent.typeDefinitionRevision) !== type.revision || !status?.active
+    || Number(parent.statusDefinitionRevision) !== status.revision
+    || (parent.visibility === 'members' && !principal.member)) throw unavailableCreateParent()
+  try {
+    authorizeContentAction({ principal, type, status, operation: 'read', entry: parent })
+  } catch {
+    throw unavailableCreateParent()
+  }
+}
+
+function authorizeCreateReplay(
+  entry: ContentEntry | undefined,
+  type: ResolvedContentType,
+  statuses: readonly ResolvedContentStatus[],
+  principal: ContentPrincipal,
+): asserts entry is ContentEntry {
+  const status = statuses.find((candidate) => candidate.key === entry?.status)
+  if (!entry || entry.type !== type.key || entry.typeDefinitionRevision !== type.revision
+    || entry.deletedAt !== null || entry.status === 'trashed' || !status?.active
+    || entry.statusDefinitionRevision !== status.revision || (entry.visibility === 'members' && !principal.member)) {
+    throw new ContentLifecycleError('access-denied', 'content is unavailable')
+  }
+  try {
+    authorizeContentAction({ principal, type, status, entry, operation: entry.passwordProtected ? 'readProtected' : 'read' })
+  } catch {
+    throw new ContentLifecycleError('access-denied', 'content is unavailable')
+  }
+}
+
+function proposedContentCreate(
+  type: ResolvedContentType,
+  status: ResolvedContentStatus,
+  normalized: NormalizedWrite,
+  termRefs: TermRef[],
+  principal: ContentPrincipal,
+): ContentEntry {
   const now = new Date()
-  const id = crypto.randomUUID()
-  const termIds = normalized.termIds ?? []
-  const termRefs = await termRefsByIds(tx, termIds)
-  const proposed: ContentEntry = Object.freeze({
-    id, slug: normalized.slug, type: type.key, title: normalized.title, body: normalized.body,
+  return Object.freeze({
+    id: crypto.randomUUID(), slug: normalized.slug, type: type.key, title: normalized.title, body: normalized.body,
     status: status.key, visibility: normalized.visibility ?? 'public', publishedAt: null,
-    author: normalized.author ?? principal.id, terms: termRefs, createdAt: now, updatedAt: now,
+    author: normalized.author ?? principal.id, terms: Object.freeze([...termRefs]) as TermRef[], createdAt: now, updatedAt: now,
     parentId: normalized.parentId ?? null, menuOrder: normalized.menuOrder ?? 0,
     templateKey: normalized.templateKey ?? null, excerpt: normalized.excerpt ?? '',
     featuredMedia: normalized.featuredMedia ?? null, commentStatus: normalized.commentStatus ?? 'open',
@@ -705,26 +779,57 @@ export async function createContentEntry(
     format: normalized.format ?? null, deletedAt: null, lastEditedBy: principal.id,
     typeDefinitionRevision: type.revision, statusDefinitionRevision: status.revision,
   })
+}
+
+function insertContentSql(proposed: ContentEntry): SQL {
+  return sql`INSERT INTO content_entries
+    (id, slug, type, title, body, status, visibility, published_at, author, created_at, updated_at,
+     parent_id, menu_order, template_key, excerpt, featured_media, comment_status, ping_status, sticky,
+     format, deleted_at, last_edited_by, type_definition_revision, status_definition_revision)
+    VALUES (${proposed.id}, ${proposed.slug}, ${proposed.type}, ${proposed.title}, ${proposed.body}, ${proposed.status},
+     ${proposed.visibility}, NULL, ${proposed.author}, ${proposed.createdAt.toISOString()}, ${proposed.updatedAt.toISOString()},
+     ${proposed.parentId}, ${proposed.menuOrder}, ${proposed.templateKey}, ${proposed.excerpt},
+     ${proposed.featuredMedia === null ? null : JSON.stringify(proposed.featuredMedia)},
+     ${proposed.commentStatus}, ${proposed.pingStatus}, ${proposed.sticky}, ${proposed.format}, NULL,
+     ${proposed.lastEditedBy}, ${proposed.typeDefinitionRevision}, ${proposed.statusDefinitionRevision})`
+}
+
+export async function createContentEntry(
+  tx: ContentTransaction,
+  input: ContentCreateEntryInput,
+  principal: ContentPrincipal,
+  deps: ContentWriteDependencies,
+): Promise<ContentEntry> {
+  assertActiveContentTransaction(tx)
+  const { operationId, type, normalized, hash } = await normalizeContentCreate(tx, input, principal, deps)
+  const statuses = await resolveContentStatuses(tx)
+  if (normalized.parentId) {
+    const [parent] = await tx.execute<CreateParent>(sql`${createParentQuery(normalized.parentId)} FOR SHARE`)
+    authorizeCreateParent(parent, type, statuses, principal)
+  }
+  const replay = await readReceipt(tx, operationId)
+  if (replay) {
+    const entry = await replayEntry(tx, replay, hash, principal)
+    authorizeCreateReplay(entry, type, statuses, principal)
+    return entry
+  }
+  const status = initialStatus(type, statuses)
+  const termIds = normalized.termIds ?? []
+  const termRefs = await termRefsByIds(tx, termIds)
+  const proposed = proposedContentCreate(type, status, normalized, termRefs, principal)
   const ctx = mutationContext(operationId, principal, type, null, proposed)
   await runValidateHooks(deps.hooks, ctx)
   await runBeforeCommit(deps.hooks, ctx)
   try {
-    await tx.execute(sql`INSERT INTO content_entries
-      (id, slug, type, title, body, status, visibility, published_at, author, created_at, updated_at,
-       parent_id, menu_order, template_key, excerpt, featured_media, comment_status, ping_status, sticky,
-       format, deleted_at, last_edited_by, type_definition_revision, status_definition_revision)
-      VALUES (${id}, ${proposed.slug}, ${proposed.type}, ${proposed.title}, ${proposed.body}, ${proposed.status}, ${proposed.visibility}, NULL,
-       ${proposed.author}, ${now.toISOString()}, ${now.toISOString()}, ${proposed.parentId}, ${proposed.menuOrder}, ${proposed.templateKey}, ${proposed.excerpt},
-       ${proposed.featuredMedia === null ? null : JSON.stringify(proposed.featuredMedia)}, ${proposed.commentStatus}, ${proposed.pingStatus}, ${proposed.sticky},
-       ${proposed.format}, NULL, ${principal.id}, ${type.revision}, ${status.revision})`)
+    await tx.execute(insertContentSql(proposed))
   } catch (error) {
     if (isUniqueViolation(error)) throw new ContentLifecycleError('conflict', 'slug already exists for this content type', 'slug')
     throw error
   }
-  await replaceTerms(tx, id, termIds)
-  await writeReceipt(tx, { operationId, kind: 'content:create', entryId: id, requestHash: hash, principal, result: { id } })
-  await enqueue(tx, deps.outbox, operationId, 'written', id, now)
-  return (await readEntry(tx, id))!
+  await replaceTerms(tx, proposed.id, termIds)
+  await writeReceipt(tx, { operationId, kind: 'content:create', entryId: proposed.id, requestHash: hash, principal, result: { id: proposed.id } })
+  await enqueue(tx, deps.outbox, operationId, 'written', proposed.id, proposed.createdAt)
+  return (await readEntry(tx, proposed.id))!
 }
 
 export async function updateContentEntry(
@@ -1244,13 +1349,21 @@ export interface ContentD1CommandInput {
   readonly action?: 'trash' | 'restore'
 }
 
-export interface ContentD1CommandDependencies extends Omit<ContentWriteDependencies, 'outbox'>, ContentD1PermanentDeleteDependencies {
-  readonly rules?: readonly ContentTransitionRule[]
+export interface ContentD1CreateDependencies extends Omit<ContentWriteDependencies, 'outbox'>, ContentD1PermanentDeleteDependencies {
   /** Contribute a current-state guard for host-owned author, media, or role authority. */
   prepareAuthority?(
     db: Pick<D1Client, 'prepare'>,
     context: ContentMutationContext,
   ): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+}
+
+export interface ContentD1CreateResult {
+  readonly entry: ContentEntry
+  readonly replayed: boolean
+}
+
+export interface ContentD1CommandDependencies extends ContentD1CreateDependencies {
+  readonly rules?: readonly ContentTransitionRule[]
 }
 
 export interface ContentD1CommandResult {
@@ -1330,6 +1443,121 @@ function d1ContentWriteValidation(db: D1ContentPreparationClient): {
       },
     },
   }
+}
+
+function assertD1CreateBodyBound(body: unknown): void {
+  if (typeof body === 'string'
+    && (body.length > MAX_D1_CONTENT_BIND_BYTES || new TextEncoder().encode(body).byteLength > MAX_D1_CONTENT_BIND_BYTES)) {
+    throw new ContentLifecycleError('validation', 'content body exceeds the D1 bound-value limit', 'body')
+  }
+}
+
+/** Prepare a canonical create for one host-owned native D1 batch. */
+export async function prepareCreateContentEntryD1(
+  db: D1ContentPreparationClient,
+  input: ContentCreateEntryInput,
+  principal: ContentPrincipal,
+  deps: ContentD1CreateDependencies,
+): Promise<D1PreparedContribution<ContentD1CreateResult>> {
+  if (typeof deps?.prepareEffects !== 'function') {
+    throw new ContentLifecycleError('capability-unavailable', 'D1 creation requires host-owned prepared effects')
+  }
+  assertD1CreateBodyBound(input?.body)
+  const write = d1ContentWriteValidation(db)
+  const { operationId, type, normalized, hash } = await normalizeContentCreate(db, input, principal, deps, write.validation)
+  assertD1CreateBodyBound(normalized.body)
+  const statuses = await resolveContentStatuses(db)
+  const pins = [d1CommandPin('type', type), ...statuses.map(status => d1CommandPin('status', status))]
+  boundedD1ContentJson(pins)
+  const checks = [
+    d1ContentDefinitionGuard(pins),
+    sql`(SELECT COUNT(*) FROM content_status_definitions) = ${statuses.length}`,
+    ...write.checks,
+  ]
+  if (normalized.parentId) {
+    const query = createParentQuery(normalized.parentId)
+    const [parent] = await db.execute<CreateParent>(query)
+    authorizeCreateParent(parent, type, statuses, principal)
+    const parentEvidence = sql`SELECT json_array(id, type, status, visibility, author, "updatedAt", "deletedAt",
+      "typeDefinitionRevision", "statusDefinitionRevision") AS evidence FROM (${query})`
+    checks.push(d1EvidenceMatches(parentEvidence, [JSON.stringify([
+      parent.id, parent.type, parent.status, parent.visibility, parent.author, parent.updatedAt, parent.deletedAt,
+      parent.typeDefinitionRevision, parent.statusDefinitionRevision,
+    ])]))
+  }
+
+  const preparedDb = Object.freeze({ prepare: db.prepare.bind(db) })
+  const externalAuthority = normalized.author !== undefined || Boolean(normalized.featuredMedia)
+  async function hostAuthority(ctx: ContentMutationContext): Promise<readonly D1BatchItem[]> {
+    const guards = await deps.prepareAuthority?.(preparedDb, ctx) ?? []
+    if (!Array.isArray(guards) || (externalAuthority && guards.length === 0) || guards.length >= MAX_D1_CONTENT_BATCH_ITEMS) {
+      throw new ContentLifecycleError('capability-unavailable', 'current host authority is unavailable for the D1 batch')
+    }
+    return guards
+  }
+
+  const [journal] = await db.execute<{ kind: string; state: string; payload: string }>(
+    sql`SELECT kind, state, payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`,
+  )
+  if (journal) {
+    const receipt = plainObject(parseJson(journal.payload))
+    if (receipt.principalScope !== principalScope(principal)) throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    if (journal.kind !== 'content:create' || journal.state !== 'committed' || receipt.requestHash !== hash) {
+      throw new ContentLifecycleError('operation-conflict', 'operation id was already used for a different create')
+    }
+    const { id } = plainObject(receipt.result)
+    if (typeof id !== 'string') throw new ContentLifecycleError('integrity', 'create receipt is malformed')
+    const snapshot = d1ContentEntrySnapshots([id])
+    const [row] = await db.execute<{ evidence: string }>(snapshot)
+    if (!row) throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    const raw = JSON.parse(row.evidence) as EntryRow & { terms: TermRef[] }
+    const entry = entryBase(raw, raw.terms)
+    authorizeCreateReplay(entry, type, statuses, principal)
+    checks.push(d1EvidenceMatches(snapshot, [row.evidence]),
+      sql`EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId}
+        AND kind = 'content:create' AND state = 'committed' AND payload = ${journal.payload})`)
+    const authority = await hostAuthority(mutationContext(operationId, principal, type, null, entry))
+    return Object.freeze({
+      items: Object.freeze([db.prepare(d1CommandChecks(checks)), ...authority] as const),
+      result: Object.freeze({ entry, replayed: true }),
+    })
+  }
+
+  const slugExists = sql`SELECT 1 FROM content_entries WHERE type = ${type.key} AND slug = ${normalized.slug}`
+  if ((await db.execute(slugExists)).length > 0) {
+    throw new ContentLifecycleError('conflict', 'slug already exists for this content type', 'slug')
+  }
+  const entry = proposedContentCreate(type, initialStatus(type, statuses), normalized, write.termRefs, principal)
+  const ctx = mutationContext(operationId, principal, type, null, entry)
+  const authority = await hostAuthority(ctx)
+  await runValidateHooks(deps.hooks, ctx)
+  await runBeforeCommit(deps.hooks, ctx)
+  checks.push(sql`NOT EXISTS (${slugExists})`,
+    sql`NOT EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId})`)
+  const items: [D1BatchItem, ...D1BatchItem[]] = [
+    db.prepare(d1CommandChecks(checks)), ...authority, db.prepare(insertContentSql(entry)), db.prepare(d1AssertPreviousChanges()),
+  ]
+  if (normalized.termIds?.length) {
+    items.push(db.prepare(sql`INSERT INTO content_entry_terms (entry_id, term_id)
+      SELECT ${entry.id}, value FROM json_each(${boundedD1ContentJson(normalized.termIds)})`))
+  }
+  const event = Object.freeze({
+    id: await eventId(operationId, 'written', entry.id), version: 1 as const, operationId,
+    kind: 'written' as const, entryId: entry.id, occurredAt: entry.createdAt,
+  })
+  const effects = await deps.prepareEffects(preparedDb, Object.freeze([event]))
+  if (!Array.isArray(effects) || effects.length === 0 || items.length + effects.length + 1 > MAX_D1_CONTENT_BATCH_ITEMS) {
+    throw new ContentLifecycleError('validation', 'D1 create effects exceed the atomic batch limit or were empty', 'd1Statements')
+  }
+  const receipt = boundedD1ContentJson({ requestHash: hash, principalScope: principalScope(principal), result: { id: entry.id } })
+  const stamp = entry.createdAt.toISOString()
+  items.push(...effects, db.prepare(sql`INSERT INTO content_lifecycle_journal
+    (id, operation_id, kind, state, entry_id, payload, created_at, updated_at)
+    VALUES (${crypto.randomUUID()}, ${operationId}, 'content:create', 'committed', ${entry.id}, ${receipt}, ${stamp}, ${stamp})`))
+  return Object.freeze({
+    items: Object.freeze(items),
+    result: Object.freeze({ entry, replayed: false }),
+  })
 }
 
 interface D1CommandStep {
