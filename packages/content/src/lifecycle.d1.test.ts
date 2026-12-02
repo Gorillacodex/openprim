@@ -6,7 +6,7 @@ import { admin, bookType, writeDeps } from './lifecycle.test-helpers.js'
 import { preparePermanentContentDeleteD1 } from './hierarchy.js'
 import { defineContentType, resolveContentType } from './registry.js'
 import { defineContentStatus, resolveContentStatus } from './status.js'
-import { prepareApplyPermanentContentDeleteD1, prepareContentCommandD1, prepareContentRevisionD1, type ContentD1PermanentDeleteDependencies } from './lifecycle.js'
+import { prepareApplyPermanentContentDeleteD1, prepareContentCommandD1, prepareContentRevisionD1, prepareRestoreContentRevisionD1, type ContentD1PermanentDeleteDependencies } from './lifecycle.js'
 import type { ContentEntry } from './model.js'
 import type { ContentPrincipal } from './authz.js'
 
@@ -177,6 +177,49 @@ describe('D1 content commands', () => {
       return events.map((event) => db.prepare(sql`INSERT INTO delete_outbox VALUES (${event.id}, ${event.kind}, ${event.entryId})`))
     },
   }
+
+  it('binds a restored revision to the D1 command and captures an undo parent atomically', async () => {
+    const { client, entry } = await fixture()
+    await client.execute(sql`UPDATE content_type_definitions SET definition = json_set(definition, '$.taxonomies', json('["topic"]'))
+      WHERE key = 'book'`)
+    const saved = await prepareContentCommandD1(client, entry.id, {
+      patch: { title: 'Current' }, expectedUpdatedAt: entry.updatedAt, operationId: 'command:restore:seed',
+    }, admin, deps)
+    await client.batch(saved.items)
+    await client.execute(sql`CREATE TABLE fixture_authors (id TEXT PRIMARY KEY)`)
+    await client.execute(sql`INSERT INTO fixture_authors VALUES (${entry.author})`)
+    const sourceId = saved.result.revisionIds[0]!
+    const restoreDeps = {
+      ...deps,
+      prepareAuthority: (db: Pick<typeof client, 'prepare'>) => [db.prepare(sql`SELECT CASE WHEN
+        EXISTS (SELECT 1 FROM fixture_authors WHERE id = ${entry.author})
+        THEN 1 ELSE json_extract('author-unavailable', '$') END AS ok`)],
+    }
+    const input = { expectedUpdatedAt: saved.result.entry.updatedAt, operationId: 'command:restore' }
+    const restoration = await prepareRestoreContentRevisionD1(client, entry.id, sourceId, input, admin, restoreDeps)
+    await client.execute(sql`UPDATE content_revisions SET title = 'Source changed' WHERE id = ${sourceId}`)
+    await expect(client.batch(restoration.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT title FROM content_entries`)).toEqual([{ title: 'Current' }])
+    expect(await client.execute(sql`SELECT id FROM content_revisions`)).toEqual([{ id: sourceId }])
+
+    await client.execute(sql`UPDATE content_revisions SET title = 'Title' WHERE id = ${sourceId}`)
+    await client.batch(restoration.items)
+    expect(await client.execute(sql`SELECT title FROM content_entries`)).toEqual([{ title: 'Title' }])
+    expect(await client.execute(sql`SELECT id, title FROM content_revisions ORDER BY seq`)).toEqual([
+      { id: sourceId, title: 'Title' }, { id: restoration.result.revisionIds[0], title: 'Current' },
+    ])
+    const replay = await prepareRestoreContentRevisionD1(client, entry.id, sourceId, input, admin, restoreDeps)
+    expect(replay.result).toEqual({ ...restoration.result, replayed: true })
+    await client.batch(replay.items)
+    const differentSource = 'different-source'
+    await client.execute(sql`INSERT INTO content_revisions (id, entry_id, title, body, slug, type, term_ids, snapshot, editor, created_at)
+      SELECT ${differentSource}, entry_id, title, body, slug, type, term_ids, snapshot, editor, created_at
+      FROM content_revisions WHERE id = ${sourceId}`)
+    await expect(prepareRestoreContentRevisionD1(client, entry.id, differentSource, input, admin, restoreDeps))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+    await expect(prepareRestoreContentRevisionD1(client, entry.id, sourceId, input, { ...admin, capabilities: new Set() }, restoreDeps))
+      .rejects.toMatchObject({ code: 'access-denied' })
+  })
 
   it('validates, guards, composes and replays an ordinary update through a real D1 batch', async () => {
     const { client, entry } = await fixture()

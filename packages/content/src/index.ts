@@ -190,6 +190,7 @@ export {
   createContentEntry,
   prepareContentRevisionD1,
   prepareContentCommandD1,
+  prepareRestoreContentRevisionD1,
   updateContentEntry,
   setContentDate,
   transitionContent,

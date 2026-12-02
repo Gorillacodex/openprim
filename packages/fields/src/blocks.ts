@@ -610,14 +610,14 @@ function parseDefinitionVersions(value: unknown): Readonly<Record<string, number
   for (const [name, raw] of Object.entries(source as Record<string, unknown>)) output[name] = positiveInt(raw, `definitionVersions.${name}`)
   return Object.freeze(output)
 }
-function collectDefinitionVersions(document: ValidatedBlockDocument): Readonly<Record<string, number>> {
+export function collectDefinitionVersions(document: BlockDocument): Readonly<Record<string, number>> {
   const output: Record<string, number> = {}
   const set = (name: string, revision: number) => {
     const previous = output[name]
     if (previous !== undefined && previous !== revision) throw new FieldsLifecycleError('integrity', 'one current document cannot mix revisions for the same definition identity', name)
     output[name] = revision
   }
-  const walk = (nodes: readonly ValidatedBlockNode[]) => {
+  const walk = (nodes: readonly BlockNode[]) => {
     for (const node of nodes) {
       if (node.kind === 'reusable') continue
       set(`block:${node.type}`, node.blockDefinitionRevision)
@@ -632,7 +632,9 @@ async function readDocumentRow(db: FieldsReader, ref: EntityRef): Promise<Docume
   const rows = await executeRows<DocumentRow>(db, sql`SELECT entity_type AS "entityType", entity_id AS "entityId", version, document, definition_versions AS "definitionVersions", parent_revision_id AS "parentRevisionId", updated_by AS "updatedBy", updated_at AS "updatedAt" FROM field_block_documents WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId} LIMIT 1`)
   return rows[0] ?? null
 }
-async function currentDocumentFromRow(row: DocumentRow): Promise<CurrentBlockDocument> {
+export async function currentDocumentFromRow(
+  row: Pick<DocumentRow, 'entityType' | 'entityId' | 'version' | 'document' | 'definitionVersions'>,
+): Promise<CurrentBlockDocument> {
   const document = normalizeDocument(parseJson(row.document, 'block document'), DEFAULT_BLOCK_POLICY)
   const definitionVersions = parseDefinitionVersions(row.definitionVersions)
   const version = await fieldsRequestHash({ rowVersion: Number(row.version), document, definitionVersions })

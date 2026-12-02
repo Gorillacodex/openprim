@@ -1,0 +1,7 @@
+# Native D1 linked revision restore
+
+Content restore keeps the callback command's authorization and normalization. The D1 restore builder accepts an entry ID, source revision ID, current optimistic version, operation ID, and the existing content write dependencies adapted for D1. Authorize the current entry before looking up its source revision. Reuse the callback's source snapshot conversion and the canonical D1 content update. Bind the exact source revision to the command identity and reprove its observed bytes in the batch. A different source conflicts even when both revisions represent the same patch.
+
+The returned content update contribution includes the undo parent revision and never commits directly. A host can combine it with a fields undo snapshot, fields restore, linked application receipt and effects. The fields restore preserves current password configuration and uses the original pinned definitions and stored field values. The linked restore must use the same source pair and capture both preimages before changing current state. A prior empty block document restores empty. Existing callback transaction identity remains required for callback operations.
+
+The host verifies current session and authority, composes the source, parent and fields evidence in one native batch, and reauthorizes exact replay. Restore contributions use public package APIs and the existing D1 statement and payload budgets.
