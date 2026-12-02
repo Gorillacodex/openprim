@@ -100,6 +100,8 @@ describe('native D1 field group creation', () => {
       .rejects.toMatchObject({ code: 'validation' })
     await expect(prepareCreateFieldGroupD1(client, group, admin, { ...input, prepareAuthority: () => [] }))
       .rejects.toMatchObject({ code: 'capability-unavailable' })
+    await expect(prepareCreateFieldGroupD1(client, { ...group, key: 'invalid-key' }, admin, input))
+      .rejects.toMatchObject({ code: 'validation', field: 'definition.key' })
     expect(execute).not.toHaveBeenCalled()
   })
 

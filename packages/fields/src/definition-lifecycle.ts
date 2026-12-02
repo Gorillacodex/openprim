@@ -5,7 +5,7 @@ import { canonicalFieldsMigrationHash } from './migrations/recursive-eav.js'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import { decodeFieldValueNodes, encodeFieldValueNodes, type FieldValueMap } from './values.js'
 import type { EntityRef } from './model.js'
-import { canonicalFieldGroupHash, parseFieldGroupDefinition, type AnyFieldDefinition, type FieldGroup, type FieldPath, type FieldStorageValue, type FieldValueNodeRow, type FieldsTransaction } from './schema.js'
+import { canonicalFieldGroupHash, isFieldDefinitionVersionError, parseFieldGroupDefinition, type AnyFieldDefinition, type FieldGroup, type FieldPath, type FieldStorageValue, type FieldValueNodeRow, type FieldsTransaction } from './schema.js'
 import { requireAuthorizedFieldsContext, type AuthorizedFieldsContext, type FieldsAction, type FieldsContext } from './types.js'
 import type { CodeOptionsPage, OptionsPageDeactivateStrategy, OptionsPageImpact } from './options.js'
 import type { CodeFieldBlock, FieldBlockChangeStrategy, FieldBlockDefinitionImpact } from './blocks.js'
@@ -517,7 +517,10 @@ export interface D1FieldGroupCreateInput extends FieldGroupCreateInput {
 const fieldGroupCreateKind = 'fields:create-field-group'
 
 async function normalizeGroupCreation(definition: FieldGroup, context: FieldsContext, input: FieldGroupCreateInput) {
-  const normalized = await normalizeFinalGroup(definition)
+  const normalized = await normalizeFinalGroup(definition).catch((error: unknown) => {
+    if (isFieldDefinitionVersionError(error)) throw new FieldsLifecycleError('validation', error.detail, error.field)
+    throw error
+  })
   const key = normalizedGroupKey(normalized.key)
   const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', groupDefinitionRef(key))
   const codeKeys = (input.codeGroups ?? []).map(group => group.key).sort()
