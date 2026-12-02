@@ -13,9 +13,13 @@ import {
   principalScope,
   readFieldsReceipt,
   verifyFieldsBackup,
+  verifyFieldsBackupManifest,
   writeFieldsReceipt,
   FieldsLifecycleError,
+  type FieldsBackupManifest,
+  type FieldsBackupVerificationInput,
   type FieldsDestructiveDependencies,
+  type FieldsDestructiveEvent,
 } from './definition-lifecycle.js'
 import { createLocationResolverRegistry } from './location.js'
 import type { EntityRef } from './model.js'
@@ -46,6 +50,15 @@ export interface D1OptionsPageMutationInput {
   readonly codePages?: readonly CodeOptionsPage[]
   readonly operationId: string
   prepareAuthority(db: Pick<D1Client, 'prepare'>, key: string): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+}
+export interface D1OptionsPageDeactivationInput extends Omit<D1OptionsPageMutationInput, 'prepareAuthority'> {
+  prepareAuthority(db: Pick<D1Client, 'prepare'>, key: string, policyVersion: string): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  readonly destructive?: {
+    prepareBackup(db: Pick<D1Client, 'prepare'>, input: FieldsBackupVerificationInput & { readonly pageKey: string }):
+      Promise<{ readonly manifest: FieldsBackupManifest; readonly items: readonly D1BatchItem[] }>
+    prepareAudit(db: Pick<D1Client, 'prepare'>, event: FieldsDestructiveEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+    prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsDestructiveEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  }
 }
 export type EntityFieldValueMap = Readonly<Record<string, FieldValueMap>>
 export type EntityFieldWriteMap = Readonly<Record<string, FieldValueMap>>
@@ -244,7 +257,8 @@ export async function updateOptionsPage(tx: FieldsTransaction, key: string, patc
 }
 
 type D1OptionsDb = Pick<D1Client, 'execute' | 'prepare'>
-type D1OptionsMutationKind = 'fields:d1-create-options-page' | 'fields:d1-update-options-page'
+type D1OptionsReader = Pick<D1OptionsDb, 'execute'>
+type D1OptionsMutationKind = 'fields:d1-create-options-page' | 'fields:d1-update-options-page' | 'fields:d1-deactivate-options-page'
 const optionsPatchProperties = new Set(['title', 'menuTitle', 'parentKey', 'readCapability', 'writeCapability',
   'manageCapability', 'position', 'icon', 'redirectToFirstChild', 'autoload'])
 
@@ -298,13 +312,13 @@ const optionsRecordJson = sql`json_object('key', d.key, 'origin', d.origin, 'ver
 const visibleOptionsRow = optionsSessionIsVisible(sql`d.host_session_id`)
 const optionsHierarchyJson = sql`(SELECT json_group_array(${optionsRecordJson})
   FROM (SELECT * FROM field_options_definitions ORDER BY key) d WHERE ${visibleOptionsRow})`
-const optionsHierarchyLimit = 900_000
+const optionsEvidenceLimit = 900_000
 
 function currentOptionsJson(key: string) {
   return sql`(SELECT ${optionsRecordJson} FROM field_options_definitions d WHERE d.key = ${key} AND ${visibleOptionsRow})`
 }
 
-async function readCurrentOptionsD1(db: D1OptionsDb, key: string, context: AuthorizedFieldsContext) {
+async function readCurrentOptionsD1(db: D1OptionsReader, key: string, context: AuthorizedFieldsContext) {
   const [result] = await db.execute<{ snapshot: string | null }>(sql`SELECT ${currentOptionsJson(key)} AS snapshot`)
   if (!result?.snapshot) return null
   const row = parseJson(result.snapshot, 'current options evidence') as OptionsRow
@@ -314,17 +328,22 @@ async function readCurrentOptionsD1(db: D1OptionsDb, key: string, context: Autho
   return { row, page, snapshot: result.snapshot }
 }
 
-async function readOptionsHierarchyD1(db: D1OptionsDb) {
+async function readBoundedOptionsEvidence(db: D1OptionsReader, query: SQLWrapper, subject: 'registry' | 'value corpus' | 'revision corpus') {
   const [result] = await db.execute<{ snapshot: string | null }>(sql`SELECT CASE
-    WHEN length(CAST(snapshot AS BLOB)) <= ${optionsHierarchyLimit} THEN snapshot ELSE NULL END AS snapshot
-    FROM (SELECT ${optionsHierarchyJson} AS snapshot)`)
-  if (!result?.snapshot) throw new FieldsLifecycleError('validation', 'options registry exceeds D1 preparation capacity')
-  return { snapshot: result.snapshot, rows: parseJson(result.snapshot, 'options hierarchy') as OptionsRow[] }
+    WHEN length(CAST(snapshot AS BLOB)) <= ${optionsEvidenceLimit} THEN snapshot ELSE NULL END AS snapshot
+    FROM (SELECT ${query} AS snapshot)`)
+  if (!result?.snapshot) throw new FieldsLifecycleError('validation', `options ${subject} exceeds D1 preparation capacity`)
+  return result.snapshot
+}
+
+async function readOptionsHierarchyD1(db: D1OptionsReader) {
+  const snapshot = await readBoundedOptionsEvidence(db, optionsHierarchyJson, 'registry')
+  return { snapshot, rows: parseJson(snapshot, 'options hierarchy') as OptionsRow[] }
 }
 
 function validateOptionsHierarchyD1(rows: OptionsRow[], codePages: readonly CodeOptionsPage[]) {
   const bytes = new TextEncoder().encode(JSON.stringify(rows)).byteLength
-  if (bytes > optionsHierarchyLimit) throw new FieldsLifecycleError('validation', 'options registry exceeds D1 preparation capacity')
+  if (bytes > optionsEvidenceLimit) throw new FieldsLifecycleError('validation', 'options registry exceeds D1 preparation capacity')
   mergePages(rows, codePages)
 }
 
@@ -575,6 +594,163 @@ export async function applyOptionsPageDeactivation(tx: FieldsTransaction, impact
   const result: ResolvedOptionsPage = Object.freeze({ ...current.page, version: nextVersion, active: false })
   await writeFieldsReceipt(tx, { operationId, kind: 'fields:deactivate-options-page', context: authorized, requestHash, result: Object.freeze({ key, version: nextVersion }) })
   return result
+}
+
+function optionsCorpusScope(alias: 'n' | 'p' | 'r', key: string) {
+  const row = sql.identifier(alias)
+  return sql`(${row}.entity_type = 'options' AND ${row}.entity_id = ${key} AND ${optionsSessionIsVisible(sql`${row}.host_session_id`)})`
+}
+
+function optionsValueEvidence(key: string) {
+  return sql`(SELECT json_group_array(json_object('nodeId', n.node_id, 'groupKey', n.group_key, 'definitionRevision', n.definition_revision,
+    'fieldKey', n.field_key, 'path', n.path, 'parentNodeId', n.parent_node_id, 'rowId', n.row_id, 'layoutKey', n.layout_key,
+    'nodeKind', n.node_kind, 'ordinal', n.ordinal, 'isNull', n.is_null, 'valueText', n.value_text,
+    'valueNumber', n.value_number, 'valueBoolean', n.value_boolean, 'valueDateTime', n.value_date_time,
+    'valueRef', n.value_ref, 'valueJson', n.value_json, 'legacySourceIds', n.legacy_source_ids,
+    'legacySourceHash', n.legacy_source_hash, 'hostSessionId', n.host_session_id, 'createdAt', n.created_at, 'updatedAt', n.updated_at))
+    FROM (SELECT * FROM field_value_nodes ORDER BY group_key, path, node_id) n WHERE ${optionsCorpusScope('n', key)})`
+}
+
+function optionsRevisionEvidence(key: string) {
+  return sql`(SELECT json_group_array(json_object('id', r.id, 'parentRevisionId', r.parent_revision_id,
+    'parentAutosaveId', r.parent_autosave_id, 'kind', r.kind, 'retentionClass', r.retention_class,
+    'definitionVersions', r.definition_versions, 'values', r."values", 'blockDocument', r.block_document,
+    'createdAt', r.created_at, 'createdBy', r.created_by, 'sourceVersion', r.source_version, 'hostSessionId', r.host_session_id))
+    FROM (SELECT * FROM field_revisions ORDER BY created_at, id) r WHERE ${optionsCorpusScope('r', key)})`
+}
+
+async function readOptionsCorpusD1(db: D1OptionsReader, key: string) {
+  const valueQuery = optionsValueEvidence(key)
+  const revisionQuery = optionsRevisionEvidence(key)
+  const [valueEvidence, revisionEvidence] = await Promise.all([
+    readBoundedOptionsEvidence(db, valueQuery, 'value corpus'),
+    readBoundedOptionsEvidence(db, revisionQuery, 'revision corpus'),
+  ])
+  const values = parseJson(valueEvidence, 'options value evidence') as { nodeId: string }[]
+  const revisions = parseJson(revisionEvidence, 'options revision evidence') as { id: string }[]
+  const counts = Object.freeze({ values: values.length, revisions: revisions.length })
+  const [version, hash] = await Promise.all([
+    fieldsRequestHash({ valueIds: values.map(row => row.nodeId), revisionIds: revisions.map(row => row.id) }),
+    fieldsRequestHash({ valueEvidence, revisionEvidence }),
+  ])
+  const guards = [sql`${valueQuery} = ${valueEvidence}`, sql`${revisionQuery} = ${revisionEvidence}`] as const
+  return { version, hash, counts, guards }
+}
+
+async function validateOptionsDeactivationHierarchyD1(db: D1OptionsReader, current: OptionsRow, codePages: readonly CodeOptionsPage[]) {
+  const hierarchy = await readOptionsHierarchyD1(db)
+  const latest = hierarchy.rows.find(row => row.key === current.key)
+  if (JSON.stringify(latest) !== JSON.stringify(current)) throw new FieldsLifecycleError('stale-version', 'options page version changed')
+  mergePages(hierarchy.rows.map(row => row.key === current.key ? { ...row, active: 0 } : row), codePages)
+  return sql`${optionsHierarchyJson} = ${hierarchy.snapshot}`
+}
+
+function parseOptionsDeactivationStrategy(strategy: OptionsPageDeactivateStrategy): OptionsPageDeactivateStrategy {
+  if (strategy?.kind === 'retain' && Object.keys(strategy).length === 1) return Object.freeze({ kind: 'retain' })
+  if (strategy?.kind === 'purge' && Object.keys(strategy).length === 2) {
+    return Object.freeze({ kind: 'purge', backupId: boundedString(strategy.backupId, 'backupId', 512) })
+  }
+  throw new FieldsLifecycleError('validation', 'unknown options deactivation strategy')
+}
+
+/** Preview the scoped value and revision corpus for a native D1 deactivation. */
+export async function previewOptionsPageDeactivationD1(db: D1OptionsReader, key: string, expectedVersion: number, context: FieldsContext,
+  input: { codePages?: readonly CodeOptionsPage[] } = {}): Promise<OptionsPageImpact> {
+  const pageKey = normalizedKey(key, 'pageKey')
+  if (!optionsVersion(expectedVersion)) throw new FieldsLifecycleError('validation', 'must be a positive safe integer', 'expectedVersion')
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(pageKey))
+  const codePages = (input.codePages ?? []).map(defineOptionsPage)
+  if (codePages.some(page => page.key === pageKey)) throw new FieldsLifecycleError('validation', 'effective key is owned by code', pageKey)
+  const { policyVersion: authorizationPolicyVersion } = await assertDefinitionMigration(context, ['options'])
+  const current = await readCurrentOptionsD1(db, pageKey, authorized)
+  if (!current) throw new FieldsLifecycleError('not-found', 'options page is unavailable')
+  if (current.page.version !== expectedVersion) throw new FieldsLifecycleError('stale-version', 'options page version changed')
+  await validateOptionsDeactivationHierarchyD1(db, current.row, codePages)
+  const corpus = await readOptionsCorpusD1(db, pageKey)
+  const details = { pageKey, expectedVersion, authorizationPolicyVersion, valueCorpusVersion: corpus.version,
+    valueCorpusHash: corpus.hash, affectedCounts: corpus.counts }
+  return Object.freeze({ ...details, token: await tokenEncode({ kind: 'options-page-deactivation-d1', ...details }) })
+}
+
+function optionsNoForeignChildren(key: string) {
+  return sql`NOT EXISTS (SELECT 1 FROM field_value_nodes n JOIN field_value_nodes p ON p.node_id = n.parent_node_id
+    WHERE ${optionsCorpusScope('p', key)} AND NOT ${optionsCorpusScope('n', key)})`
+}
+
+async function prepareOptionsPurgeD1(db: D1OptionsDb, key: string, command: D1OptionsCommand,
+  details: { strategy: Extract<OptionsPageDeactivateStrategy, { kind: 'purge' }>; policyVersion: string; impactToken: string; corpus: OptionsCorpus },
+  destructive: D1OptionsPageDeactivationInput['destructive']): Promise<readonly D1BatchItem[]> {
+  if (!destructive) throw new FieldsLifecycleError('backup-invalid', 'prepared destructive dependencies are required')
+  const noForeignChildren = optionsNoForeignChildren(key)
+  const [ownership] = await db.execute<{ safe: number }>(sql`SELECT ${noForeignChildren} AS safe`)
+  if (ownership?.safe !== 1) throw new FieldsLifecycleError('corpus-drift', 'options value corpus has an external child')
+  const { strategy, policyVersion: authorizationPolicyVersion, impactToken: previewToken, corpus } = details
+  const scope = { definitionKind: 'optionsPage' as const, definitionKey: key, strategy, authorizationPolicyVersion,
+    corpusVersion: corpus.version, corpusHash: corpus.hash, previewToken, affectedCounts: corpus.counts }
+  const verification = Object.freeze({ pageKey: key, backupId: strategy.backupId, expectedScopeHash: await fieldsRequestHash(scope),
+    corpusVersion: corpus.version, corpusHash: corpus.hash, counts: corpus.counts })
+  const preparer = Object.freeze({ prepare: db.prepare.bind(db) })
+  let prepared: Awaited<ReturnType<NonNullable<D1OptionsPageDeactivationInput['destructive']>['prepareBackup']>>
+  try { prepared = await destructive.prepareBackup(preparer, verification) }
+  catch { throw new FieldsLifecycleError('backup-invalid', 'backup manifest does not match the destructive scope') }
+  const backup = verifyFieldsBackupManifest(verification, prepared?.manifest)
+  if (!Array.isArray(prepared.items) || prepared.items.length === 0) throw new FieldsLifecycleError('backup-invalid', 'prepared backup evidence is required')
+  const event: FieldsDestructiveEvent = Object.freeze({ ...scope, operationId: command.operationId,
+    principalId: command.authorized.principal.id, backup })
+  const [audit, outbox] = await Promise.all([destructive.prepareAudit(preparer, event), destructive.prepareOutbox(preparer, event)])
+  if (!Array.isArray(audit) || audit.length < 1 || !Array.isArray(outbox) || outbox.length < 1) {
+    throw new FieldsLifecycleError('capability-unavailable', 'options purge requires bounded prepared audit and outbox effects')
+  }
+  const ownershipGuard = db.prepare(sql`SELECT CASE WHEN ${noForeignChildren} THEN 1 ELSE json_extract('options corpus ownership changed', '$') END`)
+  const deleteValues = db.prepare(sql`DELETE FROM field_value_nodes AS n WHERE ${optionsCorpusScope('n', key)}`)
+  const deleteRevisions = db.prepare(sql`DELETE FROM field_revisions AS r WHERE ${optionsCorpusScope('r', key)}`)
+  return Object.freeze([ownershipGuard, ...prepared.items, deleteValues, deleteRevisions, ...audit, ...outbox])
+}
+
+/** Prepare an authorized Options Page deactivation for a host-owned D1 batch. */
+export async function prepareApplyOptionsPageDeactivationD1(db: D1OptionsDb, key: string, impactToken: string,
+  strategy: OptionsPageDeactivateStrategy, context: FieldsContext, input: D1OptionsPageDeactivationInput): Promise<D1PreparedContribution<ResolvedOptionsPage>> {
+  const pageKey = normalizedKey(key, 'pageKey')
+  const normalizedStrategy = parseOptionsDeactivationStrategy(strategy)
+  const payload = await tokenDecode(impactToken)
+  if (payload.kind !== 'options-page-deactivation-d1' || payload.pageKey !== pageKey || !optionsVersion(payload.expectedVersion)) {
+    throw new FieldsLifecycleError('validation', 'impact token does not match the options page')
+  }
+  const { policyVersion } = await assertDefinitionMigration(context, ['options'])
+  const authorization = await authorizeOptionsMutationD1(db, pageKey, context, { ...input,
+    prepareAuthority: (prepare, page) => input.prepareAuthority?.(prepare, page, policyVersion) ?? [] })
+  const current = await readCurrentOptionsD1(db, pageKey, authorization.authorized)
+  if (!current) throw new FieldsLifecycleError('not-found', 'options page is unavailable')
+  if (payload.authorizationPolicyVersion !== policyVersion) throw new FieldsLifecycleError('corpus-drift', 'authorization policy changed since preview')
+  const requestHash = await fieldsRequestHash({ impactToken, strategy: normalizedStrategy })
+  const command = { ...authorization, kind: 'fields:d1-deactivate-options-page' as const, requestHash }
+  const receipt = await readOptionsReceiptD1(db, command.operationId)
+  if (receipt) return prepareOptionsReplayD1(db, pageKey, command, current, receipt)
+  if (current.page.version !== payload.expectedVersion) throw new FieldsLifecycleError('stale-version', 'options page version changed')
+  const version = current.page.version + 1
+  if (!optionsVersion(version)) throw new FieldsLifecycleError('validation', 'options page version capacity reached')
+  const [hierarchy, immutable, corpus] = await Promise.all([
+    validateOptionsDeactivationHierarchyD1(db, current.row, command.codePages),
+    readCurrentOptionsRevisionD1(db, current.row),
+    readOptionsCorpusD1(db, pageKey),
+  ])
+  if (payload.valueCorpusVersion !== corpus.version || payload.valueCorpusHash !== corpus.hash || !countsEqual(corpus.counts, payload.affectedCounts)) {
+    throw new FieldsLifecycleError('corpus-drift', 'options value corpus changed since preview')
+  }
+  const guard = db.prepare(sql`SELECT CASE WHEN ${hierarchy} AND ${immutable.matches} AND ${noOptionsReceipt(command.operationId)}
+    THEN 1 ELSE json_extract('options deactivation evidence changed', '$') END`)
+  const corpusGuards = corpus.guards.map(matches => db.prepare(sql`SELECT CASE WHEN ${matches}
+    THEN 1 ELSE json_extract('options corpus evidence changed', '$') END`))
+  const purge = normalizedStrategy.kind === 'purge' ? await prepareOptionsPurgeD1(db, pageKey, command,
+    { strategy: normalizedStrategy, policyVersion, impactToken, corpus }, input.destructive) : []
+  const result: ResolvedOptionsPage = Object.freeze({ ...current.page, version, active: false })
+  const deactivate = db.prepare(sql`UPDATE field_options_definitions SET version = ${version}, active = false,
+    updated_at = ${new Date().toISOString()} WHERE key = ${pageKey} AND version = ${current.page.version}`)
+  const wrote = db.prepare(d1AssertPreviousChanges(1))
+  const record = prepareOptionsReceiptD1(db, command, result, immutable.revision, current.row.canonicalHash)
+  const items = Object.freeze([guard, ...corpusGuards, ...command.authority, ...purge, deactivate, wrote, record] as const)
+  if (items.length > 900) throw new FieldsLifecycleError('capability-unavailable', 'options deactivation exceeds D1 batch capacity')
+  return Object.freeze({ items, result })
 }
 
 function nodeFromRow(row: NodeRow): FieldValueNodeRow {

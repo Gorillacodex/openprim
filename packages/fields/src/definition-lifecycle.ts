@@ -216,17 +216,15 @@ export function assertReceiptReplay(receipt: FieldsOperationReceipt, input: { ki
   }
 }
 
-export async function verifyFieldsBackup(
-  tx: FieldsTransaction,
-  input: { backupId: string; expectedScopeHash: string; corpusVersion: string; corpusHash: string; counts: Readonly<Record<string, number>> },
-  backups: FieldsBackupStore,
-): Promise<FieldsBackupManifest> {
-  let manifest: FieldsBackupManifest
-  try {
-    manifest = await backups.verify(tx, input.backupId, input.expectedScopeHash, input.corpusVersion, input.corpusHash, input.counts)
-  } catch {
-    throw new FieldsLifecycleError('backup-invalid', 'backup manifest does not match the destructive scope')
-  }
+export interface FieldsBackupVerificationInput {
+  readonly backupId: string
+  readonly expectedScopeHash: string
+  readonly corpusVersion: string
+  readonly corpusHash: string
+  readonly counts: Readonly<Record<string, number>>
+}
+
+export function verifyFieldsBackupManifest(input: FieldsBackupVerificationInput, manifest: FieldsBackupManifest): FieldsBackupManifest {
   if (
     !manifest
     || manifest.immutable !== true
@@ -238,9 +236,26 @@ export async function verifyFieldsBackup(
     || manifest.byteCount < 0
   ) throw new FieldsLifecycleError('backup-invalid', 'backup manifest does not match the destructive scope')
   const expected = JSON.stringify(Object.entries(input.counts).sort())
+  if (!manifest.itemCounts || typeof manifest.itemCounts !== 'object' || Array.isArray(manifest.itemCounts)) {
+    throw new FieldsLifecycleError('backup-invalid', 'backup counts do not cover the complete corpus')
+  }
   const actual = JSON.stringify(Object.entries(manifest.itemCounts).sort())
   if (expected !== actual) throw new FieldsLifecycleError('backup-invalid', 'backup counts do not cover the complete corpus')
   return Object.freeze({ ...manifest, itemCounts: Object.freeze({ ...manifest.itemCounts }) })
+}
+
+export async function verifyFieldsBackup(
+  tx: FieldsTransaction,
+  input: FieldsBackupVerificationInput,
+  backups: FieldsBackupStore,
+): Promise<FieldsBackupManifest> {
+  let manifest: FieldsBackupManifest
+  try {
+    manifest = await backups.verify(tx, input.backupId, input.expectedScopeHash, input.corpusVersion, input.corpusHash, input.counts)
+  } catch {
+    throw new FieldsLifecycleError('backup-invalid', 'backup manifest does not match the destructive scope')
+  }
+  return verifyFieldsBackupManifest(input, manifest)
 }
 
 export interface FieldsLifecycleReader { execute(query: SQLWrapper): Promise<unknown> }

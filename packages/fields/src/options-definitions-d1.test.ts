@@ -4,10 +4,14 @@ import { Miniflare } from 'miniflare'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   defineOptionsPage,
+  prepareApplyOptionsPageDeactivationD1,
   prepareCreateOptionsPageD1,
   prepareUpdateOptionsPageD1,
+  previewOptionsPageDeactivationD1,
   resolveOptionsPages,
+  type D1OptionsPageDeactivationInput,
   type D1OptionsPageMutationInput,
+  type FieldsBackupManifest,
   type FieldsContext,
   type OptionsPageDefinition,
 } from './index.js'
@@ -56,6 +60,18 @@ async function seed(db: D1Client) {
   const created = await prepareCreateOptionsPageD1(db, definition, context, input('create-site'))
   await db.batch(created.items)
   return created.result
+}
+
+async function seedOptionsValues(db: D1Client) {
+  const stamp = '2026-12-02T05:00:00.000Z'
+  await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+    field_key, path, node_kind, ordinal, value_text, created_at, updated_at) VALUES
+    ('site-value', 'options', 'site', 'fields', 1, 'title', '/title', 'leaf', 0, 'Stored', ${stamp}, ${stamp}),
+    ('other-value', 'options', 'other', 'fields', 1, 'title', '/title', 'leaf', 0, 'Other', ${stamp}, ${stamp})`)
+  await db.execute(sql`INSERT INTO field_revisions (id, entity_type, entity_id, parent_revision_id, kind, definition_versions,
+    "values", created_at, created_by, source_version) VALUES
+    ('site-history', 'options', 'site', 'parent-1', 'revision', '{}', '{}', ${stamp}, 'administrator', 'v1'),
+    ('other-history', 'options', 'other', 'parent-2', 'revision', '{}', '{}', ${stamp}, 'administrator', 'v1')`)
 }
 
 describe('native Options Page definitions', () => {
@@ -192,5 +208,111 @@ describe('native Options Page definitions', () => {
     await expect(db.batch(pending.items)).rejects.toSatisfy(isD1BatchError)
     await expect(prepareCreateOptionsPageD1(db, definition, context, input('create-site')))
       .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('sibling') })
+  })
+})
+
+describe('native Options Page deactivation', () => {
+  it('protects the effective hierarchy, fences value drift, and retains the corpus on deactivation and replay', async () => {
+    const db = await fixture()
+    await seed(db)
+    await seedOptionsValues(db)
+    const codeChild = defineOptionsPage({ ...definition, key: 'code_child', parentKey: 'site' })
+    await expect(previewOptionsPageDeactivationD1(db, 'site', 1, context, { codePages: [codeChild] }))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('parent') })
+    const before = await previewOptionsPageDeactivationD1(db, 'site', 1, context)
+    expect(before.affectedCounts).toEqual({ values: 1, revisions: 1 })
+    const bound = await prepareApplyOptionsPageDeactivationD1(db, 'site', before.token, { kind: 'retain' }, context, input('retain'))
+    await db.execute(sql`UPDATE field_value_nodes SET value_text = 'Changed after preview' WHERE node_id = 'site-value'`)
+    await expect(db.batch(bound.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepareApplyOptionsPageDeactivationD1(db, 'site', before.token, { kind: 'retain' }, context, input('retain')))
+      .rejects.toMatchObject({ code: 'corpus-drift' })
+    const impact = await previewOptionsPageDeactivationD1(db, 'site', 1, context)
+    const changedPolicy: FieldsContext = { ...context, authorization: { ...context.authorization!,
+      assertDefinitionMigration: () => ({ policyVersion: 'v2' }) } }
+    await expect(prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, { kind: 'retain' }, changedPolicy, input('retain')))
+      .rejects.toMatchObject({ code: 'corpus-drift' })
+    const ready = await prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, { kind: 'retain' }, context, input('retain'))
+    const raced = await prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, { kind: 'retain' }, context, input('raced-retain'))
+    await db.batch(ready.items)
+    await expect(db.batch(raced.items)).rejects.toSatisfy(isD1BatchError)
+    expect(ready.result).toMatchObject({ version: 2, active: false })
+    expect(await db.execute(sql`SELECT node_id FROM field_value_nodes ORDER BY node_id`)).toEqual([{ node_id: 'other-value' }, { node_id: 'site-value' }])
+    expect(await db.execute(sql`SELECT id FROM field_revisions ORDER BY id`)).toEqual([{ id: 'other-history' }, { id: 'site-history' }])
+    const replay = await prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, { kind: 'retain' }, context, input('retain'))
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(ready.result)
+  })
+
+  it('fences destructive evidence and commits the exact audit, outbox, deletion, and receipt atomically', async () => {
+    const db = await fixture()
+    await seed(db)
+    await seedOptionsValues(db)
+    await db.execute(sql`CREATE TABLE test_backup (id TEXT PRIMARY KEY, retained INTEGER NOT NULL)`)
+    await db.execute(sql`INSERT INTO test_backup VALUES ('backup-a', 1)`)
+    await db.execute(sql`CREATE TABLE test_effects (kind TEXT PRIMARY KEY, event TEXT NOT NULL)`)
+    const strategy = { kind: 'purge', backupId: 'backup-a' } as const
+    const impact = await previewOptionsPageDeactivationD1(db, 'site', 1, context)
+    let changeManifest: (manifest: FieldsBackupManifest) => FieldsBackupManifest = manifest => manifest
+    let failOutbox = false
+    const deps: D1OptionsPageDeactivationInput = {
+      ...input('purge'),
+      destructive: {
+        async prepareBackup(prepare, required) {
+          const manifest = changeManifest({ id: required.backupId, scopeHash: required.expectedScopeHash,
+            corpusVersion: required.corpusVersion, corpusHash: required.corpusHash,
+            itemCounts: required.counts, byteCount: 42, immutable: true })
+          return { manifest, items: [prepare.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM test_backup
+            WHERE id = ${required.backupId} AND retained = 1) THEN 1 ELSE json_extract('backup changed', '$') END`)] }
+        },
+        prepareAudit: (prepare, event) => [prepare.prepare(sql`INSERT INTO test_effects VALUES ('audit', ${JSON.stringify(event)})`)],
+        prepareOutbox: (prepare, event) => [failOutbox ? prepare.prepare(sql`SELECT json_extract('outbox failed', '$')`)
+          : prepare.prepare(sql`INSERT INTO test_effects VALUES ('outbox', ${JSON.stringify(event)})`)],
+      },
+    }
+    const plan = () => prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, strategy, context, deps)
+    await expect(prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, strategy, context, input('purge')))
+      .rejects.toMatchObject({ code: 'backup-invalid' })
+    const mismatches: Partial<FieldsBackupManifest>[] = [
+      { id: 'different' }, { scopeHash: 'wrong' }, { corpusHash: 'wrong' }, { corpusVersion: 'wrong' }, { itemCounts: { values: 1 } },
+    ]
+    for (const fields of mismatches) {
+      changeManifest = manifest => ({ ...manifest, ...fields })
+      await expect(plan()).rejects.toMatchObject({ code: 'backup-invalid' })
+    }
+    changeManifest = manifest => manifest
+    const guarded = await plan()
+    await db.execute(sql`UPDATE field_value_nodes SET parent_node_id = 'site-value' WHERE node_id = 'other-value'`)
+    await expect(db.batch(guarded.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(plan()).rejects.toMatchObject({ code: 'corpus-drift', detail: expect.stringContaining('external child') })
+    await db.execute(sql`UPDATE field_value_nodes SET parent_node_id = NULL WHERE node_id = 'other-value'`)
+    await db.execute(sql`UPDATE test_backup SET retained = 0`)
+    await expect(db.batch(guarded.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE test_backup SET retained = 1`)
+    failOutbox = true
+    const failure = await plan()
+    await expect(db.batch(failure.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT * FROM test_effects`)).toEqual([])
+    expect(await db.execute(sql`SELECT node_id FROM field_value_nodes ORDER BY node_id`)).toHaveLength(2)
+    expect(await db.execute(sql`SELECT operation_id FROM fields_operation_receipts WHERE operation_id = 'purge'`)).toEqual([])
+    failOutbox = false
+    const ready = await plan()
+    await db.batch(ready.items)
+    expect(await db.execute(sql`SELECT node_id FROM field_value_nodes ORDER BY node_id`)).toEqual([{ node_id: 'other-value' }])
+    expect(await db.execute(sql`SELECT id FROM field_revisions ORDER BY id`)).toEqual([{ id: 'other-history' }])
+    const events = await db.execute<{ kind: string; event: string }>(sql`SELECT * FROM test_effects ORDER BY kind`)
+    expect(events.map(row => row.kind)).toEqual(['audit', 'outbox'])
+    const affectedCounts = impact.affectedCounts
+    const scopeHash = await fieldsRequestHash({ definitionKind: 'optionsPage', definitionKey: 'site', strategy,
+      authorizationPolicyVersion: 'v1', corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+      previewToken: impact.token, affectedCounts })
+    const expected = { operationId: 'purge', principalId: 'administrator', definitionKind: 'optionsPage', definitionKey: 'site', strategy,
+      authorizationPolicyVersion: 'v1', corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+      previewToken: impact.token, affectedCounts, backup: { id: 'backup-a', scopeHash, immutable: true, byteCount: 42,
+        corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash, itemCounts: affectedCounts } }
+    expect(events.map(row => JSON.parse(row.event))).toEqual([expected, expected])
+    const replay = await plan()
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(ready.result)
+    expect(await db.execute(sql`SELECT * FROM test_effects ORDER BY kind`)).toEqual(events)
   })
 })
