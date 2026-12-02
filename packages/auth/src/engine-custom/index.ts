@@ -11,6 +11,7 @@ import type {
   UserAdminEngine,
 } from '../index.js'
 import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
+import { hasD1Storage } from './d1-session-storage.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
 import {
@@ -96,12 +97,6 @@ function parseRoles(raw: string): string[] {
 
 function toPrincipal(userId: string, sessionId: string, roles: string[]): Principal {
   return { userId, sessionId, roles }
-}
-
-function hasD1Storage(db: object): boolean {
-  return !('transaction' in db) &&
-    'prepare' in db && typeof db.prepare === 'function' &&
-    'batch' in db && typeof db.batch === 'function'
 }
 
 export async function lookupUserSessionState<S extends Record<string, unknown>>(

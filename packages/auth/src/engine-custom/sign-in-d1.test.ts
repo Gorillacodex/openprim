@@ -2,8 +2,9 @@ import type { TransactionalDatabase } from '@openprim/db'
 import { createD1Client } from '@openprim/db/sqlite/d1'
 import { sql } from 'drizzle-orm'
 import { Miniflare } from 'miniflare'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCustomEngine, customAuthSchema, type PasswordHasher } from './index.js'
+import { GRACE_WINDOW_MS } from './refresh.js'
 import { authUsersCreationSql, userSessionsCreationSql } from './schema.js'
 
 describe('custom auth sign-in on native D1', () => {
@@ -72,5 +73,89 @@ describe('custom auth sign-in on native D1', () => {
     userId = (await engine.createUser({ ...credentials, roles: ['editor'] })).userId
     await expect(engine.signIn(credentials)).rejects.toMatchObject({ name: 'InvalidSessionError', reason: 'session_ended' })
     expect(await db.execute(sql`select id from user_sessions`)).toHaveLength(0)
+  })
+
+  it('rotates a live refresh, honors the grace window, and ends only the signed-out session', async () => {
+    const engine = connect()
+    await engine.createUser({ ...credentials, roles: ['editor'] })
+    const first = await engine.signIn(credentials)
+    const second = await engine.signIn(credentials)
+    const rotated = (await engine.refresh(first.refreshToken))!
+    expect(typeof rotated.refreshToken).toBe('string')
+    expect(rotated.refreshToken).not.toBe(first.refreshToken)
+    expect(await engine.verifySession(rotated.accessToken)).toEqual(first.principal)
+    const grace = await engine.refresh(first.refreshToken)
+    expect(grace?.principal).toEqual(first.principal)
+    expect(grace?.refreshToken).toBeUndefined()
+    await engine.signOut(first.principal.sessionId)
+    expect(await engine.verifySession(rotated.accessToken)).toBeNull()
+    expect(await engine.refresh(rotated.refreshToken!)).toBeNull()
+    expect(await engine.verifySession(second.accessToken)).toEqual(second.principal)
+  })
+
+  async function replayFixture() {
+    const engine = connect()
+    const { userId } = await engine.createUser({ ...credentials, roles: ['editor'] })
+    const first = await engine.signIn(credentials)
+    const rotated = (await engine.refresh(first.refreshToken))!
+    const expiredGrace = new Date(Date.now() - GRACE_WINDOW_MS - 1_000).toISOString()
+    await db.execute(sql`update user_sessions set last_refreshed_at = ${expiredGrace} where id = ${first.principal.sessionId}`)
+    return { engine, userId, first, rotated }
+  }
+
+  async function sessionVersion(userId: string) {
+    const [user] = await db.execute<{ session_version: number }>(sql`select session_version from auth_users where id = ${userId}`)
+    return user?.session_version
+  }
+
+  it('revokes every account session including a device created after the replay was observed', async () => {
+    const { engine, userId, first, rotated } = await replayFixture()
+    const executeBatch = db.batch.bind(db)
+    const batch = vi.spyOn(db, 'batch').mockImplementationOnce(async items => {
+      await engine.signIn(credentials)
+      return executeBatch(items)
+    })
+    try {
+      await expect(engine.refresh(first.refreshToken)).resolves.toBeNull()
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(await sessionVersion(userId)).toBe(1)
+      expect(await db.execute(sql`select status from user_sessions where user_id = ${userId}`))
+        .toEqual([{ status: 'revoked' }, { status: 'revoked' }])
+      expect(await engine.verifySession(rotated.accessToken)).toBeNull()
+      expect(await engine.refresh(rotated.refreshToken!)).toBeNull()
+    } finally {
+      batch.mockRestore()
+    }
+  })
+
+  it('leaves a different active device alone when the replayed session ended before the batch', async () => {
+    const { engine, userId, first } = await replayFixture()
+    const second = await engine.signIn(credentials)
+    const executeBatch = db.batch.bind(db)
+    const batch = vi.spyOn(db, 'batch').mockImplementationOnce(async items => {
+      await engine.signOut(first.principal.sessionId)
+      return executeBatch(items)
+    })
+    try {
+      await expect(engine.refresh(first.refreshToken)).resolves.toBeNull()
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(await sessionVersion(userId)).toBe(0)
+      expect(await engine.verifySession(second.accessToken)).toEqual(second.principal)
+    } finally {
+      batch.mockRestore()
+    }
+  })
+
+  it('rolls back the version increment if revocation fails inside the native batch', async () => {
+    const { engine, userId, first, rotated } = await replayFixture()
+    await db.execute(sql`create trigger test_revoke_failure before update of status on user_sessions
+      when new.status = 'revoked' begin select raise(abort, 'test revoke failure'); end`)
+    try {
+      await expect(engine.refresh(first.refreshToken)).rejects.toMatchObject({ code: 'd1-batch' })
+      expect(await sessionVersion(userId)).toBe(0)
+      expect(await engine.verifySession(rotated.accessToken)).toEqual(first.principal)
+    } finally {
+      await db.execute(sql`drop trigger test_revoke_failure`)
+    }
   })
 })
