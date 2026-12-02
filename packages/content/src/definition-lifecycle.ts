@@ -15,7 +15,6 @@ import {
   readDefinitionReceipt,
   resolveContentType,
   writeDefinitionReceipt,
-  writeDefinitionVersion,
   type CodeContentType,
   type ContentDefinitionExecutor,
   type ContentFeature,
@@ -88,6 +87,8 @@ export type ContentDefinitionEvent =
       corpusHashes: readonly string[]
       affectedCounts: Readonly<Record<string, number>>
       backupIds: readonly string[]
+      impactToken?: string
+      nextCanonicalHash?: string
     }
   | {
       id: string
@@ -217,15 +218,22 @@ function countValue(value: unknown): number {
   throw new ContentDefinitionError('invalid-receipt', 'adapter returned a non-numeric count')
 }
 
-async function typeCorpus(db: ContentDefinitionExecutor, key: string): Promise<readonly CorpusRow[]> {
+async function typeCorpus(db: ContentDefinitionExecutor, key: string, includeRevisionPins = false): Promise<readonly CorpusRow[]> {
+  const pins = includeRevisionPins
+    ? sql`, type_definition_revision AS "typeDefinitionRevision", status_definition_revision AS "statusDefinitionRevision"`
+    : sql``
   return db.execute<CorpusRow>(sql`SELECT id, status, parent_id AS "parentId", menu_order AS "menuOrder",
     template_key AS "templateKey", excerpt, featured_media AS "featuredMedia", comment_status AS "commentStatus",
-    ping_status AS "pingStatus", sticky, format, deleted_at AS "deletedAt", updated_at AS "updatedAt"
+    ping_status AS "pingStatus", sticky, format, deleted_at AS "deletedAt", updated_at AS "updatedAt"${pins}
     FROM content_entries WHERE type = ${key} ORDER BY id`)
 }
 
-async function statusCorpus(db: ContentDefinitionExecutor, key: string): Promise<readonly { id: string; type: string; updatedAt: string | Date }[]> {
-  return db.execute<{ id: string; type: string; updatedAt: string | Date }>(sql`SELECT id, type, updated_at AS "updatedAt" FROM content_entries WHERE status = ${key} ORDER BY id`)
+async function statusCorpus(db: ContentDefinitionExecutor, key: string, includeRevisionPins = false): Promise<readonly { id: string; type: string; updatedAt: string | Date }[]> {
+  const pins = includeRevisionPins
+    ? sql`, type_definition_revision AS "typeDefinitionRevision", status_definition_revision AS "statusDefinitionRevision"`
+    : sql``
+  return db.execute<{ id: string; type: string; updatedAt: string | Date }>(sql`
+    SELECT id, type, updated_at AS "updatedAt"${pins} FROM content_entries WHERE status = ${key} ORDER BY id`)
 }
 
 async function corpusEvidence(rows: readonly Record<string, unknown>[]): Promise<{ version: string; hash: string }> {
@@ -290,7 +298,7 @@ function assertDistinctStrategyKeys(value: unknown, field: string): asserts valu
 }
 
 function typeStrategyCoverage(
-  request: ReturnType<typeof requestRecord>,
+  request: Pick<ReturnType<typeof requestRecord>, 'strategies'>,
   current: ResolvedContentType,
   next: ContentTypeDefinition,
   impact: StoredImpactPlan,
@@ -429,8 +437,9 @@ async function typeImpactEvidence(
   db: ContentDefinitionExecutor,
   current: ResolvedContentType,
   next: ContentTypeDefinition,
+  includeRevisionPins = false,
 ) {
-  const rows = await typeCorpus(db, current.key)
+  const rows = await typeCorpus(db, current.key, includeRevisionPins)
   const impact = typeImpactCounts(current, next, rows)
   const taxonomies = removed(current.taxonomies, next.taxonomies)
   const assignments = taxonomies.length ? await db.execute<TypeTaxonomyAssignment>(sql`SELECT
@@ -1114,7 +1123,6 @@ export async function applyContentCodeReconciliation(
   }
   if (await currentCodeRegistryVersion(db) !== plan.currentVersion) throw new ContentDefinitionError('stale-impact', 'code registry changed after preview')
 
-  const nextTypeMap = new Map(next.types.map((definition) => [definition.key, definition]))
   const nextStatusMap = new Map(next.statuses.map((definition) => [definition.key, definition]))
   const verifiedBackups: string[] = []
   const affectedCounts: Record<string, number> = {}
@@ -1166,65 +1174,8 @@ export async function applyContentCodeReconciliation(
 
   const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
   const currentStatusRows = await __contentStatusInternals.statusRows(db)
-  const changedKeys: string[] = []
-
-  for (const definition of next.types) {
-    const normalized = normalizeContentTypeDefinition(definition)
-    const hash = await canonicalContentMigrationHash(normalized)
-    const existing = currentTypeRows.find((row) => row.key === normalized.key)
-    const now = new Date().toISOString()
-    if (!existing) {
-      await db.execute(sql`INSERT INTO content_type_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at) VALUES (${normalized.key}, 'code', 1, ${true}, 1, ${hash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
-      await writeDefinitionVersion(db, { kind: 'type', key: normalized.key, revision: 1, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' })
-      changedKeys.push(`type:${normalized.key}`)
-    } else if (existing.canonicalHash !== hash || existing.origin !== 'code' || !__contentRegistryInternals.bool(existing.active)) {
-      const version = Number(existing.version) + 1
-      const revision = Number(existing.currentRevision) + 1
-      await db.execute(sql`UPDATE content_type_definitions SET origin = 'code', version = ${version}, active = ${true}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(normalized)}, shadowed_db_version = ${existing.origin === 'db' ? Number(existing.version) : existing.shadowedDbVersion}, updated_at = ${now} WHERE key = ${normalized.key}`)
-      await writeDefinitionVersion(db, { kind: 'type', key: normalized.key, revision, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' })
-      changedKeys.push(`type:${normalized.key}`)
-    }
-  }
-  for (const existing of currentTypeRows.filter((row) => row.origin === 'code' && !nextTypeMap.has(row.key) && __contentRegistryInternals.bool(row.active))) {
-    const current = resolvedTypeRow(existing)
-    const inactive = normalizeContentTypeDefinition({ ...current, active: false })
-    const version = current.version + 1
-    const revision = current.revision + 1
-    const hash = await canonicalContentMigrationHash(inactive)
-    const now = new Date().toISOString()
-    await db.execute(sql`UPDATE content_type_definitions SET version = ${version}, active = ${false}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(inactive)}, updated_at = ${now} WHERE key = ${existing.key}`)
-    await writeDefinitionVersion(db, { kind: 'type', key: existing.key, revision, canonicalHash: hash, definition: inactive as unknown as ContentSchemaValue, origin: 'code' })
-    changedKeys.push(`type:${existing.key}`)
-  }
-
-  for (const definition of next.statuses) {
-    const normalized = normalizeContentStatusDefinition(definition)
-    const hash = await canonicalContentMigrationHash(normalized)
-    const existing = currentStatusRows.find((row) => row.key === normalized.key)
-    const now = new Date().toISOString()
-    if (!existing) {
-      await db.execute(sql`INSERT INTO content_status_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at) VALUES (${normalized.key}, 'code', 1, ${true}, 1, ${hash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
-      await writeDefinitionVersion(db, { kind: 'status', key: normalized.key, revision: 1, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' })
-      changedKeys.push(`status:${normalized.key}`)
-    } else if (existing.canonicalHash !== hash || existing.origin !== 'code' || !__contentStatusInternals.bool(existing.active)) {
-      const version = Number(existing.version) + 1
-      const revision = Number(existing.currentRevision) + 1
-      await db.execute(sql`UPDATE content_status_definitions SET origin = 'code', version = ${version}, active = ${true}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(normalized)}, shadowed_db_version = ${existing.origin === 'db' ? Number(existing.version) : existing.shadowedDbVersion}, updated_at = ${now} WHERE key = ${normalized.key}`)
-      await writeDefinitionVersion(db, { kind: 'status', key: normalized.key, revision, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' })
-      changedKeys.push(`status:${normalized.key}`)
-    }
-  }
-  for (const existing of currentStatusRows.filter((row) => row.origin === 'code' && !nextStatusMap.has(row.key) && __contentStatusInternals.bool(row.active))) {
-    const current = resolvedStatusRow(existing)
-    const version = current.version + 1
-    const revision = current.revision + 1
-    const nextDefinition = normalizeContentStatusDefinition(current)
-    const hash = await canonicalContentMigrationHash(nextDefinition)
-    const now = new Date().toISOString()
-    await db.execute(sql`UPDATE content_status_definitions SET version = ${version}, active = ${false}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(nextDefinition)}, updated_at = ${now} WHERE key = ${existing.key}`)
-    await writeDefinitionVersion(db, { kind: 'status', key: existing.key, revision, canonicalHash: hash, definition: nextDefinition as unknown as ContentSchemaValue, origin: 'code' })
-    changedKeys.push(`status:${existing.key}`)
-  }
+  const { statements, changedKeys } = await planCodeRegistryWrites(currentTypeRows, currentStatusRows, next)
+  for (const statement of statements) await db.execute(statement)
 
   const result = next
   await writeDefinitionReceipt(db, { operationId: input.operationId, kind: 'definition:reconcile:code', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } })
@@ -1239,6 +1190,91 @@ export async function applyContentCodeReconciliation(
   await effects.outbox.enqueue(db, event)
   return result
 }
+
+async function planCodeRegistryWrites(
+  currentTypeRows: Awaited<ReturnType<typeof __contentRegistryInternals.definitionRows>>,
+  currentStatusRows: Awaited<ReturnType<typeof __contentStatusInternals.statusRows>>,
+  next: CodeContentRegistrySnapshot,
+) {
+  const nextTypeMap = new Map(next.types.map((definition) => [definition.key, definition]))
+  const nextStatusMap = new Map(next.statuses.map((definition) => [definition.key, definition]))
+  const changedKeys: string[] = []
+  const statements: SQL[] = []
+  const statusTargets = new Map<string, ResolvedContentStatus>()
+
+  for (const definition of next.types) {
+    const normalized = normalizeContentTypeDefinition(definition)
+    const hash = await canonicalContentMigrationHash(normalized)
+    const existing = currentTypeRows.find((row) => row.key === normalized.key)
+    const now = new Date().toISOString()
+    if (!existing) {
+      statements.push(sql`INSERT INTO content_type_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at) VALUES (${normalized.key}, 'code', 1, ${true}, 1, ${hash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
+      statements.push(definitionVersionInsert({ kind: 'type', key: normalized.key, revision: 1, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' }))
+      changedKeys.push(`type:${normalized.key}`)
+    } else if (existing.canonicalHash !== hash || existing.origin !== 'code' || !__contentRegistryInternals.bool(existing.active)) {
+      const version = Number(existing.version) + 1
+      const revision = Number(existing.currentRevision) + 1
+      statements.push(sql`UPDATE content_type_definitions SET origin = 'code', version = ${version}, active = ${true}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(normalized)}, shadowed_db_version = ${existing.origin === 'db' ? Number(existing.version) : existing.shadowedDbVersion}, updated_at = ${now} WHERE key = ${normalized.key}`)
+      statements.push(definitionVersionInsert({ kind: 'type', key: normalized.key, revision, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' }))
+      changedKeys.push(`type:${normalized.key}`)
+    }
+  }
+  for (const existing of currentTypeRows.filter((row) => row.origin === 'code' && !nextTypeMap.has(row.key) && __contentRegistryInternals.bool(row.active))) {
+    const current = resolvedTypeRow(existing)
+    const inactive = normalizeContentTypeDefinition({ ...current, active: false })
+    const version = current.version + 1
+    const revision = current.revision + 1
+    const hash = await canonicalContentMigrationHash(inactive)
+    const now = new Date().toISOString()
+    statements.push(sql`UPDATE content_type_definitions SET version = ${version}, active = ${false}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(inactive)}, updated_at = ${now} WHERE key = ${existing.key}`)
+    statements.push(definitionVersionInsert({ kind: 'type', key: existing.key, revision, canonicalHash: hash, definition: inactive as unknown as ContentSchemaValue, origin: 'code' }))
+    changedKeys.push(`type:${existing.key}`)
+  }
+
+  for (const definition of next.statuses) {
+    const normalized = normalizeContentStatusDefinition(definition)
+    const hash = await canonicalContentMigrationHash(normalized)
+    const existing = currentStatusRows.find((row) => row.key === normalized.key)
+    const now = new Date().toISOString()
+    const changed = !existing || existing.canonicalHash !== hash || existing.origin !== 'code' || !__contentStatusInternals.bool(existing.active)
+    statusTargets.set(normalized.key, Object.freeze({
+      ...normalized, active: true, origin: 'code',
+      version: existing ? Number(existing.version) + Number(changed) : 1,
+      revision: existing ? Number(existing.currentRevision) + Number(changed) : 1,
+      canonicalHash: hash,
+    }))
+    if (!existing) {
+      statements.push(sql`INSERT INTO content_status_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at) VALUES (${normalized.key}, 'code', 1, ${true}, 1, ${hash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
+      statements.push(definitionVersionInsert({ kind: 'status', key: normalized.key, revision: 1, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' }))
+      changedKeys.push(`status:${normalized.key}`)
+    } else if (existing.canonicalHash !== hash || existing.origin !== 'code' || !__contentStatusInternals.bool(existing.active)) {
+      const version = Number(existing.version) + 1
+      const revision = Number(existing.currentRevision) + 1
+      statements.push(sql`UPDATE content_status_definitions SET origin = 'code', version = ${version}, active = ${true}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(normalized)}, shadowed_db_version = ${existing.origin === 'db' ? Number(existing.version) : existing.shadowedDbVersion}, updated_at = ${now} WHERE key = ${normalized.key}`)
+      statements.push(definitionVersionInsert({ kind: 'status', key: normalized.key, revision, canonicalHash: hash, definition: normalized as unknown as ContentSchemaValue, origin: 'code' }))
+      changedKeys.push(`status:${normalized.key}`)
+    }
+  }
+  for (const existing of currentStatusRows.filter((row) => row.origin === 'code' && !nextStatusMap.has(row.key) && __contentStatusInternals.bool(row.active))) {
+    const current = resolvedStatusRow(existing)
+    const version = current.version + 1
+    const revision = current.revision + 1
+    const nextDefinition = normalizeContentStatusDefinition(current)
+    const hash = await canonicalContentMigrationHash(nextDefinition)
+    const now = new Date().toISOString()
+    statements.push(sql`UPDATE content_status_definitions SET version = ${version}, active = ${false}, current_revision = ${revision}, canonical_hash = ${hash}, definition = ${JSON.stringify(nextDefinition)}, updated_at = ${now} WHERE key = ${existing.key}`)
+    statements.push(definitionVersionInsert({ kind: 'status', key: existing.key, revision, canonicalHash: hash, definition: nextDefinition as unknown as ContentSchemaValue, origin: 'code' }))
+    changedKeys.push(`status:${existing.key}`)
+  }
+
+  return { statements, changedKeys, statusTargets }
+}
+
+export const __contentCodeReconciliationInternals = Object.freeze({
+  normalizedCodeSnapshot, resolvedTypeRow, resolvedStatusRow, typeImpactEvidence, statusCorpus,
+  corpusEvidence, validateStrategies, typeStrategyCoverage, verifyBackups, planTypeStrategyWrites,
+  planCodeRegistryWrites, matchesStoredDefinitionHash,
+})
 
 export interface ContentBackupEntrySnapshot {
   readonly id: string

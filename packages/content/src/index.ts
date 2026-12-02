@@ -169,6 +169,12 @@ export {
   type ContentBackupRestoreD1Dependencies,
 } from './definition-restore-d1.js'
 export {
+  prepareReadContentCodeRegistryVersionD1,
+  preparePreviewContentCodeReconciliationD1,
+  prepareApplyContentCodeReconciliationD1,
+  type ContentCodeReconciliationD1Dependencies,
+} from './definition-code-d1.js'
+export {
   previewContentTypeChange,
   applyContentTypeChange,
   previewContentStatusChange,
