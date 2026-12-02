@@ -60,6 +60,39 @@ function command(operationId:string,plan:{planId:string;manifestHash:string;scop
 async function manifest():Promise<FieldsExportManifest>{const canonicalHash=await canonicalFieldGroupHash(group);return Object.freeze({version:1,definitions:Object.freeze({groups:Object.freeze([group]),versions:Object.freeze([Object.freeze({groupKey:'profile',revision:1,canonicalHash,definition:group,createdAt:'2026-08-22T00:00:00.000Z',origin:'db' as const})]),optionsPages:Object.freeze([]),blocks:Object.freeze([]),blockVersions:Object.freeze([])}),entities:Object.freeze([Object.freeze({sourceRef:Object.freeze({entityType:'content',entityId:'entry-1'}),values:Object.freeze({profile:Object.freeze({title:'Imported title'})}),definitionVersions:Object.freeze({profile:1})})]),omissions:Object.freeze([])})}
 
 describe('fields staged import',()=>{
+  it('pins the authorized parent-revision mapping in the portable plan', async () => {
+    const { db } = await fixture()
+    const registry = createFieldTypeRegistry()
+    const code = await emptyCodeRegistry()
+    const original = await manifest()
+    const sourceRef = { entityType: 'content', entityId: 'entry-1' }
+    const input = { ...original, revisions: [{
+      sourceRevisionKey: 'fields-source', parentRevisionKey: 'content-source', sourceRef,
+      definitionVersions: { profile: 1 }, values: { profile: { title: 'Previous' } },
+      createdAt: '2026-08-22T00:00:00.000Z', createdBySourceId: 'admin-1', sourceVersion: 'a'.repeat(64),
+    }] }
+    const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(input)), limits, registry)
+    const scope = { tenantKey: 'tenant-1', entityTypes: ['content'] }
+    const preserved = await planFieldsImport(db, scope, parsed, 'replaceMapped', remappers, registry, code, context())
+    expect(preserved.manifest.revisions?.[0]?.parentRevisionKey).toBe('content-source')
+    const mapped = await planFieldsImport(db, scope, parsed, 'replaceMapped', {
+      ...remappers,
+      parentRevision: async (parent, ref) => {
+        expect(parent).toBe('content-source')
+        expect(ref).toEqual(sourceRef)
+        return 'content-destination'
+      },
+    }, registry, code, context())
+    expect(mapped.manifest.revisions?.[0]?.parentRevisionKey).toBe('content-destination')
+    expect(mapped.manifestHash).toBe(preserved.manifestHash)
+    expect(mapped.planId).not.toBe(preserved.planId)
+    const unavailable = await planFieldsImport(db, scope, parsed, 'replaceMapped', {
+      ...remappers, parentRevision: async () => null,
+    }, registry, code, context())
+    expect(unavailable.conflicts).toEqual([{ section: 'revisions', sourceKey: 'fields-source', kind: 'missingDependency' }])
+    expect(unavailable.manifest.revisions).toBeUndefined()
+  })
+
   it('accepts the exact executable D1 scope boundary and rejects the next entity type',async()=>{
     const {db}=await fixture(),registry=createFieldTypeRegistry(),code=await emptyCodeRegistry(),parsed=await parseFieldsImport(new TextEncoder().encode(JSON.stringify(await manifest())),limits,registry)
     const accepted=Object.freeze({tenantKey:'tenant-1',entityTypes:Object.freeze(['content',...Array.from({length:23},(_,index)=>`type-${index}`)])})

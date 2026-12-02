@@ -81,6 +81,7 @@ export interface FieldsImportConflict { readonly section: 'definitions' | 'entit
 export type FieldsImportConflictPolicy = 'reject' | 'preserveDestination' | 'replaceMapped'
 export interface FieldsImportRemappers {
   entity(ref: EntityRef): Promise<EntityRef | null>
+  parentRevision?(id: string, sourceRef: EntityRef): Promise<string | null>
   user(id: string): Promise<string | null>
   media(ref: MediaFieldRef): Promise<MediaFieldRef | null>
   term(ref: TermFieldRef): Promise<TermFieldRef | null>
@@ -456,7 +457,27 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
     entityOut.push(Object.freeze({sourceRef:mapped,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,sourceKey(item.sourceRef)),definitionVersions:item.definitionVersions}))
   }
   const revisionOut:FieldsRevisionExport[]=[]
-  for(const item of parsed.manifest.revisions??[]){const mapped=await remappers.entity(item.sourceRef);if(!mapped){conflicts.push(Object.freeze({section:'revisions',sourceKey:item.sourceRevisionKey,kind:'missingDependency'}));continue}if(!scope.entityTypes.includes(mapped.entityType))fail('access-denied','mapped revision falls outside import scope');await assertFieldsAuthorized(context,'write',mapped);const user=await remappers.user(item.createdBySourceId);if(!user){conflicts.push(Object.freeze({section:'revisions',sourceKey:item.sourceRevisionKey,kind:'missingDependency'}));continue}mappings[mappingKey('user',item.createdBySourceId)]=user;revisionOut.push(Object.freeze({...item,sourceRef:mapped,createdBySourceId:user,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,item.sourceRevisionKey),...(item.blockDocument?{blockDocument:await remapBlockReusableIds(item.blockDocument,remappers,mappings,conflicts,item.sourceRevisionKey)}:{})}))}
+  for (const item of parsed.manifest.revisions ?? []) {
+    const missing = () => conflicts.push(Object.freeze({
+      section: 'revisions', sourceKey: item.sourceRevisionKey, kind: 'missingDependency',
+    }))
+    const mapped = await remappers.entity(item.sourceRef)
+    if (!mapped) { missing(); continue }
+    if (!scope.entityTypes.includes(mapped.entityType)) fail('access-denied', 'mapped revision falls outside import scope')
+    await assertFieldsAuthorized(context, 'write', mapped)
+    const user = await remappers.user(item.createdBySourceId)
+    const parent = remappers.parentRevision
+      ? await remappers.parentRevision(item.parentRevisionKey, item.sourceRef)
+      : item.parentRevisionKey
+    if (!user || parent === null) { missing(); continue }
+    const parentRevisionKey = boundedString(parent, 'revisions.parentRevisionKey', 512)
+    mappings[mappingKey('user', item.createdBySourceId)] = user
+    revisionOut.push(Object.freeze({
+      ...item, sourceRef: mapped, createdBySourceId: user, parentRevisionKey,
+      values: await remapEntityValues(item.values, item.definitionVersions, parsed.manifest, remappers, mappings, conflicts, item.sourceRevisionKey),
+      ...(item.blockDocument ? { blockDocument: await remapBlockReusableIds(item.blockDocument, remappers, mappings, conflicts, item.sourceRevisionKey) } : {}),
+    }))
+  }
   const optionOut:NonNullable<FieldsExportManifest['options']>[number][]=[]
   for(const item of parsed.manifest.options??[]){await assertFieldsAuthorized(context,'write',{entityType:'options',entityId:item.pageKey});optionOut.push(Object.freeze({...item,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,`options:${item.pageKey}`)}))}
   const blockOut:NonNullable<FieldsExportManifest['blockDocuments']>[number][]=[]
