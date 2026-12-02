@@ -1,4 +1,4 @@
-import { sql, type SQLWrapper } from 'drizzle-orm'
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { isForbiddenTransferCredential } from './transfer-credentials.js'
 import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
@@ -1035,11 +1035,11 @@ function d1BindingFits(value: unknown): boolean {
   return typeof value !== 'string' || d1Encoder.encode(value).byteLength <= CONTENT_IMPORT_D1_VALUE_BYTES
 }
 
-function d1CorpusAssertion(predicate: SQLWrapper): SQLWrapper {
+function d1CorpusAssertion(predicate: SQLWrapper): SQL {
   return sql`SELECT CASE WHEN ${predicate} THEN 1 ELSE json_extract('not-json','$') END AS ok`
 }
 
-function d1GuardBindingsFit(statement: SQLWrapper): boolean {
+function d1GuardBindingsFit(statement: SQL): boolean {
   const { params } = d1Dialect.sqlToQuery(statement)
   return params.length <= CONTENT_IMPORT_D1_BIND_BUDGET && params.every(d1BindingFits)
 }
