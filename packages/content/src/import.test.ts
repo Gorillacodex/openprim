@@ -143,6 +143,20 @@ describe('content import boundary guards',()=>{
     const manifest={...(await bundle()),generatedAt:'2026-02-30T00:00:00.000Z'}
     await expect(parseContentImport(new TextEncoder().encode(JSON.stringify(manifest)),limits)).rejects.toMatchObject({name:'ContentImportError',code:'validation',field:'generatedAt'})
   })
+
+  it.each([
+    { passwordProtected: 'secret' },
+    { passwordProtected: 1 },
+    { passwordProtected: null },
+    { passwordProtected: { payload: 'secret' } },
+    { PasswordProtected: true },
+    { passwordProtected: false, metadata: { credential: true } },
+  ])('rejects credential-shaped transfer data %#', async (snapshot) => {
+    const original = await bundle()
+    const input = { ...original, revisions: [{ ...(original.revisions[0] as Record<string, unknown>), snapshot }] }
+    await expect(parseContentImport(new TextEncoder().encode(JSON.stringify(input)), limits))
+      .rejects.toMatchObject({ name: 'ContentImportError', code: 'validation' })
+  })
 })
 
 describe('native content import',()=>{
@@ -410,6 +424,50 @@ describe('native content import',()=>{
     session=await pg.db.transaction((tx)=>publishContentImport(tx,journal,authorization,effects,admin,session.id,command(plan,session,'inactive:publish')))
     expect(session.state).toBe('published')
     expect((await pg.db.transaction((tx)=>tx.execute<{active:boolean|number}>(sql`SELECT active FROM content_status_definitions WHERE key='draft'`)))[0]).toMatchObject({active:false})
+  })
+
+  it('round-trips a full revision and restores its previous metadata on reversal', async () => {
+    const { pg, manifest: initial, journal, plan: initialPlan, session: initialSession } = await prepare()
+    const stagedInitial = await stageAll(pg, initial, journal, initialPlan, initialSession)
+    await pg.db.transaction((tx) => publishContentImport(tx, journal, authorization, effects, admin,
+      stagedInitial.id, command(initialPlan, stagedInitial, 'initial:publish')))
+    const before = { title: 'Prior revision', passwordProtected: true }
+    await pg.db.execute(sql`UPDATE content_revisions SET snapshot = ${JSON.stringify(before)} WHERE id = ${revisionId}`)
+    const after = { title: 'Replacement revision', passwordProtected: false }
+    const incoming = { ...initial, revisions: [{ ...(initial.revisions[0] as Record<string, unknown>), snapshot: after }] }
+    const manifest = await parseContentImport(new TextEncoder().encode(JSON.stringify(incoming)), limits)
+    const planImport = () => pg.db.transaction((tx) => planContentImport(tx, authorization, admin, manifest,
+      { scope: initialPlan.scope, conflictPolicy: 'mappedReplacement' }))
+    const mappedId = (await planImport()).mappings[`revision:${revisionId}`]
+    expect(mappedId).toBeDefined()
+    expect(mappedId).not.toBe(revisionId)
+    await pg.db.execute(sql`INSERT INTO content_revisions (id, entry_id, title, body, slug, type, term_ids, snapshot, editor, created_at)
+      SELECT ${mappedId}, entry_id, title, body, slug, type, term_ids, snapshot, editor, created_at
+      FROM content_revisions WHERE id = ${revisionId}`)
+    const plan = await planImport()
+    expect(plan.conflicts).toEqual([])
+    const start = await pg.db.transaction((tx) => startContentImport(tx, journal, authorization, admin, manifest, {
+      plan, staging: { hostSessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', visibility: 'hiddenUntilPublish' },
+      operationId: 'revision-metadata:start',
+    }))
+    let staged = start
+    for (let step = 1; staged.state !== 'staged' && step <= 10; step++) {
+      const current = staged
+      staged = await pg.db.transaction((tx) => resumeContentImport(tx, journal, authorization, admin, manifest,
+        current.id, command(plan, current, `revision-metadata:resume:${step}`)))
+    }
+    const published = await pg.db.transaction((tx) => publishContentImport(tx, journal, authorization, effects, admin,
+      staged.id, command(plan, staged, 'revision-metadata:publish')))
+    const readRevision = async (id: string | undefined) => firstRow<{ id: string; seq: number; snapshot: unknown }>(
+      await pg.db.execute(sql`SELECT id, seq::int AS seq, snapshot FROM content_revisions WHERE id = ${id}`))
+    expect(await readRevision(revisionId)).toEqual({ id: revisionId, seq: 1, snapshot: before })
+    expect(await readRevision(mappedId)).toEqual({ id: mappedId, seq: 2, snapshot: after })
+    const reversePlan = await pg.db.transaction((tx) => planPublishedContentImportReverse(tx, journal, authorization,
+      admin, published.id, { scope: plan.scope, requiredAuthority: plan.requiredAuthority, expectedPolicyVersion: plan.authorizationPolicyVersion }))
+    await pg.db.transaction((tx) => reversePublishedContentImport(tx, journal, authorization, effects, admin,
+      reversePlan, { ...command(plan, published, 'revision-metadata:reverse'),
+        expectedReversePlanHash: reversePlan.reversePlanHash, expectedPublishedCorpusVersion: reversePlan.publishedCorpusVersion }))
+    expect(await readRevision(mappedId)).toEqual({ id: mappedId, seq: 2, snapshot: before })
   })
 
   it('shadows a definitions-only mapped replacement without overwriting a code-owned type',async()=>{
