@@ -1425,6 +1425,17 @@ export async function prepareContentCommandD1(
   principal: ContentPrincipal,
   deps: ContentD1CommandDependencies,
 ): Promise<D1PreparedContribution<ContentD1CommandResult>> {
+  return prepareD1Command(db, idInput, inputRaw, principal, deps)
+}
+
+async function prepareD1Command(
+  db: D1ContentPreparationClient,
+  idInput: string,
+  inputRaw: ContentD1CommandInput,
+  principal: ContentPrincipal,
+  deps: ContentD1CommandDependencies,
+  restore?: { readonly sourceIdentity: string; readonly guard: SQL },
+): Promise<D1PreparedContribution<ContentD1CommandResult>> {
   const id = nonEmptyString(idInput, 'id', 256)
   const input = decodeD1Command(inputRaw)
   const { operationId, expectedUpdatedAt: expected } = input
@@ -1456,8 +1467,10 @@ export async function prepareContentCommandD1(
     d1EvidenceMatches(snapshot, [row.evidence]),
     ...validation.checks,
   ]
+  if (restore) checks.push(restore.guard)
   const hash = await requestHash({ id, expectedUpdatedAt: expected.toISOString(), patch: normalized,
-    date: input.date?.toISOString(), transition: input.transition, action: input.action })
+    date: input.date?.toISOString(), transition: input.transition, action: input.action,
+    ...(restore ? { restoreSource: restore.sourceIdentity } : {}) })
   async function hostAuthority(ctx: ContentMutationContext): Promise<readonly D1BatchItem[]> {
     const items = await deps.prepareAuthority?.(preparedDb, ctx) ?? []
     if (!Array.isArray(items) || (externalAuthority && items.length === 0) || items.length >= MAX_D1_CONTENT_BATCH_ITEMS) {
@@ -1793,10 +1806,14 @@ export async function getContentRevision(tx: ContentTransaction, entryId: string
   const entry = await requireEntry(tx, entryId)
   const { type, status } = await resolveExactTypeStatus(tx, entry)
   authorizeContentAction({ principal, type, status, operation: 'edit', entry })
-  const rows = await tx.execute<Record<string, unknown>>(sql`SELECT id, entry_id AS "entryId", seq, title, body, slug, type, term_ids AS "termIds", snapshot, editor, created_at AS "createdAt"
-    FROM content_revisions WHERE id = ${revisionId} AND entry_id = ${entryId}`)
+  const rows = await tx.execute<Record<string, unknown>>(contentRevisionRow(entryId, revisionId))
   if (!rows[0]) throw new ContentLifecycleError('access-denied', 'revision is unavailable')
   return revisionFromRow(rows[0])
+}
+
+function contentRevisionRow(entryId: string, revisionId: string): SQL {
+  return sql`SELECT id, entry_id AS "entryId", seq, title, body, slug, type, term_ids AS "termIds", snapshot,
+    editor, created_at AS "createdAt" FROM content_revisions WHERE id = ${revisionId} AND entry_id = ${entryId}`
 }
 
 export async function restoreContentRevision(
@@ -1808,9 +1825,14 @@ export async function restoreContentRevision(
   deps: ContentWriteDependencies,
 ): Promise<ContentEntry> {
   const revision = await getContentRevision(tx, entryId, revisionId, principal)
+  return updateContentEntry(tx, entryId, { patch: revisionRestorePatch(revision), expectedUpdatedAt: input.expectedUpdatedAt,
+    operationId: input.operationId }, principal, deps)
+}
+
+function revisionRestorePatch(revision: ContentRevision): ContentUpdatePatch {
   if (!revision.snapshot) throw new ContentLifecycleError('integrity', 'revision predates full snapshot support')
   const snapshot = revision.snapshot
-  const patch: ContentUpdatePatch = {
+  return {
     slug: String(snapshot.slug), title: String(snapshot.title), body: String(snapshot.body), excerpt: String(snapshot.excerpt ?? ''),
     visibility: snapshot.visibility as ContentVisibility,
     author: String(snapshot.author), termIds: Array.isArray(snapshot.termIds) ? snapshot.termIds.map(String) : [],
@@ -1820,7 +1842,40 @@ export async function restoreContentRevision(
     commentStatus: snapshot.commentStatus as 'open'|'closed', pingStatus: snapshot.pingStatus as 'open'|'closed',
     sticky: Boolean(snapshot.sticky), format: snapshot.format === null ? null : String(snapshot.format),
   }
-  return updateContentEntry(tx, entryId, { patch, expectedUpdatedAt: input.expectedUpdatedAt, operationId: input.operationId }, principal, deps)
+}
+
+/** Prepare a canonical revision restore and its undo parent for a host-owned native D1 batch. */
+export async function prepareRestoreContentRevisionD1(
+  db: D1ContentPreparationClient,
+  entryIdInput: string,
+  revisionIdInput: string,
+  input: { readonly expectedUpdatedAt: Date; readonly operationId: string },
+  principal: ContentPrincipal,
+  deps: ContentD1CommandDependencies,
+): Promise<D1PreparedContribution<ContentD1CommandResult>> {
+  const entryId = nonEmptyString(entryIdInput, 'entryId', 256)
+  const revisionId = nonEmptyString(revisionIdInput, 'revisionId', 256)
+  const entry = await requireEntry(db, entryId)
+  const { type, status } = await resolveExactTypeStatus(db, entry)
+  try {
+    authorizeContentAction({ principal, type, status, operation: 'edit', entry })
+  } catch {
+    throw new ContentLifecycleError('access-denied', 'revision is unavailable')
+  }
+  if (!type.supports.includes('revisions')) {
+    throw new ContentLifecycleError('capability-unavailable', 'revisions are disabled for this content type')
+  }
+  const query = sql`SELECT json_object('id', id, 'entryId', "entryId", 'seq', seq, 'title', title, 'body', body,
+    'slug', slug, 'type', type, 'termIds', "termIds", 'snapshot', snapshot, 'editor', editor, 'createdAt', "createdAt") AS evidence
+    FROM (${contentRevisionRow(entryId, revisionId)}) AS source_revision`
+  const [source] = await db.execute<{ evidence: string }>(query)
+  if (!source) throw new ContentLifecycleError('access-denied', 'revision is unavailable')
+  const revision = revisionFromRow(plainObject(parseJson(source.evidence)))
+  const patch = revisionRestorePatch(revision)
+  const sourceIdentity = await requestHash({ revisionId, evidence: source.evidence })
+  return prepareD1Command(db, entryId, { ...input, patch }, principal, deps, {
+    sourceIdentity, guard: d1EvidenceMatches(query, [source.evidence]),
+  })
 }
 
 function autosaveFromValue(value: ContentSchemaValue): ContentAutosave {
