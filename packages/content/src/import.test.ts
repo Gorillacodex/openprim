@@ -220,7 +220,8 @@ describe('native content import',()=>{
     await pg.db.execute(sql`UPDATE content_import_journal SET payload=${JSON.stringify({...payload,plan})} WHERE import_id=${session.id}`)
     const db={execute:<Row extends Record<string,unknown>>(query:SQLWrapper)=>pg.db.execute<Row>(query),prepare:<Row=unknown>(query:SQLWrapper)=>{prepared.push(query);return Object.freeze({}) as D1BatchItem<Row>}} as unknown as D1Client<ContentSchema>
     const contribution=await prepareResumeContentImportD1(db,authorization,admin,manifest,session.id,command(plan,session,'d1:resume:1'))
-    expect(contribution.items).toHaveLength(9);expect(prepared).toHaveLength(9);expect(contribution.result).toMatchObject({id:session.id,state:'applying',journalVersion:'1',appliedBatches:1,nextSection:'status',nextOffset:0})
+    // Eight ledger operations plus the corpus and raw definition guards.
+    expect(contribution.items).toHaveLength(10);expect(prepared).toHaveLength(10);expect(contribution.result).toMatchObject({id:session.id,state:'applying',journalVersion:'1',appliedBatches:1,nextSection:'status',nextOffset:0})
     expect(firstRow<{version:number;state:string;count:number}>(await pg.db.execute(sql`SELECT version,state,(SELECT COUNT(*) FROM content_lifecycle_journal)::int AS count FROM content_import_journal WHERE import_id=${session.id}`))).toMatchObject({version:0,state:'validated',count:1})
     await expect(prepareResumeContentImportD1(db,authorization,admin,manifest,session.id,{...command(plan,session,'d1:resume:stale'),expectedOffset:1})).rejects.toMatchObject({code:'stale-journal'})
     expect(firstRow<{version:number;state:string}>(await pg.db.execute(sql`SELECT version,state FROM content_import_journal WHERE import_id=${session.id}`))).toMatchObject({version:0,state:'validated'})
@@ -381,6 +382,84 @@ describe('native content import',()=>{
     expect((await client.execute<{state:string;version:number}>(sql`SELECT state,version FROM content_import_journal WHERE import_id=${start.result.id}`))[0]).toMatchObject({state:'validated',version:0})
     expect(await d1Count(client,'content_lifecycle_journal')).toBe(1);expect(await d1Count(client,'import_test_effects')).toBe(0)
   },30_000)
+
+  it('proves replacement mutations through the exact D1 publication projection', async () => {
+    const { client } = await d1Fixture(true)
+    const manifest = await budgetBundle(1, 0)
+    const updatedTerm = uuidFor(1), priorTerm = uuidFor(89)
+    await client.execute(sql`INSERT INTO content_terms (id,taxonomy,slug,name,depth,created_at)
+      VALUES (${updatedTerm},'topic','topic-1','Before',0,${fixed}),
+        (${priorTerm},'topic','retained','Retained',0,${fixed})`)
+    await client.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,last_edited_by,created_at,updated_at)
+      VALUES (${entryId},'first-book','book','Before','Before','draft','public','admin','admin',${fixed},${fixed})`)
+    await client.execute(sql`INSERT INTO content_entry_terms (entry_id,term_id) VALUES (${entryId},${priorTerm})`)
+    const plan = await d1Plan(client, manifest)
+    const staged = await d1StartAndStage(client, manifest, plan, '49')
+    const input = command(plan, staged, 'replace:publication')
+    const contribution = await preparePublishContentImportD1(client as never, authorization, admin, staged.id, input)
+    expect(contribution.items).toHaveLength(14)
+
+    const batch = [...contribution.items, client.prepare(sql`INSERT INTO import_test_effects (id) VALUES ('publish')`)] as [D1BatchItem, ...D1BatchItem[]]
+    for (const [operation, table] of [['UPDATE', 'content_terms'], ['UPDATE', 'content_entries'], ['DELETE', 'content_entry_terms']]) {
+      await client.execute(sql.raw(`CREATE TRIGGER suppress_write BEFORE ${operation} ON ${table}
+        BEGIN SELECT RAISE(IGNORE); END`))
+      await expect(client.batch(batch)).rejects.toSatisfy(isD1BatchError)
+      expect(await client.execute(sql`SELECT state FROM content_import_journal WHERE import_id = ${staged.id}`))
+        .toEqual([{ state: 'staged' }])
+      expect(await client.execute(sql`SELECT title FROM content_entries WHERE id = ${entryId}`))
+        .toEqual([{ title: 'Before' }])
+      expect(await client.execute(sql`SELECT term_id AS "termId" FROM content_entry_terms WHERE entry_id = ${entryId}`))
+        .toEqual([{ termId: priorTerm }])
+      expect(await client.execute(sql`SELECT name FROM content_terms WHERE id = ${updatedTerm}`))
+        .toEqual([{ name: 'Before' }])
+      expect(await client.execute(sql`SELECT state FROM content_lifecycle_journal WHERE operation_id = ${input.operationId}`))
+        .toEqual([])
+      expect(await d1Count(client, 'import_test_effects')).toBe(0)
+      await client.execute(sql`DROP TRIGGER suppress_write`)
+    }
+
+    await client.batch(batch)
+    expect(await client.execute(sql`SELECT title FROM content_entries WHERE id = ${entryId}`))
+      .toEqual([{ title: 'First Book' }])
+    expect(await client.execute(sql`SELECT name FROM content_terms WHERE id = ${updatedTerm}`))
+      .toEqual([{ name: 'Topic 1' }])
+    expect(await client.execute(sql`SELECT term_id AS "termId" FROM content_entry_terms WHERE entry_id = ${entryId}`))
+      .toEqual([{ termId: updatedTerm }])
+    expect(await d1Count(client, 'import_test_effects')).toBe(1)
+  }, 30_000)
+
+  it('keeps the D1 row check when the published definition excludes a replaced term', async () => {
+    const { client } = await d1Fixture(true)
+    const withTopic = await budgetBundle(1, 0)
+    const manifest = { ...withTopic, entries: [], revisions: [] }
+    const definition = normalizeContentTypeDefinition({ ...bookType(), statusKeys: ['draft'], taxonomies: [] })
+    const hash = await canonicalContentMigrationHash(definition)
+    const term = uuidFor(1)
+    await client.execute(sql`INSERT INTO content_type_definitions
+      (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at)
+      VALUES ('book','code',1,1,1,${hash},${JSON.stringify(definition)},${fixed},${fixed})`)
+    await client.execute(sql`INSERT INTO content_definition_versions
+      (definition_kind,definition_key,revision,canonical_hash,definition,origin,created_at)
+      VALUES ('type','book',1,${hash},${JSON.stringify(definition)},'code',${fixed})`)
+    await client.execute(sql`INSERT INTO content_terms (id,taxonomy,slug,name,depth,created_at)
+      VALUES (${term},'topic','topic-1','Before',0,${fixed})`)
+    const plan = await d1Plan(client, manifest)
+    const staged = await d1StartAndStage(client, manifest, plan, '50')
+    const publish = await preparePublishContentImportD1(client as never, authorization, admin, staged.id,
+      command(plan, staged, 'replace:term:outside-projection'))
+
+    await client.execute(sql`CREATE TRIGGER suppress_term_update BEFORE UPDATE ON content_terms
+      BEGIN SELECT RAISE(IGNORE); END`)
+    await expect(client.batch(publish.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT state FROM content_import_journal WHERE import_id = ${staged.id}`))
+      .toEqual([{ state: 'staged' }])
+
+    await client.execute(sql`DROP TRIGGER suppress_term_update`)
+    await client.batch(publish.items)
+    expect(await client.execute(sql`SELECT name FROM content_terms WHERE id = ${term}`))
+      .toEqual([{ name: 'Topic 1' }])
+  }, 30_000)
 
   it('aborts D1 publish and replay host effects on corpus, receipt-byte, or journal-byte races',async()=>{
     const {client}=await d1Fixture(true),manifest=await bundle(),plan=await d1Plan(client,manifest),staged=await d1StartAndStage(client,manifest,plan,'45'),publishCommand=command(plan,staged,'race:publish:replay'),corpusRace=await preparePublishContentImportD1(client as never,authorization,admin,staged.id,publishCommand)
