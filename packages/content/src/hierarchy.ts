@@ -7,6 +7,8 @@ import { resolveContentStatus, resolveContentStatuses, type ResolvedContentStatu
 import { assertActiveContentTransaction, type ContentTransaction } from './schema.js'
 import type { ContentVisibility } from './model.js'
 
+export const CONTENT_HIERARCHY_MAX_DEPTH = 1_000
+
 export class ContentHierarchyError extends Error {
   override readonly name = 'ContentHierarchyError'
   constructor(readonly code: 'invalid-parent' | 'cycle' | 'stale-plan' | 'access-denied', readonly detail: string) {
@@ -55,7 +57,7 @@ export async function validateContentParent(
   const seen = new Set<string>()
   let current: HierarchyRow | undefined = parent
   for (let depth = 0; current; depth++) {
-    if (depth > 1_000) throw new ContentHierarchyError('cycle', 'hierarchy exceeds the maximum supported depth')
+    if (depth > CONTENT_HIERARCHY_MAX_DEPTH) throw new ContentHierarchyError('cycle', 'hierarchy exceeds the maximum supported depth')
     if (input.entryId && current.id === input.entryId) throw new ContentHierarchyError('cycle', 'parent would create a cycle')
     if (seen.has(current.id)) throw new ContentHierarchyError('cycle', 'existing hierarchy contains a cycle')
     seen.add(current.id)

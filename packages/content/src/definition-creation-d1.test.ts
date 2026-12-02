@@ -563,6 +563,47 @@ async function restoreStore(db: Awaited<ReturnType<typeof fixture>>, payload: Co
 }
 
 describe('native D1 Content backup restore', () => {
+  it('restores parent edits together and fences external ancestor drift and cycles', async () => {
+    const original = { ...bookType(), hierarchical: true }
+    const db = await typeFixture({ ...original, hierarchical: false })
+    const entryIds = ['child', 'parent', 'ancestor', 'top']
+    await db.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,created_at,updated_at,parent_id)
+      SELECT value,value,'book',value,'','draft','private','admin','2026-01-01','2026-01-01',
+        CASE WHEN value = 'parent' THEN 'child' ELSE NULL END FROM json_each(${JSON.stringify(entryIds)})`)
+    const payload: ContentBackupPayload = {
+      version: 1, typeDefinitions: [{ key: 'book', definition: original }],
+      entries: [{ id: 'child', parentId: 'parent' }, { id: 'parent', parentId: 'ancestor' }],
+    }
+    const { manifest, destructive } = await restoreStore(db, payload)
+    const preview = await preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive)
+    expect(preview.result.destinationCorpusHash).toBe(await contentBackupDestinationHash(db, payload))
+    await db.batch(preview.items)
+    const input = { ...preview.result, operationId: 'restore-parents' }
+    const pending = await prepareRestoreContentBackupD1(db, admin, input, typeChangeDeps, destructive)
+    await db.execute(sql`UPDATE content_entries SET parent_id = 'child' WHERE id = 'ancestor'`)
+    await expect(db.batch(pending.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('cyclic') })
+    await db.execute(sql`UPDATE content_entries SET parent_id = 'top' WHERE id = 'ancestor'`)
+    await expect(prepareRestoreContentBackupD1(db, admin, input, typeChangeDeps, destructive))
+      .rejects.toMatchObject({ code: 'stale-impact' })
+    const current = await preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive)
+    const restore = await prepareRestoreContentBackupD1(db, admin, { ...current.result, operationId: input.operationId }, typeChangeDeps, destructive)
+    await db.execute(sql`UPDATE content_entries SET deleted_at = '2026-01-01' WHERE id = 'top'`)
+    await expect(db.batch(restore.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('live ancestor') })
+    expect(await db.execute(sql`SELECT id, parent_id FROM content_entries WHERE id IN ('child','parent') ORDER BY id`))
+      .toEqual([{ id: 'child', parent_id: null }, { id: 'parent', parent_id: 'child' }])
+    await db.execute(sql`UPDATE content_entries SET deleted_at = NULL WHERE id = 'top'`)
+    await db.batch(restore.items)
+    expect(await db.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`)).toEqual([
+      { id: 'ancestor', parent_id: 'top' }, { id: 'child', parent_id: 'parent' },
+      { id: 'parent', parent_id: 'ancestor' }, { id: 'top', parent_id: null },
+    ])
+  })
+
   it('uses the canonical destination hash and restores eighty entries and a definition with compact exact writes', async () => {
     const original = bookType()
     const db = await typeFixture({ ...original, supports: original.supports.filter(feature => feature !== 'excerpt') })

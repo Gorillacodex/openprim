@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
+import { CONTENT_HIERARCHY_MAX_DEPTH } from './hierarchy.js'
 import type { ContentSchemaValue } from './schema.js'
 import type { ContentPrincipal } from './authz.js'
 export type { ContentPrincipal } from './authz.js'
@@ -1356,6 +1357,80 @@ async function readRestoreEntries(db: ContentDefinitionExecutor, payload: Conten
   return byId
 }
 
+type RestoreAncestor = Record<string, unknown> & {
+  id: string
+  type: string
+  parentId: string | null
+  deletedAt: string | Date | null
+}
+
+async function readRestoreAncestors(
+  db: ContentDefinitionExecutor,
+  roots: SQL,
+): Promise<readonly RestoreAncestor[]> {
+  return db.execute<RestoreAncestor>(sql`
+    WITH RECURSIVE ancestors(id, type, parent_id, deleted_at) AS (
+      SELECT id, type, parent_id, deleted_at FROM content_entries WHERE id IN (${roots})
+      UNION
+      SELECT entry.id, entry.type, entry.parent_id, entry.deleted_at
+      FROM content_entries entry JOIN ancestors ON ancestors.parent_id = entry.id
+    )
+    SELECT id, type, parent_id AS "parentId", deleted_at AS "deletedAt" FROM ancestors ORDER BY id`)
+}
+
+async function captureRestoreAncestry(
+  db: ContentDefinitionExecutor,
+  payload: ContentBackupPayload,
+  entryRows: ReadonlyMap<string, RestoreEntryRow>,
+  opts: RestoreEvidenceOptions,
+): Promise<readonly ContentSchemaValue[]> {
+  const parentEdits = new Map((payload.entries ?? []).filter(entry => own(entry, 'parentId'))
+    .map(entry => [entry.id, entry.parentId ?? null]))
+  const roots = [...new Set([...parentEdits.values()].filter((id): id is string => id !== null))]
+  if (roots.length === 0) return []
+
+  const ancestors = new Map<string, RestoreAncestor>()
+  if (opts.compactEntries) {
+    for (const row of await readRestoreAncestors(db, sql`SELECT value FROM json_each(${JSON.stringify(roots)})`)) {
+      ancestors.set(row.id, row)
+    }
+  } else {
+    const bindLimit = 100
+    for (let offset = 0; offset < roots.length; offset += bindLimit) {
+      const ids = sql.join(roots.slice(offset, offset + bindLimit).map(id => sql`${id}`), sql`, `)
+      for (const row of await readRestoreAncestors(db, ids)) ancestors.set(row.id, row)
+    }
+  }
+
+  const hierarchical = new Map((payload.typeDefinitions ?? []).map(({ key, definition }) => [key, definition.hierarchical]))
+  const evidence = new Map<string, ContentSchemaValue>()
+  for (const [entryId, restoredParent] of parentEdits) {
+    if (restoredParent === null) continue
+    const { type } = entryRows.get(entryId)!
+    if (!hierarchical.has(type)) {
+      const current = await resolveContentType(db, type, { codeTypes: opts.codeTypes })
+      hierarchical.set(type, current.hierarchical)
+    }
+    if (!hierarchical.get(type)) throw new ContentDefinitionError('backup-mismatch', 'a flat content type cannot restore parent links')
+    const seen = new Set([entryId])
+    let parentId: string | null = restoredParent
+    for (let depth = 0; parentId !== null; depth++) {
+      if (depth > CONTENT_HIERARCHY_MAX_DEPTH || seen.has(parentId)) {
+        throw new ContentDefinitionError('backup-mismatch', 'the restored content hierarchy is cyclic or too deep')
+      }
+      const ancestor = ancestors.get(parentId)
+      if (!ancestor || ancestor.deletedAt !== null || ancestor.type !== type) {
+        throw new ContentDefinitionError('backup-mismatch', 'a live ancestor in the restored content type is unavailable')
+      }
+      seen.add(parentId)
+      evidence.set(parentId, { id: ancestor.id, type: ancestor.type, parentId: ancestor.parentId })
+      const plannedParent = parentEdits.get(parentId)
+      parentId = plannedParent === undefined ? ancestor.parentId : plannedParent
+    }
+  }
+  return [...evidence].sort(([left], [right]) => left.localeCompare(right)).map(([, row]) => row)
+}
+
 async function captureContentBackupDestination(
   db: ContentDefinitionExecutor,
   payload: ContentBackupPayload,
@@ -1392,7 +1467,11 @@ async function captureContentBackupDestination(
     statusCurrents.set(item.key, { current, referenceCount: refs.length })
     statuses.push({ key: item.key, origin: current.origin, version: current.version, revision: current.revision, active: current.active, canonicalHash: current.canonicalHash, references: refs.map((row) => ({ id: row.id, revision: Number(row.revision) })) })
   }
-  const state: ContentSchemaValue = { version: 1, entries, typeDefinitions: types, statusDefinitions: statuses }
+  const ancestry = await captureRestoreAncestry(db, payload, entryRows, opts)
+  const state: ContentSchemaValue = {
+    version: 1, entries, typeDefinitions: types, statusDefinitions: statuses,
+    ...(ancestry.length > 0 ? { ancestry } : {}),
+  }
   return { state, typeCurrents, statusCurrents }
 }
 

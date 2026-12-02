@@ -94,6 +94,52 @@ async function pgFixture(): Promise<Fixture> {
   return { name: 'postgres', db, close: () => pg.stop() }
 }
 
+async function exercisePostgresRestoreAncestry() {
+  const pg = await startPg()
+  try {
+    await pg.db.execute(sql.raw(LEGACY_PG_DDL))
+    for (const statement of contentModelForwardMigrationSql('postgres')) await pg.db.execute(sql.raw(statement))
+    const child = '22222222-2222-4222-8222-222222222222'
+    const parent = '11111111-1111-4111-8111-111111111111'
+    const ancestor = '33333333-3333-4333-8333-333333333333'
+    const today = '2026-08-21T12:00:00.000Z'
+    const fx = effects()
+    await pg.db.transaction(async db => {
+      await seedDefinitions({ name: 'postgres', db, close: pg.stop }, fx)
+      await seedEntries(db)
+      await db.execute(sql`UPDATE content_entries SET parent_id = NULL WHERE id = ${child}`)
+      await db.execute(sql`UPDATE content_entries SET parent_id = ${child} WHERE id = ${parent}`)
+      await db.execute(sql`INSERT INTO content_entries
+        (id,slug,type,title,body,status,visibility,author,created_at,updated_at,last_edited_by)
+        VALUES (${ancestor},'ancestor','book','Ancestor','','review','private','author-a',${today},${today},'author-a')`)
+    })
+    const payload: ContentBackupPayload = {
+      version: 1, entries: [{ id: child, parentId: parent }, { id: parent, parentId: ancestor }],
+    }
+    const backups = restorableBackups(payload)
+    const manifest = await pg.db.transaction(db => backups.verify(db, 'ancestry-backup', 'scope', 'v1', 'hash', { entries: 2 }))
+    const destinationCorpusHash = await pg.db.transaction(db => contentBackupDestinationHash(db, payload))
+    const input = { manifest, destinationCorpusHash, operationId: 'postgres:restore-ancestry' }
+    await pg.db.execute(sql`UPDATE content_entries SET parent_id = ${child} WHERE id = ${ancestor}`)
+    await expect(pg.db.transaction(db => contentBackupDestinationHash(db, payload)))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('cyclic') })
+    await expect(pg.db.transaction(db => restoreContentBackup(db, principal, input, authorization(), fx, { backups })))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('cyclic') })
+    await pg.db.execute(sql`UPDATE content_entries SET parent_id = NULL, type = 'other' WHERE id = ${ancestor}`)
+    await expect(pg.db.transaction(db => contentBackupDestinationHash(db, payload)))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('live ancestor') })
+    await pg.db.execute(sql`UPDATE content_entries SET type = 'book' WHERE id = ${ancestor}`)
+    const restored = await pg.db.transaction(db => restoreContentBackup(db, principal, input, authorization(), fx, { backups }))
+    expect(restored.restoredCounts).toEqual({ entries: 2 })
+    expect(await pg.db.transaction(db => db.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`))).toEqual([
+      { id: parent, parent_id: ancestor }, { id: child, parent_id: parent }, { id: ancestor, parent_id: null },
+    ])
+    expect(fx.events.filter(event => event.kind === 'backupRestored')).toHaveLength(1)
+  } finally {
+    await pg.stop()
+  }
+}
+
 function labels(name = 'Book'): ContentTypeLabels {
   return {
     name: `${name}s`, singularName: name, menuName: `${name}s`, nameAdminBar: name,
@@ -467,6 +513,8 @@ async function exerciseRevocation(fixture: Fixture) {
 }
 
 describe('content definition lifecycle', () => {
+  it('validates the prospective ancestry in a PostgreSQL restore transaction', exercisePostgresRestoreAncestry, 90_000)
+
   it('keeps authorization ahead of registry lookup on denied creation', async () => {
     let queried = false
     const db: ContentDefinitionExecutor = { execute: async () => { queried = true; return [] } }
