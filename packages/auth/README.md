@@ -15,6 +15,11 @@ committed while it waited. If a caller's transaction uses a different isolation 
 revocation fails with `RefreshTransactionIsolationError` and code
 `AUTH_REFRESH_TRANSACTION_ISOLATION`.
 
+Existing D1 integrations issue sessions through a single guarded SQLite insert. It checks the
+same account state as the PostgreSQL insert while using D1's prepared-batch adapter and ISO
+timestamp storage. Callback-only refresh replay, password reset, and account activation still
+require their documented PostgreSQL transaction.
+
 ## Custom password hashing
 
 Supply `passwordHasher` to `createCustomEngine` to use a host-managed password hasher.
