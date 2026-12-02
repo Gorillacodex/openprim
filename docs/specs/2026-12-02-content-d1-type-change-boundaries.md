@@ -1,0 +1,9 @@
+# Native D1 content type preview and apply
+
+Content type preview and apply share callback normalization, the current type key, the scoped impact plan, receipt and revision SQL, and the canonical audit and outbox event. Native preview prepares its impact journal entry and current host authority, definition and corpus guards. Repeating the same preview fences the persisted impact evidence. The host submits the batch and returns impact only after it commits.
+
+Native apply requires broad authority before looking up the impact token and current authority on the affected type before checking the receipt or registry. Exact authorized replay fences the stored impact and receipt and returns the committed value. For a new compatible change under the sole `reject` strategy, re-prove the current definition and complete affected entry projection inside the batch before writing the new immutable revision, definition update or zero-reference deletion, scoped receipt, audit, and outbox. Nonempty incompatible impact aborts. An unrelated type or entry can change independently.
+
+Type and status preparation use the same captured read guards and native bounds. Compare observed rows as a multiset using SQLite null, numeric, and string semantics, with raw stored JSON retained as evidence. Guard readers and host authorization and effects receive read and preparation capabilities with inert execution. Each relevant read and the complete contribution respect the shared native D1 limits.
+
+Migration and purge strategies need their own verified invariants before native support. Taxonomy narrowing must account for affected assignments. Status mapping and type reassignment must prove the target supports the complete affected scope. Purge verification must match the immutable backup ID, scope, corpus version and hash, and exact typed item counts. Missing or incomplete strategy coverage leaves the definition and corpus unchanged.
