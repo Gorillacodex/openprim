@@ -4,3 +4,4 @@
 2. Qualify create and exact replay on native D1, including code collisions, structural/template validation, authority drift, dependency drift, concurrent claims and rollback.
 3. Add native compatible preview and apply. Bind exact affected document membership and bytes, current policy and registry. Reuse the Block compatibility checks and verify the documents remain intact.
 4. Qualify PostgreSQL callbacks, typecheck and build. Connect the host's role and policy fences before mounting the routes.
+5. Add native deactivation under `reject` and `retainUnknown`. Verify strategy binding, historical pins and document preservation without a backup dependency.
