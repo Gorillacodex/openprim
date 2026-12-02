@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalFieldGroupHash,
   isFieldDefinitionVersionError,
+  parseFieldDefinition,
+  parseFieldGroupDefinition,
   parseFieldDefinitionVersion,
   type FieldDefinitionVersion,
   type FieldGroup,
@@ -22,6 +24,39 @@ const _legacy: FieldDefinitionVersion["definition"] = { key: "legacy", label: "L
 void _definition; void _legacy;
 
 describe("FieldDefinitionVersion trust boundary", () => {
+  it("reparses canonical nested definitions without inventing optional own properties", async () => {
+    const title = { key: "title", name: "title", label: "Title", type: "text", settings: {}, wrapper: { className: "title-field" } } as const;
+    const nested = {
+      ...group,
+      fields: [title, {
+        key: "items", name: "items", label: "Items", type: "repeater", settings: { fields: [title] },
+      }, {
+        key: "sections", name: "sections", label: "Sections", type: "flexible",
+        settings: { layouts: [{ key: "hero", name: "hero", label: "Hero", fields: [title] }] },
+      }],
+    } satisfies FieldGroup;
+    const normalized = parseFieldGroupDefinition(nested);
+    expect(normalized.fields[0]!.settings).toStrictEqual({});
+    expect(normalized.fields[0]!.wrapper).toStrictEqual({ className: "title-field" });
+    expect(Object.hasOwn(normalized.fields[1]!.settings, "min")).toBe(false);
+    expect(Object.hasOwn(normalized.fields[2]!.settings, "max")).toBe(false);
+    expect(parseFieldDefinition(normalized.fields[0])).toStrictEqual(normalized.fields[0]);
+    expect(parseFieldGroupDefinition(normalized)).toStrictEqual(normalized);
+    expect(await canonicalFieldGroupHash(normalized)).toBe(await canonicalFieldGroupHash(nested));
+    expect(await parseFieldDefinitionVersion(await parseFieldDefinitionVersion(await version(nested))))
+      .toMatchObject({ definition: normalized });
+    expect(() => parseFieldDefinition({ ...title, settings: { maxLength: undefined } }))
+      .toThrow(/acyclic data graph/);
+  });
+
+  it("rejects missing required nested coordinates and pagination size", () => {
+    const field = { key: "item", name: "item", label: "Item" };
+    expect(() => parseFieldDefinition({ ...field, type: "map", settings: { providerKey: "map", center: { latitude: 0 } } }))
+      .toThrow(/center.longitude/);
+    expect(() => parseFieldDefinition({ ...field, type: "repeater", settings: { fields: [group.fields[0]], pagination: {} } }))
+      .toThrow(/pagination.pageSize/);
+  });
+
   it("verifies canonical bytes and detaches a deeply frozen final FieldGroup", async () => {
     const parsed = await parseFieldDefinitionVersion(await version());
     expect(parsed.canonicalHash).toBe(await canonicalFieldGroupHash(group));
