@@ -341,13 +341,24 @@ describe('native content import',()=>{
     await expect(preparePublishContentImportD1(countingD1(rejectedFixture.client,rejectedCounter),authorization,admin,rejectedStaged.id,command(rejectedPlan,rejectedStaged,'budget:publish:51'))).rejects.toMatchObject({code:'limit',field:'d1Statements'})
     expect(rejectedCounter.prepared).toBe(0)
 
-    const exactFixture=await d1Fixture(true,{worker:budgetWorker,database:'EXACT'}),exactManifest=await budgetBundle(4,1),exactPlan=await d1Plan(exactFixture.client,exactManifest),exactStaged=await d1StartAndStage(exactFixture.client,exactManifest,exactPlan,'42'),exactPublish=await preparePublishContentImportD1(exactFixture.client as never,authorization,admin,exactStaged.id,command(exactPlan,exactStaged,'budget:reverse:publish:50'))
+    const exactFixture=await d1Fixture(true,{worker:budgetWorker,database:'EXACT'}),exactManifest=await budgetBundle(12,0)
+    const retainedTerm = uuidFor(89)
+    await exactFixture.client.execute(sql`INSERT INTO content_terms (id,taxonomy,slug,name,depth,created_at)
+      VALUES (${retainedTerm},'topic','retained','Retained',0,${fixed})`)
+    await exactFixture.client.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,last_edited_by,created_at,updated_at)
+      VALUES (${entryId},'first-book','book','Before','Before','draft','public','admin','admin',${fixed},${fixed})`)
+    await exactFixture.client.execute(sql`INSERT INTO content_entry_terms (entry_id,term_id) VALUES (${entryId},${retainedTerm})`)
+    const exactPlan=await d1Plan(exactFixture.client,exactManifest),exactStaged=await d1StartAndStage(exactFixture.client,exactManifest,exactPlan,'42'),exactPublish=await preparePublishContentImportD1(exactFixture.client as never,authorization,admin,exactStaged.id,command(exactPlan,exactStaged,'budget:reverse:publish:50'))
     await exactFixture.client.batch(exactPublish.items)
     const exactReversePlan=await planPublishedContentImportReverseD1(exactFixture.client as never,authorization,admin,exactPublish.result.id,{scope:exactPlan.scope,requiredAuthority:exactPlan.requiredAuthority,expectedPolicyVersion:exactPlan.authorizationPolicyVersion}),exactCounter={prepared:0},exactReverseCommand={...command(exactPlan,exactPublish.result,'budget:reverse:50'),expectedReversePlanHash:exactReversePlan.reversePlanHash,expectedPublishedCorpusVersion:exactReversePlan.publishedCorpusVersion}
     const exactReverse=await prepareReversePublishedContentImportD1(countingD1(exactFixture.client,exactCounter),authorization,admin,exactReversePlan,exactReverseCommand)
     expect(exactReverse.items).toHaveLength(50);expect(exactCounter.prepared).toBe(50)
+    await exactFixture.client.batch(exactReverse.items)
+    expect(await exactFixture.client.execute(sql`SELECT term_id FROM content_entry_terms WHERE entry_id = ${entryId}`))
+      .toEqual([{ term_id: retainedTerm }])
 
-    const overFixture=await d1Fixture(true,{worker:budgetWorker,database:'OVER'}),overManifest=await budgetBundle(5,0),overPlan=await d1Plan(overFixture.client,overManifest),overStaged=await d1StartAndStage(overFixture.client,overManifest,overPlan,'43'),overPublish=await preparePublishContentImportD1(overFixture.client as never,authorization,admin,overStaged.id,command(overPlan,overStaged,'budget:reverse:publish:51'))
+    const overFixture=await d1Fixture(true,{worker:budgetWorker,database:'OVER'}),overManifest=await budgetBundle(13,0),overPlan=await d1Plan(overFixture.client,overManifest),overStaged=await d1StartAndStage(overFixture.client,overManifest,overPlan,'43'),overPublish=await preparePublishContentImportD1(overFixture.client as never,authorization,admin,overStaged.id,command(overPlan,overStaged,'budget:reverse:publish:51'))
     await overFixture.client.batch(overPublish.items)
     const overReversePlan=await planPublishedContentImportReverseD1(overFixture.client as never,authorization,admin,overPublish.result.id,{scope:overPlan.scope,requiredAuthority:overPlan.requiredAuthority,expectedPolicyVersion:overPlan.authorizationPolicyVersion}),overCounter={prepared:0},overReverseCommand={...command(overPlan,overPublish.result,'budget:reverse:51'),expectedReversePlanHash:overReversePlan.reversePlanHash,expectedPublishedCorpusVersion:overReversePlan.publishedCorpusVersion}
     await expect(prepareReversePublishedContentImportD1(countingD1(overFixture.client,overCounter),authorization,admin,overReversePlan,overReverseCommand)).rejects.toMatchObject({code:'limit',field:'d1Statements'})

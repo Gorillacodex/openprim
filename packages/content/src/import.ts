@@ -1,4 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { isForbiddenTransferCredential } from './transfer-credentials.js'
 import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { resolveRequiredContentCapabilities, type ContentPrincipal } from './authz.js'
@@ -12,6 +13,9 @@ export interface ContentExportBundle { readonly version:1; readonly generatedAt:
 export interface ContentImportLimits { readonly maxBytes:number;readonly maxDefinitions:number;readonly maxEntries:number;readonly maxRevisions:number;readonly batchSize:number }
 /** Maximum bind parameters in one native D1 import statement. */
 const CONTENT_IMPORT_D1_BIND_BUDGET = 100 as const
+const CONTENT_IMPORT_D1_VALUE_BYTES = 1_000_000
+const d1Dialect = new SQLiteSyncDialect()
+const d1Encoder = new TextEncoder()
 /** Maximum statements one content-import contribution may add to a host-owned D1 batch. Cloudflare's strictest current Workers plan permits 50 D1 queries per invocation. */
 export const CONTENT_IMPORT_D1_STATEMENT_BUDGET = 50 as const
 export type ContentImportD1StatementBudget = typeof CONTENT_IMPORT_D1_STATEMENT_BUDGET
@@ -366,7 +370,8 @@ export async function prepareStartContentImportD1(
     return Object.freeze({items:Object.freeze([guard]) as readonly [typeof guard],result:session})
   }
   assertD1CorpusCountGuardBindBudget(destinationSnapshot)
-  assertD1StatementBudget('start',exactCorpusGuardCount(destinationSnapshot)+6)
+  const corpusGuards = planD1CorpusGuards(destinationSnapshot)
+  assertD1StatementBudget('start', corpusGuards.count + 6)
   const session:ContentImportSession=Object.freeze({id,planHash:input.plan.planHash,manifestHash:input.plan.manifestHash,state:'validated',staging:Object.freeze({...input.staging,hostSessionId:id}),scope:input.plan.scope,conflictPolicy:input.plan.conflictPolicy,requiredAuthority:input.plan.requiredAuthority,authorizationPolicyVersion:input.plan.authorizationPolicyVersion,destinationCorpusVersion:input.plan.destinationCorpusVersion,mappings:input.plan.mappings,appliedBatches:0,journalVersion:'0',nextSection:'type',nextOffset:0})
   const now=new Date().toISOString(),receiptId=crypto.randomUUID(),scope=principalScope(principal)
   const pendingPayload=JSON.stringify(schemaValue({kind:'start',commandHash:startHash,principalScope:scope}))
@@ -378,7 +383,7 @@ export async function prepareStartContentImportD1(
   const createGuard=db.prepare(d1AssertPreviousChanges(1))
   const complete=db.prepare(sql`UPDATE content_lifecycle_journal SET state='committed',payload=${committedPayload},updated_at=${now} WHERE operation_id=${operationId} AND kind='content:import:start' AND state='pending' AND payload=${pendingPayload}`)
   const completeGuard=db.prepare(d1AssertPreviousChanges(1))
-  return Object.freeze({items:Object.freeze([...d1ExactCorpusGuards(db,destinationSnapshot),claim,claimGuard,create,createGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result:session})
+  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),claim,claimGuard,create,createGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result:session})
 }
 
 /** Prepare a read-only staged-state guard for one host-owned atomic D1 batch. */
@@ -521,14 +526,16 @@ export async function prepareResumeContentImportD1(
   const staged:StagedBatch=Object.freeze({section,offset,mutations:Object.freeze(mutations)}),ordinal=session.appliedBatches,next=nextCoordinate(parsed,section,offset+slice.length,bundleLimits(bundle).batchSize)
   const result:ContentImportSession=Object.freeze({...session,state:next.section===null?'staged':'applying',appliedBatches:ordinal+1,journalVersion:String(Number(session.journalVersion)+1),nextSection:next.section,nextOffset:next.offset})
   const nextPayload=JSON.stringify(schemaValue({...payload,preflightDestinationCorpusSnapshot:destinationSnapshot,session:result,batches:[...batches,{batch:ordinal,beforeImage:schemaValue(staged)}]})),pendingPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope})),committedPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
+  assertD1CorpusCountGuardBindBudget(destinationSnapshot)
+  const corpusGuards = planD1CorpusGuards(destinationSnapshot)
+  assertD1StatementBudget('resume', corpusGuards.count + 8)
   const claim=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},'content:import:resume','pending',${pendingPayload},${now},${now})`),claimGuard=db.prepare(d1AssertPreviousChanges(1))
   const sectionPredicate=session.nextSection===null?sql`next_section IS NULL`:sql`next_section=${session.nextSection}`
   const cas=db.prepare(sql`UPDATE content_import_journal SET state=${result.state},version=version+1,next_section=${result.nextSection},next_offset=${result.nextOffset},payload=${nextPayload},updated_at=${now} WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state=${session.state} AND version=${Number(session.journalVersion)} AND ${sectionPredicate} AND next_offset=${session.nextOffset} AND payload=${JSON.stringify(schemaValue(payload))}`),casGuard=db.prepare(d1AssertPreviousChanges(1))
   const ledgerOperationId=`${sessionId}:batch:${ordinal}`,ledgerPayload=JSON.stringify(schemaValue({sessionId,planHash:session.planHash,manifestHash:session.manifestHash,batch:ordinal,staged}))
   const append=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${ledgerOperationId},'content:import:batch','committed',${ledgerPayload},${now},${now})`),appendGuard=db.prepare(d1AssertPreviousChanges(1))
   const complete=db.prepare(sql`UPDATE content_lifecycle_journal SET state='committed',payload=${committedPayload},updated_at=${now} WHERE operation_id=${operationId} AND kind='content:import:resume' AND state='pending' AND payload=${pendingPayload}`),completeGuard=db.prepare(d1AssertPreviousChanges(1))
-  assertD1StatementBudget('resume',exactCorpusGuardCount(destinationSnapshot)+8)
-  return Object.freeze({items:Object.freeze([...d1ExactCorpusGuards(db,destinationSnapshot),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
+  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
 }
 
 type StagedAction='create'|'replace'|'preserve'|'shadow'|'noop'
@@ -733,11 +740,14 @@ export async function preparePublishContentImportD1(db:ContentImportD1Preparatio
   const ledger=d1Ledger(row,session),counts=affectedCounts(ledger),extra=ledger.flatMap(({staged})=>staged.mutations.flatMap((raw)=>{const mutation=parseMutation(raw);return mutation.kind==='type'?normalizeContentTypeDefinition(mutationAfter(mutation.record).definition as ContentTypeDefinition).taxonomies:[]})),snapshot=await readDestinationCorpus(db,session.scope,extra),currentTaxonomyKeys=Object.freeze([...new Set(snapshot.types.flatMap((value)=>normalizeContentTypeDefinition(plain(value,'type').definition as ContentTypeDefinition).taxonomies))].sort()),currentSnapshot=Object.freeze({...snapshot,taxonomyKeys:currentTaxonomyKeys,terms:projectTermsToTaxonomies(snapshot.terms,currentTaxonomyKeys)});if(await hashDestinationCorpus(currentSnapshot)!==session.destinationCorpusVersion)fail('stale-plan','destination corpus changed after staging');const predictedSnapshot=predictPostPublishSnapshot(snapshot,ledger,session),predicted=await hashDestinationCorpus(predictedSnapshot),result:ContentImportSession=Object.freeze({...session,state:'published',publishedCorpusVersion:predicted,journalVersion:String(Number(session.journalVersion)+1),nextSection:null,nextOffset:0})
   const payload=rowJson(row.payload),storedPayload=JSON.stringify(schemaValue(payload)),nextPayload=JSON.stringify(schemaValue({...payload,session:result})),committedPayload=JSON.stringify(schemaValue({kind:'publish',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
   const mutationStatements=ledger.reduce<number>((count,{staged})=>count+staged.mutations.reduce<number>((sum,mutation)=>sum+publishMutationStatementCount(mutation),0),0)
-  assertD1StatementBudget('publish',4+exactCorpusGuardCount(snapshot)+mutationStatements)
+  assertD1CorpusCountGuardBindBudget(snapshot)
+  const corpusGuards = planD1CorpusGuards(snapshot)
+  const predictedCorpusGuards = planD1CorpusGuards(predictedSnapshot)
+  assertD1StatementBudget('publish', 3 + corpusGuards.count + mutationStatements + predictedCorpusGuards.count)
   const items:D1BatchItem[]=[]
-  items.push(...d1ExactCorpusGuards(db,snapshot));items.push(db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM content_import_journal WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='staged' AND version=${Number(session.journalVersion)} AND next_section IS NULL AND next_offset=0 AND payload=${storedPayload}) THEN 1 ELSE json_extract('not-json','$') END AS ok`))
+  items.push(...corpusGuards.prepare(db));items.push(db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM content_import_journal WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='staged' AND version=${Number(session.journalVersion)} AND next_section IS NULL AND next_offset=0 AND payload=${storedPayload}) THEN 1 ELSE json_extract('not-json','$') END AS ok`))
   for(const phase of ['versions','canonical'] as const)for(const {staged} of ledger)for(const mutation of staged.mutations)preparePublishMutation(items,db,session,mutation,now,phase)
-  items.push(d1CompactCorpusGuard(db,predictedSnapshot))
+  items.push(...predictedCorpusGuards.prepare(db))
   items.push(db.prepare(sql`UPDATE content_import_journal SET state='published',version=version+1,high_water_mark=${predicted},payload=${nextPayload},updated_at=${now} WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='staged' AND version=${Number(session.journalVersion)} AND next_section IS NULL AND next_offset=0 AND payload=${storedPayload}`))
   items.push(db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},'content:import:publish','committed',CASE WHEN EXISTS (SELECT 1 FROM content_import_journal WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='published' AND version=${Number(session.journalVersion)+1} AND next_section IS NULL AND next_offset=0 AND high_water_mark=${predicted} AND payload=${nextPayload}) THEN ${committedPayload} ELSE json_extract('not-json','$') END,${now},${now})`))
   return Object.freeze({items:Object.freeze(items) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result,affectedCounts:counts})
@@ -899,7 +909,15 @@ function d1CorpusCountGuard(db:ContentImportD1PreparationDb,snapshot:ContentDest
 }
 
 function d1JsonValueEqual(left:SQLWrapper,right:SQLWrapper):SQLWrapper{return sql`(NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(${left}) EXCEPT SELECT fullkey,type,atom FROM json_tree(${right})) AND NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(${right}) EXCEPT SELECT fullkey,type,atom FROM json_tree(${left})))`}
-function d1ExactJsonSet(expected:readonly ContentSchemaValue[],current:SQLWrapper):SQLWrapper{const bytes=JSON.stringify(expected);return sql`(WITH expected_rows(value) AS (SELECT value FROM json_each(${bytes})), actual_rows(value) AS (${current}) SELECT NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE ${d1JsonValueEqual(sql`expected.value`,sql`actual.value`)})) AND NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE ${d1JsonValueEqual(sql`actual.value`,sql`expected.value`)})))`}
+function d1ExactJsonSet(expected: readonly ContentSchemaValue[], current: SQLWrapper): SQLWrapper {
+  const bytes = JSON.stringify(expected)
+  return sql`(WITH expected_rows(value) AS (SELECT value FROM json_each(${bytes})), actual_rows(value) AS (${current})
+    SELECT (SELECT COUNT(*) FROM actual_rows) = (SELECT COUNT(*) FROM expected_rows)
+      AND NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE NOT EXISTS
+        (SELECT 1 FROM actual_rows actual WHERE ${d1JsonValueEqual(sql`expected.value`, sql`actual.value`)}))
+      AND NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE NOT EXISTS
+        (SELECT 1 FROM expected_rows expected WHERE ${d1JsonValueEqual(sql`actual.value`, sql`expected.value`)})))`
+}
 function d1CompactCorpusPredicate(snapshot:ContentDestinationCorpusSnapshot):SQLWrapper{
   const typeKeys=JSON.stringify(snapshot.mappedTypeKeys),statusKeys=JSON.stringify(snapshot.statusKeys),taxonomyKeys=JSON.stringify(snapshot.taxonomyKeys),entryIds=JSON.stringify(snapshot.entries.map((value)=>String(plain(value,'corpus.entry').id))),definitionKeys=JSON.stringify([...snapshot.mappedTypeKeys.map((value)=>`type:${value}`),...snapshot.statusKeys.map((value)=>`status:${value}`)])
   return sql.join([
@@ -912,7 +930,34 @@ function d1CompactCorpusPredicate(snapshot:ContentDestinationCorpusSnapshot):SQL
     d1ExactJsonSet(snapshot.revisions,sql`SELECT json_object('body',body,'createdAt',created_at,'editor',editor,'entryId',entry_id,'hostSessionId',host_session_id,'id',id,'slug',slug,'snapshot',CASE WHEN snapshot IS NULL THEN NULL ELSE json(snapshot) END,'termIds',json(term_ids),'title',title,'type',type) FROM content_revisions WHERE entry_id IN (SELECT value FROM json_each(${entryIds}))`),
   ],sql` AND `)
 }
-function d1CompactCorpusGuard(db:ContentImportD1PreparationDb,snapshot:ContentDestinationCorpusSnapshot):D1BatchItem{return db.prepare(sql`SELECT CASE WHEN ${d1CompactCorpusPredicate(snapshot)} THEN 1 ELSE json_extract('not-json','$') END AS ok`)}
+function d1BindingFits(value: unknown): boolean {
+  return typeof value !== 'string' || d1Encoder.encode(value).byteLength <= CONTENT_IMPORT_D1_VALUE_BYTES
+}
+
+function planD1CorpusGuards(snapshot: ContentDestinationCorpusSnapshot): {
+  count: number
+  prepare(db: ContentImportD1PreparationDb): readonly D1BatchItem[]
+} {
+  const compact = sql`SELECT CASE WHEN ${d1CompactCorpusPredicate(snapshot)} THEN 1 ELSE json_extract('not-json','$') END AS ok`
+  const { params } = d1Dialect.sqlToQuery(compact)
+  if (params.length <= CONTENT_IMPORT_D1_BIND_BUDGET && params.every(d1BindingFits)) {
+    return { count: 1, prepare: db => [db.prepare(compact)] }
+  }
+
+  assertD1CorpusCountGuardBindBudget(snapshot)
+  const sections = [snapshot.types, snapshot.statuses, snapshot.versions, snapshot.terms,
+    snapshot.entries, snapshot.assignments, snapshot.revisions]
+  for (const section of sections) {
+    for (const entry of section) {
+      const row = plain(entry, 'corpus')
+      if (Object.values(row).some(value => !d1BindingFits(typeof value === 'object' ? JSON.stringify(value) : value))) {
+        fail('limit', 'a destination corpus row exceeds the D1 bound value limit', 'd1BindingBytes')
+      }
+    }
+  }
+  return { count: exactCorpusGuardCount(snapshot), prepare: db => d1ExactCorpusGuards(db, snapshot) }
+}
+
 function d1ExactCorpusGuards(db:ContentImportD1PreparationDb,snapshot:ContentDestinationCorpusSnapshot):readonly D1BatchItem[]{
   const items:D1BatchItem[]=[d1CorpusCountGuard(db,snapshot)],guard=(predicate:SQLWrapper):void=>{items.push(db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 WHERE ${predicate}) THEN 1 ELSE json_extract('not-json','$') END AS ok`))}
   for(const value of snapshot.types){const row=plain(value,'corpus.type');guard(sql`EXISTS (SELECT 1 FROM content_type_definitions WHERE key=${String(row.key)} AND origin=${String(row.origin)} AND version=${Number(row.version)} AND active=${boolValue(row.active)} AND current_revision=${Number(row.currentRevision)} AND canonical_hash=${String(row.canonicalHash)} AND json(definition)=json(${JSON.stringify(row.definition)}) AND shadowed_db_version IS ${row.shadowedDbVersion===null?null:Number(row.shadowedDbVersion)})`)}
@@ -985,14 +1030,18 @@ export async function prepareReversePublishedContentImportD1(db:ContentImportD1P
   const payload=rowJson(row.payload),storedPayload=JSON.stringify(schemaValue(payload)),reversing:ContentImportSession=Object.freeze({...session,state:'reversing',journalVersion:String(Number(session.journalVersion)+1),nextSection:null,nextOffset:0}),result:ContentImportSession=Object.freeze({...reversing,state:'reversed',journalVersion:String(Number(session.journalVersion)+2)})
   const reversingPayload=JSON.stringify(schemaValue({...payload,session:reversing})),resultPayload=JSON.stringify(schemaValue({...payload,session:result})),pendingPayload=JSON.stringify(schemaValue({kind:'reversePublished',commandHash,principalScope:scope})),committedPayload=JSON.stringify(schemaValue({kind:'reversePublished',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
   const mutationStatements=ledger.reduce<number>((count,{staged})=>count+staged.mutations.reduce<number>((sum,mutation)=>sum+reverseMutationStatementCount(mutation),0),0)
-  assertD1StatementBudget('reversePublished',9+exactCorpusGuardCount(publishedSnapshot)+mutationStatements+exactCorpusGuardCount(restoredSnapshot))
+  assertD1CorpusCountGuardBindBudget(publishedSnapshot)
+  assertD1CorpusCountGuardBindBudget(restoredSnapshot)
+  const publishedCorpusGuards = planD1CorpusGuards(publishedSnapshot)
+  const restoredCorpusGuards = planD1CorpusGuards(restoredSnapshot)
+  assertD1StatementBudget('reversePublished', 9 + publishedCorpusGuards.count + mutationStatements + restoredCorpusGuards.count)
   const items:D1BatchItem[]=[]
   addChecked(items,db,sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},'content:import:reversePublished','pending',${pendingPayload},${now},${now})`)
-  items.push(...d1ExactCorpusGuards(db,publishedSnapshot))
+  items.push(...publishedCorpusGuards.prepare(db))
   items.push(db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM content_import_journal WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='published' AND version=${Number(session.journalVersion)} AND high_water_mark=${plan.publishedCorpusVersion} AND next_section IS NULL AND next_offset=0 AND payload=${storedPayload}) THEN 1 ELSE json_extract('not-json','$') END AS ok`))
   addChecked(items,db,sql`UPDATE content_import_journal SET state='reversing',version=version+1,payload=${reversingPayload},updated_at=${now} WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state='published' AND version=${Number(session.journalVersion)} AND high_water_mark=${plan.publishedCorpusVersion} AND next_section IS NULL AND next_offset=0 AND payload=${storedPayload}`)
   for(const {staged} of [...ledger].reverse())for(const mutation of [...staged.mutations].reverse())prepareReverseMutation(items,db,session,mutation,now)
-  items.push(...d1ExactCorpusGuards(db,restoredSnapshot))
+  items.push(...restoredCorpusGuards.prepare(db))
   addChecked(items,db,sql`UPDATE content_import_journal SET state='reversed',version=version+1,payload=${resultPayload},updated_at=${now} WHERE import_id=${sessionId} AND state='reversing' AND version=${Number(session.journalVersion)+1} AND high_water_mark=${plan.publishedCorpusVersion} AND payload=${reversingPayload}`)
   addChecked(items,db,sql`UPDATE content_lifecycle_journal SET state='committed',payload=${committedPayload},updated_at=${now} WHERE operation_id=${operationId} AND kind='content:import:reversePublished' AND state='pending' AND payload=${pendingPayload}`)
   return Object.freeze({items:Object.freeze(items) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result,affectedCounts:plan.affectedCounts})
