@@ -154,6 +154,41 @@ describe('native compatible field-group edit', () => {
     expect(prepared.result).toMatchObject({ title: patch.title, version: 2, revision: 2 })
   })
 
+  it('retains incompatible stored values and historical pins through removal and deactivation', async () => {
+    const db = await d1Fixture()
+    const pg = await postgresFixture()
+    const evidence = () => Promise.all([
+      db.execute(sql`SELECT * FROM field_value_nodes ORDER BY node_id`),
+      db.execute(sql`SELECT * FROM field_revisions ORDER BY id`),
+      db.execute(sql`SELECT * FROM field_block_documents ORDER BY entity_id`),
+      db.execute(sql`SELECT * FROM field_reusable_blocks ORDER BY id`),
+    ])
+    const original = await evidence()
+    const retain = { kind: 'retainValues' } as const
+    const remove = { fields: [] }
+    const preview = await previewFieldGroupChangeD1(db, group.key, 1, remove, retain, context)
+    expect(preview.incompatibilities).toEqual(expect.arrayContaining([expect.stringMatching(/^removed:/)]))
+    const plan = await prepareApplyFieldGroupChangeD1(db, preview.token, retain, 'group:retain', context, deps)
+    await db.batch(plan.items)
+    const pgPreview = await previewFieldGroupChange(pg, group.key, 1, remove, retain, context)
+    const pgResult = await pg.transaction(tx => applyFieldGroupChange(tx, pgPreview.token, retain, 'group:retain', context))
+    expect(plan.result).toEqual(pgResult)
+    expect(plan.result).toMatchObject({ active: true, fields: [], version: 2, revision: 2 })
+
+    const deactivate = { kind: 'deactivate' } as const
+    const inactive = await previewFieldGroupChangeD1(db, group.key, 2, { active: true }, deactivate, context)
+    expect(inactive.incompatibilities).toEqual(['deactivate-with-data'])
+    const change = await prepareApplyFieldGroupChangeD1(db, inactive.token, deactivate, 'group:deactivate', context, deps)
+    await db.batch(change.items)
+    const replay = await prepareApplyFieldGroupChangeD1(db, inactive.token, deactivate, 'group:deactivate', context, deps)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(change.result)
+    expect(change.result).toMatchObject({ active: false, version: 3, revision: 3 })
+    expect(await db.execute(sql`SELECT revision FROM field_definition_versions WHERE group_key = ${group.key} ORDER BY revision`))
+      .toEqual([{ revision: 1 }, { revision: 2 }, { revision: 3 }])
+    expect(await evidence()).toEqual(original)
+  })
+
   it('guards membership changes, value drift, and current immutable revision evidence', async () => {
     const db = await d1Fixture()
     const preview = await previewFieldGroupChangeD1(db, group.key, 1, patch, strategy, context)

@@ -736,11 +736,11 @@ export function previewFieldGroupChange(
   return previewGroupChange(db, key, expectedVersion, patch, strategy, context, sources, false)
 }
 
-type CompatibleGroupStrategy = Extract<FieldGroupChangeStrategy, { kind: 'reject' }>
+export type D1FieldGroupRetentionStrategy = Extract<FieldGroupChangeStrategy, { kind: 'reject' | 'retainValues' | 'deactivate' }>
 
-function assertCompatibleGroupStrategy(strategy: CompatibleGroupStrategy): void {
-  if (strategy?.kind !== 'reject') {
-    throw new FieldsLifecycleError('capability-unavailable', 'this D1 field-group change requires the reject strategy')
+function assertD1FieldGroupRetentionStrategy(strategy: D1FieldGroupRetentionStrategy): void {
+  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainValues' && strategy?.kind !== 'deactivate') {
+    throw new FieldsLifecycleError('capability-unavailable', 'this D1 field-group change requires a retention strategy')
   }
 }
 
@@ -749,11 +749,11 @@ export async function previewFieldGroupChangeD1(
   key: string,
   expectedVersion: number,
   patch: FieldGroupPatch,
-  strategy: CompatibleGroupStrategy,
+  strategy: D1FieldGroupRetentionStrategy,
   context: FieldsContext,
   sources: FieldGroupChangeSources = {},
 ): Promise<FieldDefinitionImpact> {
-  assertCompatibleGroupStrategy(strategy)
+  assertD1FieldGroupRetentionStrategy(strategy)
   return previewGroupChange(db, key, expectedVersion, patch, strategy, context, sources, true)
 }
 
@@ -818,6 +818,7 @@ async function planFieldGroupChange(
   if(token.valueCorpusVersion!==corpus.version||token.valueCorpusHash!==corpus.hash||!groupCountsEqual(corpus.counts,token.affectedCounts))throw new FieldsLifecycleError('corpus-drift','field-group value corpus changed since preview')
   if(JSON.stringify([...corpus.entityTypes].sort())!==JSON.stringify([...entityTypes].sort()))throw new FieldsLifecycleError('corpus-drift','field-group authorization scope changed since preview')
   const next=parseTokenGroupDefinition(token.nextDefinition,groupKey)
+  if (strategy.kind === 'deactivate' && next.active) throw new FieldsLifecycleError('validation', 'deactivation requires an inactive definition')
   const incompatibilities=await groupIncompatibilities(current,next,corpus)
   const tokenIncompatibilities=Array.isArray(token.incompatibilities)?token.incompatibilities.map(String).sort():[]
   if(JSON.stringify([...incompatibilities].sort())!==JSON.stringify(tokenIncompatibilities))throw new FieldsLifecycleError('corpus-drift','field-group compatibility facts changed since preview')
@@ -955,16 +956,16 @@ async function assertD1GroupRevision(reader: FieldsLifecycleReader, row: FinalGr
   }
 }
 
-/** Prepare an authorized compatible field-group change for one host-owned D1 batch. */
+/** Prepare an authorized field-group change that retains stored data in one host-owned D1 batch. */
 export async function prepareApplyFieldGroupChangeD1(
   db: GroupD1Db,
   impactToken: string,
-  strategy: CompatibleGroupStrategy,
+  strategy: D1FieldGroupRetentionStrategy,
   operationId: string,
   context: FieldsContext,
   dependencies: D1FieldGroupChangeDependencies,
 ): Promise<D1PreparedContribution<ResolvedFinalFieldGroup | null>> {
-  assertCompatibleGroupStrategy(strategy)
+  assertD1FieldGroupRetentionStrategy(strategy)
   if (typeof operationId !== 'string' || !operationId.trim() || operationId.length > 256) {
     throw new FieldsLifecycleError('validation', 'operationId is required', 'operationId')
   }

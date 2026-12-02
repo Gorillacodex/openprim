@@ -334,6 +334,7 @@ export {
   applyFieldGroupChange,
   prepareApplyFieldGroupChangeD1,
   type D1FieldGroupChangeDependencies,
+  type D1FieldGroupRetentionStrategy,
   previewFieldsCodeReconciliation,
   applyFieldsCodeReconciliation,
   fieldsBackupDestinationHash,
