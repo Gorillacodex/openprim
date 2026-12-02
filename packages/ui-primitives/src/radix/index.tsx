@@ -46,14 +46,18 @@ export {
   withSearch,
   withColumnResizing,
   withPagination,
+  withSelection,
   type DataTableCapability,
   type DataTableColumn,
   type DataTableColumnResizingOptions,
   type DataTablePaginationOptions,
   type DataTableProps,
   type DataTableSearchOptions,
+  type DataTableSelectionCapability,
+  type DataTableSelectionOptions,
   type DataTableSort,
   type DataTableSortingOptions,
+  type DataTableStaticCapability,
 } from '../DataTable'
 export { Pagination, type PaginationProps } from '../Pagination'
 export { DashboardShell, DASHBOARD_MAIN_ID, DASHBOARD_SIDEBAR_ID, type DashboardShellProps } from '../DashboardShell'

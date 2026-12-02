@@ -1,5 +1,14 @@
 // Verbs
 export { list, listForModeration, getById, post, edit, setStatus, remove, count } from './store.js'
+export {
+  buildCommentAggregateSubquery,
+  commentAggregateKey,
+  countCommentsByTargets,
+  type CommentAggregate,
+  type CommentAggregateDatabase,
+  type CommentAggregateOptions,
+  type CommentAggregateSubquery,
+} from './aggregate.js'
 
 // Types
 export type {

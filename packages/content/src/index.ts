@@ -181,6 +181,7 @@ export {
 export {
   validateContentParent,
   preparePermanentContentDelete,
+  preparePermanentContentDeleteD1,
   ContentHierarchyError,
   type ContentPermanentDeleteItem,
   type ContentPermanentDeletePlan,
@@ -196,6 +197,7 @@ export {
   verifyContentPassword,
   readProtectedContent,
   applyPermanentContentDelete,
+  prepareApplyPermanentContentDeleteD1,
   listContentRevisions,
   getContentRevision,
   restoreContentRevision,
@@ -215,6 +217,7 @@ export {
   type ContentTransitionRule,
   type ContentTransitionDependencies,
   type ContentPermanentDeleteDependencies,
+  type ContentD1PermanentDeleteDependencies,
   type ContentPermanentDeleteResult,
   type ContentAutosave,
   type ContentPasswordDependencies,
@@ -224,6 +227,7 @@ export {
   buildContentQueryPredicate,
   decodeContentListQuery,
   listPage,
+  prepareContentListD1,
   countByStatus,
   count,
   ContentQueryError,
@@ -234,6 +238,8 @@ export {
   type ContentCountByStatusQuery,
   type ContentSearchAdapter,
   type ContentQueryErrorCode,
+  type ContentD1ListSnapshot,
+  type PreparedContentListD1,
 } from './query.js'
 export {
   compileContentRoutes,
