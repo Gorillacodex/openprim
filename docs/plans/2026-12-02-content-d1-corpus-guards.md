@@ -8,3 +8,5 @@
 The linked browser stage completes, then same-site publish needs 52 actual statements with the normal four-query authorization branch. Compact the three redundant replacement probes using the existing exact predicted corpus guard and verify the full invocation with an additional fifth auth query reserved. Prove a suppressed term update, entry update, or assignment removal cannot publish or commit sibling effects. Retain the exact 50/51 package tests and re-run the native Worker round trip.
 
 Re-exporting a published linked destination and importing it again exceeds the first resume budget by one query when five authorization queries are reserved. Combine the semantic and raw definition assertions without changing either predicate. Verify the ten-to-nine item reduction, preserve the raw metadata race regression, and exercise both generations on Miniflare with the same authorization charge.
+
+Qualify a second-generation replacement publication with five authorization queries reserved. Read exact native Content publication receipt and journal evidence together, preserve replay and journal race tests, and verify the complete linked host path.
