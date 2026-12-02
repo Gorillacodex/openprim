@@ -189,6 +189,107 @@ describe('native compatible field-group edit', () => {
     expect(await evidence()).toEqual(original)
   })
 
+  it('maps recursive values and current documents while retaining row identities and history', async () => {
+    const db = await d1Fixture()
+    const pg = await postgresFixture()
+    const migrated: FieldGroup['fields'] = [
+      { key: 'headline', name: 'headline', label: 'Headline', type: 'text', settings: {} },
+      { key: 'items', name: 'items', label: 'Items', type: 'repeater', settings: { fields: [
+        { key: 'description', name: 'description', label: 'Description', type: 'text', settings: {} },
+      ] } },
+    ]
+    const move = { kind: 'migrateValues', mappings: [
+      { from: ['title'], to: ['headline'] },
+      { from: ['items'], to: ['items'] },
+      { from: ['items', 'label'], to: ['items', 'description'] },
+    ] } as const
+    const duplicate = { ...move, mappings: [move.mappings[0], move.mappings[1], { from: ['items', 'label'], to: ['headline'] }] } as const
+    await expect(previewFieldGroupChangeD1(db, group.key, 1, { fields: migrated }, duplicate, context))
+      .rejects.toMatchObject({ code: 'validation' })
+    const mismatch: FieldGroup['fields'] = [{ key: 'headline', name: 'headline', label: 'Headline', type: 'number', settings: {} }, migrated[1]!]
+    await expect(previewFieldGroupChangeD1(db, group.key, 1, { fields: mismatch }, move, context))
+      .rejects.toMatchObject({ code: 'validation' })
+    const before = await db.execute(sql`SELECT * FROM field_revisions ORDER BY id`)
+    const row = await db.execute(sql`SELECT node_id AS id FROM field_value_nodes WHERE row_id = 'row-a'`)
+    const impact = await previewFieldGroupChangeD1(db, group.key, 1, { fields: migrated }, move, context)
+    const prepare = (id: string) => prepareApplyFieldGroupChangeD1(db, impact.token, move, id, context, deps)
+    const prepared = await prepare('map-native')
+    await expect(db.batch([...prepared.items, db.prepare(sql`SELECT json_extract('late batch failure', '$')`)]))
+      .rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT node_id AS id FROM field_value_nodes WHERE row_id = 'row-a'`)).toEqual(row)
+
+    await db.execute(sql`UPDATE field_value_nodes SET host_session_id = 'pending' WHERE row_id = 'row-a'`)
+    await expect(db.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepare('map-native')).rejects.toMatchObject({ code: 'corpus-drift' })
+    await db.execute(sql`UPDATE field_value_nodes SET host_session_id = NULL WHERE row_id = 'row-a'`)
+    await db.execute(sql`INSERT INTO fields_import_staging (host_session_id, section, ordinal, canonical_hash, payload, created_at)
+      VALUES ('transfer', 'definitions', 0, 'hash', '{"after":{"definition":{"key":"profile"}}}', ${stamp})`)
+    await expect(db.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`DELETE FROM fields_import_staging WHERE host_session_id = 'transfer'`)
+    await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+      field_key, path, parent_node_id, node_kind, ordinal, value_text, created_at, updated_at)
+      SELECT 'foreign-node', 'content', 'outside', 'other', 1, 'field', '/f:field', node_id, 'leaf', 0, 'Outside', ${stamp}, ${stamp}
+      FROM field_value_nodes WHERE row_id = 'row-a'`)
+    await expect(db.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepare('map-native')).rejects.toMatchObject({ code: 'corpus-drift' })
+    await db.execute(sql`DELETE FROM field_value_nodes WHERE node_id = 'foreign-node'`)
+
+    await db.batch(prepared.items)
+    const callback = await previewFieldGroupChange(pg, group.key, 1, { fields: migrated }, move, context)
+    const pgResult = await pg.transaction(tx => applyFieldGroupChange(tx, callback.token, move, 'map-native', context))
+    expect(prepared.result).toEqual(pgResult)
+    const corpus = sql`SELECT path, definition_revision AS revision, value_text AS value FROM field_value_nodes ORDER BY path`
+    const rows = await db.execute(corpus)
+    expect(rows).toEqual(await pg.transaction(tx => tx.execute(corpus)))
+    expect(rows).toContainEqual({ path: '/f:items/r:row-a/f:description', revision: 2, value: 'Nested label' })
+    expect(rows).toContainEqual({ path: '/f:headline', revision: 2, value: 'Stored title' })
+    expect(await db.execute(sql`SELECT node_id AS id FROM field_value_nodes WHERE row_id = 'row-a'`)).toEqual(row)
+    expect(await db.execute(sql`SELECT * FROM field_revisions ORDER BY id`)).toEqual(before)
+    const documents = await db.execute<{ document: string }>(sql`SELECT document FROM field_block_documents`)
+    expect(JSON.parse(documents[0]!.document)).toEqual({ children: [{ groupKey: 'profile', definitionRevision: 2, values: { headline: 'Nested title' } }] })
+    expect(await db.execute(sql`SELECT definition_versions AS pin FROM field_reusable_blocks`)).toEqual([{ pin: '{"group:profile":2}' }])
+    const replay = await prepare('map-native')
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(prepared.result)
+  })
+
+  it('requires explicit drop authority and includes audit and outbox in the same D1 batch', async () => {
+    const db = await d1Fixture()
+    const drop = { kind: 'migrateValues', mappings: [{ from: ['title'], to: null }] } as const
+    const next = { fields: group.fields.slice(1) }
+    const denied = { ...context, authorization: { ...context.authorization!,
+      assert: (actor: unknown, action: string) => { if (action === 'delete') throw new Error('unavailable') },
+    } }
+    await expect(previewFieldGroupChangeD1(db, group.key, 1, next, drop, denied)).rejects.toMatchObject({ code: 'access-denied' })
+    const impact = await previewFieldGroupChangeD1(db, group.key, 1, next, drop, context)
+    await expect(prepareApplyFieldGroupChangeD1(db, impact.token, drop, 'audited-drop', context, deps))
+      .rejects.toMatchObject({ code: 'capability-unavailable' })
+    await db.execute(sql`CREATE TABLE migration_effects (kind TEXT PRIMARY KEY, event TEXT NOT NULL)`)
+    let failOutbox = true
+    const effects: D1FieldGroupChangeDependencies = { ...deps, migrationEffects: {
+      prepareAudit: (prepare, event) => [prepare.prepare(sql`INSERT INTO migration_effects VALUES ('audit', ${JSON.stringify(event)})`)],
+      prepareOutbox: (prepare, event) => [failOutbox ? prepare.prepare(sql`SELECT json_extract('late failure', '$')`)
+        : prepare.prepare(sql`INSERT INTO migration_effects VALUES ('outbox', ${JSON.stringify(event)})`)],
+    } }
+    const prepare = () => prepareApplyFieldGroupChangeD1(db, impact.token, drop, 'audited-drop', context, effects)
+    const failed = await prepare()
+    await expect(db.batch(failed.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT kind FROM migration_effects`)).toEqual([])
+    expect(await db.execute(sql`SELECT field_key FROM field_value_nodes WHERE field_key = 'title'`)).toHaveLength(1)
+    failOutbox = false
+    const committed = await prepare()
+    await db.batch(committed.items)
+    const replay = await prepare()
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(committed.result)
+    expect(await db.execute(sql`SELECT field_key FROM field_value_nodes WHERE field_key = 'title'`)).toEqual([])
+    const recorded = await db.execute<{ kind: string; event: string }>(sql`SELECT kind, event FROM migration_effects ORDER BY kind`)
+    expect(recorded.map(row => row.kind)).toEqual(['audit', 'outbox'])
+    for (const { event } of recorded) expect(JSON.parse(event)).toMatchObject({
+      kind: 'fieldGroupValuesDropped', groupKey: group.key, droppedPaths: [['title']], valueCorpusHash: impact.valueCorpusHash,
+    })
+  })
+
   it('guards membership changes, value drift, and current immutable revision evidence', async () => {
     const db = await d1Fixture()
     const preview = await previewFieldGroupChangeD1(db, group.key, 1, patch, strategy, context)

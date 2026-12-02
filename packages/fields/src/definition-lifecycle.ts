@@ -4,6 +4,7 @@ import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1Prepar
 import { getTransactionIdentity, isTransactionCapabilityError, type TransactionIdentity } from '@openprim/db'
 import { canonicalFieldsMigrationHash } from './migrations/recursive-eav.js'
 import { resolveFieldDefinitionVersion } from './definitions.js'
+import { isFieldValidationError } from './errors.js'
 import { decodeFieldValueNodes, encodeFieldValueNodes, type FieldValueMap } from './values.js'
 import type { EntityRef } from './model.js'
 import { canonicalFieldGroupHash, isFieldDefinitionVersionError, parseFieldGroupDefinition, type AnyFieldDefinition, type FieldGroup, type FieldPath, type FieldStorageValue, type FieldValueNodeRow, type FieldsTransaction } from './schema.js'
@@ -521,17 +522,27 @@ function normalizeGroupStrategy(strategy:FieldGroupChangeStrategy):FieldGroupCha
   }
   if(strategy.kind==='migrateValues'){
     if(!Array.isArray(strategy.mappings)||strategy.mappings.length>500)throw new FieldsLifecycleError('validation','field mappings must be bounded','strategy.mappings')
-    const seen=new Set<string>(),mappings=strategy.mappings.map((mapping,index)=>{
-      if(!Array.isArray(mapping.from)||mapping.from.length===0||mapping.from.length>64)throw new FieldsLifecycleError('validation','mapping source path is invalid',`strategy.mappings.${index}.from`)
-      if(mapping.to!==null&&(!Array.isArray(mapping.to)||mapping.to.length===0||mapping.to.length>64))throw new FieldsLifecycleError('validation','mapping destination path is invalid',`strategy.mappings.${index}.to`)
+    const sources=new Set<string>(),targets=new Set<string>(),mappings=strategy.mappings.map((mapping,index)=>{
+      if(!mapping||!isFieldMappingPath(mapping.from))throw new FieldsLifecycleError('validation','mapping source path is invalid',`strategy.mappings.${index}.from`)
+      if(mapping.to!==null&&!isFieldMappingPath(mapping.to))throw new FieldsLifecycleError('validation','mapping destination path is invalid',`strategy.mappings.${index}.to`)
       const identity=JSON.stringify(mapping.from)
-      if(seen.has(identity))throw new FieldsLifecycleError('validation','mapping source path is duplicated',`strategy.mappings.${index}.from`)
-      seen.add(identity)
+      if(sources.has(identity))throw new FieldsLifecycleError('validation','mapping source path is duplicated',`strategy.mappings.${index}.from`)
+      sources.add(identity)
+      if (mapping.to !== null) {
+        const target = JSON.stringify(mapping.to)
+        if (targets.has(target)) throw new FieldsLifecycleError('validation','mapping destination path is duplicated',`strategy.mappings.${index}.to`)
+        targets.add(target)
+      }
       return Object.freeze({from:Object.freeze([...mapping.from]),to:mapping.to===null?null:Object.freeze([...mapping.to])})
     })
     return Object.freeze({kind:'migrateValues',mappings:Object.freeze(mappings)})
   }
   throw new FieldsLifecycleError('validation','unknown field-group change strategy')
+}
+
+function isFieldMappingPath(path: unknown): path is FieldPath {
+  return Array.isArray(path) && path.length > 0 && path.length <= 64 &&
+    path.every(part => typeof part === 'string' && /^[a-z][a-z0-9_-]{0,127}$/.test(part))
 }
 
 function groupDefinitionRef(key: string): EntityRef {
@@ -675,6 +686,31 @@ interface FieldGroupChangeSources {
   readonly codeGroups?: readonly CodeFinalFieldGroup[]
 }
 
+export interface FieldsGroupMigrationEvent {
+  readonly kind: 'fieldGroupValuesDropped'
+  readonly operationId: string
+  readonly principalId: string
+  readonly groupKey: string
+  readonly authorizationPolicyVersion: string
+  readonly valueCorpusVersion: string
+  readonly valueCorpusHash: string
+  readonly affectedCounts: Readonly<Record<string, number>>
+  readonly droppedPaths: readonly FieldPath[]
+}
+
+export interface FieldsGroupMigrationEffects {
+  audit(tx: FieldsTransaction, event: FieldsGroupMigrationEvent): Promise<void>
+  enqueue(tx: FieldsTransaction, event: FieldsGroupMigrationEvent): Promise<void>
+}
+
+type GroupMigrationStrategy = Extract<FieldGroupChangeStrategy, { kind: 'migrateValues' }>
+
+async function assertGroupMigrationDrop(context: FieldsContext, groupKey: string, strategy: FieldGroupChangeStrategy) {
+  if (strategy.kind === 'migrateValues' && strategy.mappings.some(mapping => mapping.to === null)) {
+    await assertFieldsAuthorized(context, 'delete', groupDefinitionRef(groupKey))
+  }
+}
+
 function assertGroupKeyWritable(key: string, sources: FieldGroupChangeSources): void {
   if (sources.codeGroups?.some(group => group.key === key)) {
     throw new FieldsLifecycleError('validation', 'code-owned field groups change only through registry reconciliation')
@@ -700,6 +736,7 @@ async function previewGroupChange(
   if(current.origin==='code')throw new FieldsLifecycleError('validation','code-owned field groups change only through registry reconciliation')
   if(current.version!==expectedVersion)throw new FieldsLifecycleError('stale-version','field-group version changed')
   const strategy=normalizeGroupStrategy(strategyInput)
+  await assertGroupMigrationDrop(context, groupKey, strategy)
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new FieldsLifecycleError('validation', 'field-group patch must be an object', 'patch')
   }
@@ -707,6 +744,10 @@ async function previewGroupChange(
   const corpus=await groupCorpus(db,groupKey,d1)
   const migration=await assertDefinitionMigration(context,corpus.entityTypes.length?corpus.entityTypes:['fields-definition'])
   const incompatibilities=await groupIncompatibilities(current,next,corpus)
+  if (strategy.kind === 'migrateValues') {
+    if (d1) await assertD1GroupMigrationCorpus(db, groupKey)
+    await planGroupValueMigration(db, current, next, current.revision, corpus, strategy, incompatibilities, context)
+  }
   const payload:Record<string,FieldStorageValue>=Object.freeze({
     kind:'field-group-change',groupKey,expectedVersion,
     authorizationPolicyVersion:migration.policyVersion,
@@ -737,10 +778,11 @@ export function previewFieldGroupChange(
 }
 
 export type D1FieldGroupRetentionStrategy = Extract<FieldGroupChangeStrategy, { kind: 'reject' | 'retainValues' | 'deactivate' }>
+export type D1FieldGroupChangeStrategy = D1FieldGroupRetentionStrategy | GroupMigrationStrategy
 
-function assertD1FieldGroupRetentionStrategy(strategy: D1FieldGroupRetentionStrategy): void {
-  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainValues' && strategy?.kind !== 'deactivate') {
-    throw new FieldsLifecycleError('capability-unavailable', 'this D1 field-group change requires a retention strategy')
+function assertD1FieldGroupChangeStrategy(strategy: D1FieldGroupChangeStrategy): void {
+  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainValues' && strategy?.kind !== 'deactivate' && strategy?.kind !== 'migrateValues') {
+    throw new FieldsLifecycleError('capability-unavailable', 'this D1 field-group change requires retention or value mapping')
   }
 }
 
@@ -749,11 +791,11 @@ export async function previewFieldGroupChangeD1(
   key: string,
   expectedVersion: number,
   patch: FieldGroupPatch,
-  strategy: D1FieldGroupRetentionStrategy,
+  strategy: D1FieldGroupChangeStrategy,
   context: FieldsContext,
   sources: FieldGroupChangeSources = {},
 ): Promise<FieldDefinitionImpact> {
-  assertD1FieldGroupRetentionStrategy(strategy)
+  assertD1FieldGroupChangeStrategy(strategy)
   return previewGroupChange(db, key, expectedVersion, patch, strategy, context, sources, true)
 }
 
@@ -765,19 +807,190 @@ function deepClone(value:unknown):unknown{if(value===null||typeof value!=='objec
 function pathGet(root:unknown,path:FieldPath):{present:boolean;value:unknown}{let current:unknown=root;for(const segment of path){if(typeof segment==='number'){if(!Array.isArray(current)||segment<0||segment>=current.length)return{present:false,value:undefined};current=current[segment]}else{if(typeof current!=='object'||current===null||Array.isArray(current)||!Object.prototype.hasOwnProperty.call(current,segment))return{present:false,value:undefined};current=(current as Record<string,unknown>)[segment]}}return{present:true,value:current}}
 function pathDelete(root:unknown,path:FieldPath):void{if(path.length===0)return;let current:unknown=root;for(let i=0;i<path.length-1;i++){const segment=path[i]!;if(typeof segment==='number'){if(!Array.isArray(current)||segment<0||segment>=current.length)return;current=current[segment]}else{if(typeof current!=='object'||current===null||Array.isArray(current))return;current=(current as Record<string,unknown>)[segment]}}const last=path[path.length-1]!;if(typeof last==='number'){if(Array.isArray(current)&&last>=0&&last<current.length)current.splice(last,1)}else if(typeof current==='object'&&current!==null&&!Array.isArray(current))delete (current as Record<string,unknown>)[last]}
 function pathSet(root:unknown,path:FieldPath,value:unknown):void{if(path.length===0)throw new FieldsLifecycleError('validation','mapping destination path must not be empty');let current:unknown=root;for(let i=0;i<path.length-1;i++){const segment=path[i]!,next=path[i+1]!;if(typeof segment==='number'){if(!Array.isArray(current)||segment<0)throw new FieldsLifecycleError('validation','mapping destination crosses a non-array value');while(current.length<=segment)current.push(typeof next==='number'?[]:{});if(current[segment]===null||typeof current[segment]!=='object')current[segment]=typeof next==='number'?[]:{};current=current[segment]}else{if(typeof current!=='object'||current===null||Array.isArray(current))throw new FieldsLifecycleError('validation','mapping destination crosses a non-object value');const record=current as Record<string,unknown>;if(record[segment]===undefined)record[segment]=typeof next==='number'?[]:{};if(record[segment]===null||typeof record[segment]!=='object')record[segment]=typeof next==='number'?[]:{};current=record[segment]}}const last=path[path.length-1]!;if(typeof last==='number'){if(!Array.isArray(current)||last<0)throw new FieldsLifecycleError('validation','mapping destination is not an array');while(current.length<last)current.push(null);current[last]=deepClone(value)}else{if(typeof current!=='object'||current===null||Array.isArray(current))throw new FieldsLifecycleError('validation','mapping destination is not an object');(current as Record<string,unknown>)[last]=deepClone(value)}}
-function applyMappings(values:FieldValueMap,mappings:readonly FieldPathMapping[]):FieldValueMap{const output=deepClone(values) as Record<string,unknown>;for(const mapping of mappings){const found=pathGet(values,mapping.from);if(!found.present)continue;pathDelete(output,mapping.from);if(mapping.to!==null)pathSet(output,mapping.to,found.value)}return Object.freeze(output) as FieldValueMap}
-function ensureMappings(current:FieldGroup,next:FieldGroup,strategy:Extract<FieldGroupChangeStrategy,{kind:'migrateValues'}>,incompatibilities:readonly string[]):void{
-  const before=groupPaths(current.fields),after=groupPaths(next.fields),mappingBySource=new Map(strategy.mappings.map(mapping=>[pathKey(mapping.from),mapping]))
+function fieldMappingOccurrences(value: unknown, path: FieldPath, rowIds: readonly string[] = []): readonly { value: unknown; rowIds: readonly string[] }[] {
+  if (path.length === 0) return [{ value, rowIds }]
+  if (Array.isArray(value)) {
+    return value.flatMap(item => {
+      if (!item || typeof item !== 'object') return []
+      const { rowId, layoutKey, values } = item as Record<string, unknown>
+      if (typeof rowId !== 'string') return []
+      if (typeof layoutKey === 'string' && layoutKey !== path[0]) return []
+      return fieldMappingOccurrences(values, typeof layoutKey === 'string' ? path.slice(1) : path, [...rowIds, rowId])
+    })
+  }
+  const [field, ...rest] = path
+  const child = pathGet(value, [field!])
+  return child.present ? fieldMappingOccurrences(child.value, rest, rowIds) : []
+}
+
+function mappedFieldPath(root: unknown, logical: FieldPath, rowIds: readonly string[], layoutTargets?: Map<object, string>): FieldPath | null {
+  const result: (string | number)[] = []
+  let current = root
+  let cursor = 0
+  for (let index = 0; index < logical.length; index++) {
+    if (Array.isArray(current)) {
+      const rowIndex = current.findIndex(row => row?.rowId === rowIds[cursor])
+      if (rowIndex < 0 || cursor >= rowIds.length) return null
+      const row = current[rowIndex]
+      if (typeof row.layoutKey === 'string') {
+        if (layoutTargets) {
+          const layout = logical[index]
+          const previous = layoutTargets.get(row)
+          if (typeof layout !== 'string' || (previous !== undefined && previous !== layout)) return null
+          layoutTargets.set(row, layout)
+          row.layoutKey = layout
+        }
+        index++
+      }
+      cursor++
+      result.push(rowIndex, 'values')
+      current = row.values
+    }
+    const segment = logical[index]
+    if (segment === undefined) return null
+    result.push(segment)
+    current = pathGet(current, [segment]).value
+  }
+  return cursor === rowIds.length ? result : null
+}
+
+function applyMappings(values: FieldValueMap, mappings: readonly FieldPathMapping[]): FieldValueMap {
+  const output = deepClone(values) as Record<string, unknown>
+  const byDepth = new Map<number, FieldPathMapping[]>()
+  for (const mapping of mappings) {
+    const layer = byDepth.get(mapping.from.length) ?? []
+    layer.push(mapping)
+    byDepth.set(mapping.from.length, layer)
+  }
+  const layoutTargets = new Map<object, string>()
+  for (const [depth, layer] of [...byDepth].sort(([left], [right]) => left - right)) {
+    const edits = layer.flatMap(mapping => {
+      const parent = mappings.filter(candidate => candidate.from.length < depth && candidate.from.every((part, index) => part === mapping.from[index]))
+        .sort((left, right) => right.from.length - left.from.length)[0]
+      const sourcePath = parent ? parent.to && [...parent.to, ...mapping.from.slice(parent.from.length)] : mapping.from
+      return fieldMappingOccurrences(values, mapping.from).map(occurrence => ({ ...occurrence, sourcePath, targetPath: mapping.to }))
+    })
+    for (const edit of edits) {
+      const from = edit.sourcePath && mappedFieldPath(output, edit.sourcePath, edit.rowIds)
+      if (from) pathDelete(output, from)
+    }
+    for (const edit of edits) {
+      if (!edit.targetPath) continue
+      const to = mappedFieldPath(output, edit.targetPath, edit.rowIds, layoutTargets)
+      if (!to) throw new FieldsLifecycleError('validation', 'mapping cannot resolve one destination for the repeated row', pathKey(edit.targetPath))
+      if (pathGet(output, to).present) throw new FieldsLifecycleError('validation', 'mapping destination already contains a retained value', pathKey(edit.targetPath))
+      pathSet(output, to, edit.value)
+    }
+  }
+  return Object.freeze(output)
+}
+function ensureMappings(current:FieldGroup,next:FieldGroup,strategy:GroupMigrationStrategy,incompatibilities:readonly string[],sourceDefinitions:readonly FieldGroup[]=[]):void{
+  const before=new Set([current,...sourceDefinitions].flatMap(definition=>[...groupPaths(definition.fields).keys()])),after=groupPaths(next.fields),mappingBySource=new Map(strategy.mappings.map(mapping=>[pathKey(mapping.from),mapping]))
   for(const issue of incompatibilities){const raw=issue.slice(issue.indexOf(':')+1),mapping=mappingBySource.get(raw);if(!mapping)throw new FieldsLifecycleError('validation',`migration does not cover ${issue}`);if(mapping.to!==null&&!after.has(pathKey(mapping.to)))throw new FieldsLifecycleError('validation',`migration target for ${issue} does not exist`)}
   for(const mapping of strategy.mappings){if(!before.has(pathKey(mapping.from)))throw new FieldsLifecycleError('validation','migration source path does not exist',pathKey(mapping.from));if(mapping.to!==null&&!after.has(pathKey(mapping.to)))throw new FieldsLifecycleError('validation','migration target path does not exist',pathKey(mapping.to))}
 }
-async function writeMigratedNodes(tx:FieldsTransaction,groupKey:string,next:FieldGroup,nextRevision:number,corpus:GroupCorpus,mappings:readonly FieldPathMapping[],context:FieldsContext):Promise<void>{
-  const buckets=new Map<string,GroupNodeCorpusRow[]>();for(const row of corpus.nodes){const id=`${row.entityType}\u0000${row.entityId}`;const list=buckets.get(id)??[];list.push(row);buckets.set(id,list)}
-  for(const [identity,rows] of buckets){const revisions=[...new Set(rows.map(row=>Number(row.definitionRevision)))];if(revisions.length!==1)throw new FieldsLifecycleError('integrity','current group value tree mixes immutable definition revisions');const oldRevision=revisions[0]!,oldDefinition=(await resolveFieldDefinitionVersion(tx,groupKey,oldRevision)).definition;const decoded=decodeFieldValueNodes(oldDefinition,rows.map(corpusNode),{definitionRevision:oldRevision,...(context.cloneResolver?{cloneResolver:{resolve:(definition)=>context.cloneResolver!.resolve(definition)}}:{})});const migrated=applyMappings(decoded,mappings);const [entityType,entityId]=identity.split('\u0000') as [string,string];const ids=new Map<string,string>(),nodeIdForPath=(path:string)=>{let id=ids.get(path);if(!id){id=crypto.randomUUID();ids.set(path,id)}return id};const encoded=encodeFieldValueNodes(next,migrated,{entityType,entityId,definitionRevision:nextRevision,nodeIdForPath,...(context.cloneResolver?{cloneResolver:{resolve:(definition)=>context.cloneResolver!.resolve(definition)}}:{})});await tx.execute(sql`DELETE FROM field_value_nodes WHERE entity_type=${entityType} AND entity_id=${entityId} AND group_key=${groupKey}`);for(const row of encoded)await tx.execute(sql`INSERT INTO field_value_nodes (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,created_at,updated_at) VALUES (${row.nodeId},${row.entityType},${row.entityId},${row.groupKey},${row.definitionRevision},${row.fieldKey},${row.path},${row.parentNodeId},${row.rowId},${row.layoutKey},${row.nodeKind},${row.ordinal},${row.isNull},${row.valueText},${row.valueNumber},${row.valueBoolean},${row.valueDateTime},${row.valueRef},${row.valueJson},${new Date().toISOString()},${new Date().toISOString()})`)}
+type MappedGroupValueValidator = (values: FieldValueMap) => Promise<FieldValueMap>
+async function prepareMigratedNodes(db: FieldsLifecycleReader, groupKey: string, next: FieldGroup, nextRevision: number,
+  corpus: GroupCorpus, mappings: readonly FieldPathMapping[], context: FieldsContext, validate: MappedGroupValueValidator) {
+  const buckets = new Map<string, GroupNodeCorpusRow[]>()
+  for (const row of corpus.nodes) {
+    const identity = JSON.stringify([row.entityType, row.entityId])
+    const bucket = buckets.get(identity) ?? []
+    bucket.push(row)
+    buckets.set(identity, bucket)
+  }
+  const sourceDefinitions = new Map<number, FieldGroup>()
+  const result: FieldValueNodeRow[] = []
+  const cloneResolver = context.cloneResolver
+  for (const rows of buckets.values()) {
+    const { entityType, entityId } = rows[0]!
+    const oldRevision = Number(rows[0]!.definitionRevision)
+    if (rows.some(row => Number(row.definitionRevision) !== oldRevision)) {
+      throw new FieldsLifecycleError('integrity', 'current group value tree mixes immutable definition revisions')
+    }
+    const old = sourceDefinitions.get(oldRevision) ?? (await resolveFieldDefinitionVersion(db, groupKey, oldRevision)).definition
+    sourceDefinitions.set(oldRevision, old)
+    const decoded = decodeFieldValueNodes(old, rows.map(corpusNode), { definitionRevision: oldRevision, cloneResolver })
+    const migrated = await validate(applyMappings(decoded, mappings))
+    const ids = new Map(rows.map(row => [row.path, row.nodeId]))
+    result.push(...encodeFieldValueNodes(next, migrated, { entityType, entityId, definitionRevision: nextRevision, cloneResolver,
+      nodeIdForPath(path) {
+        const id = ids.get(path) ?? crypto.randomUUID()
+        ids.set(path, id)
+        return id
+      },
+    }))
+  }
+  return { rows: result, sourceDefinitions: [...sourceDefinitions.values()] }
 }
-function migrateGroupInDocument(value:unknown,groupKey:string,nextRevision:number,mappings:readonly FieldPathMapping[]):unknown{const walk=(item:unknown):unknown=>{if(Array.isArray(item))return item.map(walk);if(typeof item!=='object'||item===null)return item;const record=item as Record<string,unknown>,out:Record<string,unknown>={};for(const [key,value] of Object.entries(record))out[key]=walk(value);if(record.groupKey===groupKey&&typeof record.values==='object'&&record.values!==null&&!Array.isArray(record.values)){out.definitionRevision=nextRevision;out.values=applyMappings(record.values as FieldValueMap,mappings)}return out};return walk(lifecycleJson(value,'block document'))}
+
+async function migrateGroupInDocument(value: unknown, groupKey: string, nextRevision: number, mappings: readonly FieldPathMapping[],
+  validate: MappedGroupValueValidator): Promise<unknown> {
+  async function walk(item: unknown): Promise<unknown> {
+    if (Array.isArray(item)) return Promise.all(item.map(walk))
+    if (!item || typeof item !== 'object') return item
+    const record = item as Record<string, unknown>, output: Record<string, unknown> = {}
+    for (const [key, child] of Object.entries(record)) output[key] = await walk(child)
+    if (record.groupKey === groupKey && record.values && typeof record.values === 'object' && !Array.isArray(record.values)) {
+      output.definitionRevision = nextRevision
+      output.values = await validate(applyMappings(record.values as FieldValueMap, mappings))
+    }
+    return output
+  }
+  return walk(lifecycleJson(value, 'block document'))
+}
 function definitionVersionsWithGroup(value:unknown,groupKey:string,revision:number):Readonly<Record<string,unknown>>{const source=lifecycleRecord(value,'definitionVersions'),out={...source};if(Object.prototype.hasOwnProperty.call(out,`group:${groupKey}`))out[`group:${groupKey}`]=revision;if(Object.prototype.hasOwnProperty.call(out,groupKey))out[groupKey]=revision;return Object.freeze(out)}
-async function migrateCurrentDocuments(tx:FieldsTransaction,groupKey:string,nextRevision:number,corpus:GroupCorpus,mappings:readonly FieldPathMapping[]):Promise<void>{for(const entry of corpus.documents){const document=migrateGroupInDocument(entry.document,groupKey,nextRevision,mappings),versions=definitionVersionsWithGroup(entry.definitionVersions,groupKey,nextRevision);if(entry.section==='current')await tx.execute(sql`UPDATE field_block_documents SET document=${JSON.stringify(document)},definition_versions=${JSON.stringify(versions)},version=version+1,updated_at=${new Date().toISOString()} WHERE entity_type=${entry.entityType} AND entity_id=${entry.entityId}`);else await tx.execute(sql`UPDATE field_reusable_blocks SET document=${JSON.stringify(document)},definition_versions=${JSON.stringify(versions)},version=version+1,updated_at=${new Date().toISOString()} WHERE id=${entry.identity}`)}}
+
+async function planGroupValueMigration(db: FieldsLifecycleReader, current: FieldGroup, next: FieldGroup, revision: number,
+  corpus: GroupCorpus, strategy: GroupMigrationStrategy, incompatibilities: readonly string[], context: FieldsContext) {
+  const { __fieldBlockLifecycleInternals: blocks } = await import('./blocks.js')
+  const validate = async (values: FieldValueMap) => {
+    try { return await blocks.validateBlockFieldMap(next.fields, values, context, `migration.${next.key}`) }
+    catch (error) {
+      if (isFieldValidationError(error)) throw new FieldsLifecycleError('validation', error.detail, error.field)
+      throw error
+    }
+  }
+  const { rows, sourceDefinitions } = await prepareMigratedNodes(db, next.key, next, revision, corpus, strategy.mappings, context, validate)
+  ensureMappings(current, next, strategy, incompatibilities, sourceDefinitions)
+  const documents: SQL[] = []
+  for (const entry of corpus.documents) {
+    const document = JSON.stringify(await migrateGroupInDocument(entry.document, next.key, revision, strategy.mappings, validate))
+    const versions = JSON.stringify(definitionVersionsWithGroup(entry.definitionVersions, next.key, revision))
+    const now = new Date().toISOString()
+    documents.push(entry.section === 'current'
+      ? sql`UPDATE field_block_documents SET document=${document},definition_versions=${versions},version=version+1,updated_at=${now} WHERE entity_type=${entry.entityType} AND entity_id=${entry.entityId}`
+      : sql`UPDATE field_reusable_blocks SET document=${document},definition_versions=${versions},version=version+1,updated_at=${now} WHERE id=${entry.identity}`)
+  }
+  const beforeEntities = new Map(corpus.nodes.map(({ entityType, entityId }) => [JSON.stringify([entityType, entityId]), { entityType, entityId }]))
+  return { rows, documents, beforeEntities: [...beforeEntities.values()] }
+}
+
+const groupMigrationNodeColumns = ['node_id','entity_type','entity_id','group_key','definition_revision','field_key','path','parent_node_id',
+  'row_id','layout_key','node_kind','ordinal','is_null','value_text','value_number','value_boolean','value_date_time','value_ref',
+  'value_json','created_at','updated_at'] as const
+function groupMigrationNodeValues(row: FieldValueNodeRow, now: string): readonly unknown[] {
+  return [row.nodeId,row.entityType,row.entityId,row.groupKey,row.definitionRevision,row.fieldKey,row.path,row.parentNodeId,
+    row.rowId,row.layoutKey,row.nodeKind,row.ordinal,row.isNull,row.valueText,row.valueNumber,row.valueBoolean,
+    row.valueDateTime,row.valueRef,row.valueJson,now,now]
+}
+function groupMigrationNodeInsert(rows: SQL) {
+  return sql`INSERT INTO field_value_nodes (${sql.join(groupMigrationNodeColumns.map(name => sql.identifier(name)), sql`, `)}) ${rows}`
+}
+async function applyGroupValueMigration(tx: FieldsTransaction, groupKey: string, changes: Awaited<ReturnType<typeof planGroupValueMigration>>) {
+  if (changes.beforeEntities.length > 0) {
+    const [ownership] = await lifecycleExecute(tx, sql`SELECT ${noForeignGroupChildren(groupKey)} AS safe`)
+    if (!lifecycleBool(ownership?.safe)) throw new FieldsLifecycleError('corpus-drift', 'field-group migration has foreign child nodes')
+    for (const { entityType, entityId } of changes.beforeEntities) {
+      await tx.execute(sql`DELETE FROM field_value_nodes WHERE group_key = ${groupKey} AND entity_type = ${entityType} AND entity_id = ${entityId}`)
+    }
+    const now = new Date().toISOString()
+    for (const row of changes.rows) {
+      await tx.execute(groupMigrationNodeInsert(sql`VALUES (${sql.join(groupMigrationNodeValues(row, now).map(value => sql`${value}`), sql`, `)})`))
+    }
+  }
+  for (const write of changes.documents) await tx.execute(write)
+}
 async function purgeGroupCorpus(tx:FieldsTransaction,groupKey:string,corpus:GroupCorpus):Promise<void>{await tx.execute(sql`DELETE FROM field_value_nodes WHERE group_key=${groupKey}`);for(const revision of corpus.revisions)await tx.execute(sql`DELETE FROM field_revisions WHERE id=${revision.id}`);for(const document of corpus.documents){if(document.section==='current')await tx.execute(sql`DELETE FROM field_block_documents WHERE entity_type=${document.entityType} AND entity_id=${document.entityId}`);else await tx.execute(sql`DELETE FROM field_reusable_blocks WHERE id=${document.identity}`)}}
 
 function groupCountsEqual(left:Readonly<Record<string,number>>,right:unknown):boolean{if(typeof right!=='object'||right===null||Array.isArray(right))return false;const normalized:Record<string,number>={};for(const [key,value] of Object.entries(right as Record<string,unknown>)){const number=Number(value);if(!Number.isSafeInteger(number)||number<0)return false;normalized[key]=number}return JSON.stringify(Object.entries(left).sort())===JSON.stringify(Object.entries(normalized).sort())}
@@ -800,6 +1013,7 @@ async function planFieldGroupChange(
   const groupKey=normalizedGroupKey(token.groupKey),strategy=normalizeGroupStrategy(strategyInput)
   if(!groupStrategyEqual(strategy,token.strategy))throw new FieldsLifecycleError('operation-conflict','field-group strategy differs from preview')
   const authorized=await assertFieldsAuthorized(context,'manageDefinitions',groupDefinitionRef(groupKey))
+  await assertGroupMigrationDrop(context, groupKey, strategy)
   await d1BeforeRead?.(groupKey)
   assertGroupKeyWritable(groupKey, sources)
   const entityTypes=Array.isArray(token.entityTypes)?token.entityTypes.map((value,index)=>{if(typeof value!=='string'||!value||value.length>256)throw new FieldsLifecycleError('validation','impact token entity type is invalid',`entityTypes.${index}`);return value}):[]
@@ -823,14 +1037,13 @@ async function planFieldGroupChange(
   const tokenIncompatibilities=Array.isArray(token.incompatibilities)?token.incompatibilities.map(String).sort():[]
   if(JSON.stringify([...incompatibilities].sort())!==JSON.stringify(tokenIncompatibilities))throw new FieldsLifecycleError('corpus-drift','field-group compatibility facts changed since preview')
   if(strategy.kind==='reject'&&incompatibilities.length>0)throw new FieldsLifecycleError('validation','reject strategy cannot apply an incompatible field-group change')
-  if(strategy.kind==='migrateValues')ensureMappings(current,next,strategy,incompatibilities)
 
   const nextHash=await canonicalFieldGroupHash(next),definitionChanged=nextHash!==row.canonicalHash
   const nextRevision=definitionChanged?current.revision+1:current.revision
   const nextVersion=current.version+1
   const result:ResolvedFinalFieldGroup=Object.freeze({...next,origin:'db',version:nextVersion,revision:nextRevision,...(current.shadowedDbVersion===undefined?{}:{shadowedDbVersion:current.shadowedDbVersion})})
   return { replay: false as const, row, current, next, nextHash, definitionChanged, nextRevision, nextVersion,
-    result, groupKey, strategy, corpus, migration, authorized, requestHash }
+    result, groupKey, strategy, corpus, migration, authorized, requestHash, incompatibilities }
 }
 
 type NewFieldGroupChange = Extract<Awaited<ReturnType<typeof planFieldGroupChange>>, { replay: false }>
@@ -853,6 +1066,15 @@ function groupChangeReceipt(operationId: string, plan: NewFieldGroupChange): Fie
     result: { key: plan.groupKey, version: plan.nextVersion, revision: plan.nextRevision } }
 }
 
+function groupMigrationEvent(plan: NewFieldGroupChange, operationId: string): FieldsGroupMigrationEvent | null {
+  if (plan.strategy.kind !== 'migrateValues') return null
+  const droppedPaths = plan.strategy.mappings.filter(mapping => mapping.to === null).map(mapping => mapping.from)
+  if (droppedPaths.length === 0) return null
+  return Object.freeze({ kind: 'fieldGroupValuesDropped', operationId, principalId: plan.authorized.principal.id,
+    groupKey: plan.groupKey, authorizationPolicyVersion: plan.migration.policyVersion, valueCorpusVersion: plan.corpus.version,
+    valueCorpusHash: plan.corpus.hash, affectedCounts: plan.corpus.counts, droppedPaths: Object.freeze(droppedPaths) })
+}
+
 export async function applyFieldGroupChange(
   tx:FieldsTransaction,
   impactToken:string,
@@ -860,18 +1082,26 @@ export async function applyFieldGroupChange(
   operationId:string,
   context:FieldsContext,
   destructive?:FieldsDestructiveDependencies,
-  sources:FieldGroupChangeSources={},
+  sources:FieldGroupChangeSources & { readonly migrationEffects?: FieldsGroupMigrationEffects }={},
 ):Promise<ResolvedFinalFieldGroup|null>{
   assertActiveFieldsTransaction(tx)
   const plan=await planFieldGroupChange(tx,impactToken,strategyInput,operationId,context,sources)
   if(plan.replay)return plan.result
   const { groupKey, next, nextRevision, corpus, strategy, migration, authorized } = plan
+  const event = groupMigrationEvent(plan, operationId)
+  if (event && !sources.migrationEffects) throw new FieldsLifecycleError('capability-unavailable','field value drops require audit and outbox effects')
+  const changes = strategy.kind === 'migrateValues'
+    ? await planGroupValueMigration(tx, plan.current, next, nextRevision, corpus, strategy, plan.incompatibilities, context)
+    : null
   const revision = groupChangeRevisionWrite(plan)
   if(revision)await tx.execute(revision)
 
-  if(strategy.kind==='migrateValues'){
-    await writeMigratedNodes(tx,groupKey,next,nextRevision,corpus,strategy.mappings,context)
-    await migrateCurrentDocuments(tx,groupKey,nextRevision,corpus,strategy.mappings)
+  if(changes){
+    if (event && sources.migrationEffects) {
+      await sources.migrationEffects.audit(tx, event)
+      await sources.migrationEffects.enqueue(tx, event)
+    }
+    await applyGroupValueMigration(tx, groupKey, changes)
   }else if(strategy.kind==='purgeValues'){
     if(!destructive)throw new FieldsLifecycleError('backup-invalid','destructive dependencies are required')
     const scopeHash=await fieldsRequestHash({definitionKind:'group',definitionKey:groupKey,strategy,authorizationPolicyVersion:migration.policyVersion,corpusVersion:corpus.version,corpusHash:corpus.hash,previewToken:impactToken,affectedCounts:corpus.counts})
@@ -891,6 +1121,10 @@ type GroupD1Db = Pick<D1Client, 'execute' | 'prepare'>
 
 export interface D1FieldGroupChangeDependencies extends FieldGroupChangeSources {
   prepareAuthority(db: GroupD1Db, groupKey: string): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  readonly migrationEffects?: {
+    prepareAudit(db: Pick<D1Client, 'prepare'>, event: FieldsGroupMigrationEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+    prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsGroupMigrationEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  }
 }
 
 const groupD1Dialect = new SQLiteSyncDialect()
@@ -956,16 +1190,57 @@ async function assertD1GroupRevision(reader: FieldsLifecycleReader, row: FinalGr
   }
 }
 
-/** Prepare an authorized field-group change that retains stored data in one host-owned D1 batch. */
+function noForeignGroupChildren(groupKey: string) {
+  return sql`NOT EXISTS (SELECT 1 FROM field_value_nodes parent JOIN field_value_nodes child ON child.parent_node_id = parent.node_id
+    WHERE parent.group_key = ${groupKey} AND (child.group_key <> parent.group_key OR child.entity_type <> parent.entity_type
+      OR child.entity_id <> parent.entity_id))`
+}
+
+async function assertD1GroupMigrationCorpus(reader: FieldsLifecycleReader, groupKey: string) {
+  const hidden = sql`host_session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fields_import_journal j
+    WHERE j.host_session_id = candidate.host_session_id AND j.state = 'published')`
+  const pin = `group:${groupKey}`
+  const references = (document: SQL, versions: SQL) => sql`(EXISTS (SELECT 1 FROM json_tree(${document}) n
+    WHERE n.key = 'groupKey' AND n.atom = ${groupKey}) OR EXISTS (SELECT 1 FROM json_each(${versions}) p WHERE p.key = ${pin}))`
+  const hiddenRows = (table: string, scope: SQL) => sql`NOT EXISTS (SELECT 1 FROM ${sql.identifier(table)} candidate WHERE ${hidden} AND ${scope})`
+  const [state] = await lifecycleExecute(reader, sql`SELECT ${noForeignGroupChildren(groupKey)} AND
+    ${hiddenRows('field_value_nodes', sql`group_key = ${groupKey}`)} AND
+    ${hiddenRows('field_group_definitions', sql`key = ${groupKey}`)} AND
+    ${hiddenRows('field_definition_versions', sql`group_key = ${groupKey}`)} AND
+    ${hiddenRows('field_block_documents', references(sql`document`, sql`definition_versions`))} AND
+    ${hiddenRows('field_reusable_blocks', references(sql`document`, sql`definition_versions`))} AND
+    ${hiddenRows('fields_import_staging', sql`(
+      (section = 'definitions' AND (json_extract(payload, '$.after.groupKey') = ${groupKey}
+        OR json_extract(payload, '$.after.definition.key') = ${groupKey})) OR
+      (section IN ('entities','options','revisions') AND EXISTS (SELECT 1 FROM json_each(json_extract(payload, '$.after.values')) v WHERE v.key = ${groupKey})) OR
+      (section = 'blockDocuments' AND ${references(sql`json_extract(payload, '$.after.document')`, sql`json_extract(payload, '$.after.definitionVersions')`)})
+    )`)} AS safe`)
+  if (!lifecycleBool(state?.safe)) throw new FieldsLifecycleError('corpus-drift', 'field-group migration has staged participants or foreign child nodes')
+}
+
+function groupMigrationWritesD1(groupKey: string, changes: Awaited<ReturnType<typeof planGroupValueMigration>>): readonly SQL[] {
+  const now = new Date().toISOString()
+  const rows = changes.rows.map(row => {
+    const values = groupMigrationNodeValues(row, now)
+    return Object.fromEntries(groupMigrationNodeColumns.map((name, index) => [name, values[index]]))
+  })
+  return [
+    ...(changes.beforeEntities.length > 0 ? [sql`DELETE FROM field_value_nodes WHERE group_key = ${groupKey}`] : []),
+    ...(rows.length > 0 ? [groupMigrationNodeInsert(groupD1ExpectedRows(rows, groupMigrationNodeColumns))] : []),
+    ...changes.documents,
+  ]
+}
+
+/** Prepare an authorized field-group change for one host-owned D1 batch. */
 export async function prepareApplyFieldGroupChangeD1(
   db: GroupD1Db,
   impactToken: string,
-  strategy: D1FieldGroupRetentionStrategy,
+  strategy: D1FieldGroupChangeStrategy,
   operationId: string,
   context: FieldsContext,
   dependencies: D1FieldGroupChangeDependencies,
 ): Promise<D1PreparedContribution<ResolvedFinalFieldGroup | null>> {
-  assertD1FieldGroupRetentionStrategy(strategy)
+  assertD1FieldGroupChangeStrategy(strategy)
   if (typeof operationId !== 'string' || !operationId.trim() || operationId.length > 256) {
     throw new FieldsLifecycleError('validation', 'operationId is required', 'operationId')
   }
@@ -995,17 +1270,37 @@ export async function prepareApplyFieldGroupChangeD1(
     }
   })
   await assertD1GroupRevision(reader, plan.row)
-
+  let changes: readonly SQL[] = [], effects: readonly D1BatchItem[] = []
+  if (!plan.replay && plan.strategy.kind === 'migrateValues') {
+    const event = groupMigrationEvent(plan, operationId)
+    if (event) {
+      if (!dependencies.migrationEffects) throw new FieldsLifecycleError('capability-unavailable', 'field value drops require prepared audit and outbox')
+      const prepare = Object.freeze({ prepare: preparation.prepare })
+      const [audit, outbox] = await Promise.all([dependencies.migrationEffects.prepareAudit(prepare, event),
+        dependencies.migrationEffects.prepareOutbox(prepare, event)])
+      if (!Array.isArray(audit) || !audit.length || !Array.isArray(outbox) || !outbox.length) {
+        throw new FieldsLifecycleError('capability-unavailable', 'field value drops require prepared audit and outbox')
+      }
+      effects = [...audit, ...outbox]
+    }
+    await assertD1GroupMigrationCorpus(reader, plan.groupKey)
+    changes = groupMigrationWritesD1(plan.groupKey, await planGroupValueMigration(reader, plan.current, plan.next, plan.nextRevision,
+      plan.corpus, plan.strategy, plan.incompatibilities, context))
+  }
   const [first, ...remaining] = guards
   if (!first) throw new FieldsLifecycleError('integrity', 'field-group edit evidence is unavailable')
   const items: [D1BatchItem, ...D1BatchItem[]] = [first, ...authority, ...remaining]
   if (!plan.replay) {
     const revision = groupChangeRevisionWrite(plan)
     if (revision) items.push(preparation.prepare(revision))
+    for (const write of changes) items.push(preparation.prepare(write))
+    items.push(...effects)
     items.push(preparation.prepare(groupChangeCurrentWrite(plan)), preparation.prepare(d1AssertPreviousChanges()),
       preparation.prepare(fieldsReceiptWrite(groupChangeReceipt(operationId, plan))))
   }
-  if (items.length > 50) throw new FieldsLifecycleError('validation', 'field-group edit exceeds the D1 batch limit', 'd1Statements')
+  if (items.length + (strategy.kind === 'migrateValues' ? guards.length : 0) > 50) {
+    throw new FieldsLifecycleError('validation', 'field-group edit exceeds the D1 query limit', 'd1Statements')
+  }
   return Object.freeze({ items: Object.freeze(items), result: plan.result })
 }
 
@@ -1172,6 +1467,7 @@ export async function previewFieldsCodeReconciliation(
     for (const type of corpus.entityTypes) authorityTypes.add(type)
     const incompatibilities = await groupIncompatibilities(current, proposed, corpus)
     const strategy = normalizeGroupStrategy(input.groupStrategies[row.key] ?? { kind: 'reject' })
+    await assertGroupMigrationDrop(context, row.key, strategy)
     if (incompatibilities.length > 0 && input.groupStrategies[row.key] === undefined) {
       throw new FieldsLifecycleError('validation', `code field group ${row.key} requires an explicit migration strategy`)
     }
@@ -1381,6 +1677,7 @@ export async function applyFieldsCodeReconciliation(
       const incompatibilities = await groupIncompatibilities(current, proposed, corpus)
       if (JSON.stringify([...incompatibilities].sort()) !== JSON.stringify([...meta.incompatibilities].sort())) throw new FieldsLifecycleError('corpus-drift', `field group ${meta.key} compatibility changed since preview`)
       const strategy = normalizeGroupStrategy(input.groupStrategies[meta.key] ?? { kind: 'reject' })
+      await assertGroupMigrationDrop(context, meta.key, strategy)
       if (strategy.kind === 'reject' && incompatibilities.length > 0) throw new FieldsLifecycleError('validation', `field group ${meta.key} has unresolved incompatibilities`)
       if (strategy.kind === 'migrateValues') ensureMappings(current, proposed, strategy, incompatibilities)
       const impactToken = await reconciliationImpactToken(meta, strategy, proposed)
@@ -1444,8 +1741,8 @@ export async function applyFieldsCodeReconciliation(
       ? Number(item.row.currentRevision) + 1
       : Number(item.row.currentRevision)
     if (item.strategy.kind === 'migrateValues') {
-      await writeMigratedNodes(tx, item.meta.key, proposed, nextRevision, item.corpus, item.strategy.mappings, context)
-      await migrateCurrentDocuments(tx, item.meta.key, nextRevision, item.corpus, item.strategy.mappings)
+      await applyGroupValueMigration(tx, item.meta.key,
+        await planGroupValueMigration(tx, item.current, proposed, nextRevision, item.corpus, item.strategy, item.meta.incompatibilities, context))
     } else if (item.strategy.kind === 'purgeValues') {
       if (!destructive || !item.backup) throw new FieldsLifecycleError('backup-invalid', 'verified destructive dependencies disappeared')
       const event: FieldsDestructiveEvent = Object.freeze({ operationId: input.operationId, principalId: authorized.principal.id, definitionKind: 'group', definitionKey: item.meta.key, strategy: freezeStorage(item.strategy, 'strategy'), authorizationPolicyVersion: item.meta.policyVersion, corpusVersion: item.meta.corpusVersion, corpusHash: item.meta.corpusHash, previewToken: item.impactToken, affectedCounts: item.meta.counts, backup: item.backup })
