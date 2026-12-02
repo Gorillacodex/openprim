@@ -4,8 +4,10 @@ import { Miniflare } from 'miniflare'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   defineFieldBlock,
+  prepareApplyFieldBlockChangeD1,
   prepareCreateFieldBlockD1,
   prepareCreateFieldGroupD1,
+  previewFieldBlockChangeD1,
   resolveFieldBlocks,
   type D1FieldBlockCreateInput,
   type FieldBlockDefinition,
@@ -124,5 +126,94 @@ describe('native Block definition creation', () => {
       .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('missing or inactive field group') })
     await expect(prepareCreateFieldBlockD1(db, section, context, input('bad-template')))
       .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('template references missing') })
+  })
+})
+
+function blockContent(type = hero.key, value: unknown = 'Stored') {
+  return JSON.stringify({ version: 1, roots: [{ kind: 'inline', id: 'body', type, blockDefinitionRevision: 1,
+    fieldGroups: [{ groupKey: group.key, definitionRevision: 1, values: { headline: value } }] }] })
+}
+
+async function seedBlockDocuments(db: D1Client) {
+  const stamp = '2026-12-02T05:00:00.000Z'
+  await db.execute(sql`INSERT INTO field_block_documents (entity_type, entity_id, version, document, definition_versions,
+    parent_revision_id, updated_by, updated_at) VALUES
+    ('content', 'entry', 1, ${blockContent()}, '{}', 'parent', 'editor', ${stamp}),
+    ('content', 'unrelated', 1, ${blockContent('other', { kind: 'inline', type: hero.key })}, '{}', 'parent-other', 'editor', ${stamp})`)
+  await db.execute(sql`INSERT INTO field_reusable_blocks (id, version, document, definition_versions, updated_by, updated_at)
+    VALUES ('reusable', 1, ${blockContent()}, '{}', 'editor', ${stamp})`)
+  await db.execute(sql`INSERT INTO field_revisions (id, entity_type, entity_id, parent_revision_id, kind, definition_versions,
+    "values", block_document, created_at, created_by, source_version) VALUES
+    ('field-revision', 'content', 'entry', 'parent', 'revision', '{}', '{}', ${blockContent()}, ${stamp}, 'editor', 'v1')`)
+}
+
+describe('native compatible Block changes', () => {
+  const strategy = { kind: 'reject' } as const
+  const options = { prepareAuthority: input('authority').prepareAuthority }
+  const command = { key: hero.key, expectedVersion: 1, patch: { title: 'Updated hero' }, strategy }
+
+  it('advances the definition while preserving document bytes and earlier exact receipts', async () => {
+    const db = await fixture()
+    const original = await seedHero(db)
+    await seedBlockDocuments(db)
+    const capture = () => Promise.all([
+      db.execute(sql`SELECT * FROM field_block_documents WHERE entity_id = 'entry'`),
+      db.execute(sql`SELECT * FROM field_reusable_blocks`),
+      db.execute(sql`SELECT * FROM field_revisions`),
+    ])
+    const before = await capture()
+    const migration = vi.fn(() => ({ policyVersion: 'policy-1' }))
+    const scoped = { ...context, authorization: { ...context.authorization!, assertDefinitionMigration: migration } }
+    const impact = await previewFieldBlockChangeD1(db, scoped, command)
+    expect(impact).toMatchObject({ affectedDocuments: 3, affectedDefinitionVersions: 1, incompatibilities: [] })
+    expect(migration).toHaveBeenCalledWith(scoped.principal, ['content', 'reusableBlock'])
+    const apply = { impactToken: impact.token, operationId: 'update-hero', strategy }
+    const prepared = await prepareApplyFieldBlockChangeD1(db, scoped, apply, options)
+    const raced = await prepareApplyFieldBlockChangeD1(db, scoped, { ...apply, operationId: 'raced-update' }, options)
+    await db.execute(sql`UPDATE field_block_documents SET document = ${blockContent('other', 'Unrelated changed')} WHERE entity_id = 'unrelated'`)
+    await db.batch(prepared.items)
+    await expect(db.batch(raced.items)).rejects.toSatisfy(isD1BatchError)
+    expect(prepared.result).toMatchObject({ title: 'Updated hero', version: 2 })
+    expect(await capture()).toEqual(before)
+    const createReplay = await prepareCreateFieldBlockD1(db, hero, context, input('hero-create'))
+    const updateReplay = await prepareApplyFieldBlockChangeD1(db, scoped, apply, options)
+    await db.batch(createReplay.items)
+    await db.batch(updateReplay.items)
+    expect(createReplay.result).toEqual(original)
+    expect(updateReplay.result).toEqual(prepared.result)
+    const noChange = await previewFieldBlockChangeD1(db, scoped, { ...command, expectedVersion: 2 })
+    const noChangeApply = await prepareApplyFieldBlockChangeD1(db, scoped,
+      { impactToken: noChange.token, operationId: 'no-change', strategy }, options)
+    await db.batch(noChangeApply.items)
+    expect(noChangeApply.result).toMatchObject({ version: 3, title: 'Updated hero' })
+    expect(await db.execute(sql`SELECT revision FROM field_block_definition_versions ORDER BY revision`))
+      .toEqual([{ revision: 1 }, { revision: 2 }])
+  })
+
+  it('rejects changed corpus membership, narrowing and policy changes without partial effects', async () => {
+    const db = await fixture()
+    await seedHero(db)
+    await seedBlockDocuments(db)
+    const narrower = await previewFieldBlockChangeD1(db, context, { ...command, patch: { supports: { multiple: false } } })
+    expect(narrower.incompatibilities).toContain('multiple support narrowed while documents remain')
+    await expect(prepareApplyFieldBlockChangeD1(db, context, { impactToken: narrower.token, operationId: 'narrow', strategy }, options))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('multiple support') })
+    const impact = await previewFieldBlockChangeD1(db, context, command)
+    const apply = { impactToken: impact.token, operationId: 'stable-apply', strategy }
+    const changedPolicy: FieldsContext = { ...context, authorization: { ...context.authorization!,
+      assertDefinitionMigration: () => ({ policyVersion: 'policy-2' }) } }
+    await expect(prepareApplyFieldBlockChangeD1(db, changedPolicy, apply, options)).rejects.toMatchObject({ code: 'corpus-drift' })
+    await db.execute(sql`UPDATE field_group_definitions SET current_revision = 2 WHERE key = ${group.key}`)
+    await expect(prepareApplyFieldBlockChangeD1(db, context, apply, options)).rejects.toMatchObject({ code: 'corpus-drift' })
+    await db.execute(sql`UPDATE field_group_definitions SET current_revision = 1 WHERE key = ${group.key}`)
+    const prepared = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+    await db.execute(sql`UPDATE field_block_documents SET document = ${blockContent()} WHERE entity_id = 'unrelated'`)
+    await expect(db.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepareApplyFieldBlockChangeD1(db, context, apply, options)).rejects.toMatchObject({ code: 'corpus-drift' })
+    await db.execute(sql`UPDATE field_block_documents SET document = ${blockContent('other')} WHERE entity_id = 'unrelated'`)
+    const failure = db.prepare(sql`SELECT json_extract('late failure', '$')`)
+    await expect(db.batch([...prepared.items, failure])).rejects.toSatisfy(isD1BatchError)
+    expect((await resolveFieldBlocks(db)).blocks.get(hero.key)).toMatchObject({ version: 1 })
+    expect(await db.execute(sql`SELECT revision FROM field_block_definition_versions ORDER BY revision`)).toEqual([{ revision: 1 }])
   })
 })

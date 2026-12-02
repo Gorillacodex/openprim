@@ -1,6 +1,6 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
 import type { TransactionIdentity } from '@openprim/db'
-import type { D1BatchItem, D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
+import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import {
   assertActiveFieldsTransaction,
@@ -413,6 +413,12 @@ async function readBlockEvidenceD1(db: D1BlockReader, query: SQLWrapper, field: 
   return row?.snapshot ?? null
 }
 
+interface BlockD1Evidence { readonly snapshot: string | null; readonly matches: SQLWrapper }
+
+function blockD1Evidence(query: SQLWrapper, snapshot: string | null): BlockD1Evidence {
+  return { snapshot, matches: snapshot === null ? sql`${query} IS NULL` : sql`${query} = ${snapshot}` }
+}
+
 const blockDefinitionJson = sql`json_object('key', b.key, 'origin', b.origin, 'version', b.version, 'active', b.active,
   'currentRevision', b.current_revision, 'canonicalHash', b.canonical_hash, 'definition', b.definition,
   'shadowedDbVersion', b.shadowed_db_version, 'hostSessionId', b.host_session_id)`
@@ -422,7 +428,7 @@ const blockRegistryJson = sql`(SELECT json_group_array(${blockDefinitionJson}) F
 async function readBlockRegistryEvidenceD1(db: D1BlockReader) {
   const snapshot = await readBlockEvidenceD1(db, blockRegistryJson, 'registry')
   if (!snapshot) throw new FieldsLifecycleError('integrity', 'block registry evidence is unavailable')
-  return { rows: parseJson(snapshot, 'block registry') as CurrentBlockRow[], matches: sql`${blockRegistryJson} = ${snapshot}` }
+  return { rows: parseJson(snapshot, 'block registry') as CurrentBlockRow[], ...blockD1Evidence(blockRegistryJson, snapshot) }
 }
 
 async function readCurrentBlockD1(db: D1BlockReader, blockKey: string) {
@@ -433,7 +439,7 @@ async function readCurrentBlockD1(db: D1BlockReader, blockKey: string) {
   const row = parseJson(snapshot, 'block current evidence') as CurrentBlockRow
   const block = resolvedCurrent(row)
   if (block.origin === 'code') throw new FieldsLifecycleError('validation', 'effective block key is owned by code', blockKey)
-  return { row, block, matches: sql`${query} = ${snapshot}` }
+  return { row, block, ...blockD1Evidence(query, snapshot) }
 }
 
 async function blockVersionEvidenceD1(db: D1BlockReader, blockKey: string, revision: number) {
@@ -442,9 +448,8 @@ async function blockVersionEvidenceD1(db: D1BlockReader, blockKey: string, revis
     FROM field_block_definition_versions v WHERE v.block_key = ${blockKey} AND v.revision = ${revision}
       AND ${blockSessionIsVisible(sql`v.host_session_id`)})`
   const snapshot = await readBlockEvidenceD1(db, query, 'block revision')
-  if (!snapshot) return { version: null, matches: sql`${query} IS NULL` }
-  const version = await parseBlockVersionRow(parseJson(snapshot, 'block revision evidence') as BlockVersionRow)
-  return { version, matches: sql`${query} = ${snapshot}` }
+  const version = snapshot ? await parseBlockVersionRow(parseJson(snapshot, 'block revision evidence') as BlockVersionRow) : null
+  return { version, ...blockD1Evidence(query, snapshot) }
 }
 
 async function fieldVersionEvidenceD1(db: D1BlockReader, groupKey: string, revision: number) {
@@ -456,7 +461,7 @@ async function fieldVersionEvidenceD1(db: D1BlockReader, groupKey: string, revis
   if (!snapshot) throw new FieldsLifecycleError('integrity', 'pinned field definition is unavailable', groupKey)
   const { hostSessionId: _hostSessionId, ...row } = parseJson(snapshot, 'field revision evidence') as Record<string, unknown>
   const version = await parseFieldDefinitionVersion({ ...row, definition: parseJson(row.definition, 'field revision') })
-  return { version, matches: sql`${query} = ${snapshot}` }
+  return { version, ...blockD1Evidence(query, snapshot) }
 }
 
 async function currentBlockVersionEvidenceD1(db: D1BlockReader, row: CurrentBlockRow) {
@@ -479,13 +484,13 @@ async function blockGroupDependencyEvidenceD1(db: D1BlockReader, definition: Fie
   for (const groupKey of definition.fieldGroupKeys) if (!matched.has(groupKey)) {
     throw new FieldsLifecycleError('validation', 'block references missing or inactive field group', groupKey)
   }
-  return sql`${query} = ${snapshot}`
+  return blockD1Evidence(query, snapshot)
 }
 
 async function verifyBlockTemplateD1(db: D1BlockReader, definition: FieldBlockDefinition,
-  merged: ReturnType<typeof mergeCurrent>, context: FieldsContext): Promise<readonly SQLWrapper[]> {
+  merged: ReturnType<typeof mergeCurrent>, context: FieldsContext): Promise<readonly BlockD1Evidence[]> {
   if (!definition.template) return []
-  const evidence: SQLWrapper[] = []
+  const evidence: BlockD1Evidence[] = []
   const blockVersions = new Map<string, FieldBlockDefinitionVersion | null>()
   const fieldVersions = new Map<string, FieldDefinitionVersion>()
   const registry: ResolvedFieldBlockRegistry = Object.freeze({
@@ -496,7 +501,7 @@ async function verifyBlockTemplateD1(db: D1BlockReader, definition: FieldBlockDe
         const identity = `${blockKey}@${revision}`
         if (blockVersions.has(identity)) return blockVersions.get(identity) ?? null
         const retained = await blockVersionEvidenceD1(db, blockKey, revision)
-        evidence.push(retained.matches)
+        evidence.push(retained)
         const code = merged.codeRevisions.get(identity)
         const version = retained.version ?? (code ? Object.freeze({ ...code, canonicalHash: await fieldsRequestHash(code.definition) }) : null)
         blockVersions.set(identity, version)
@@ -509,7 +514,7 @@ async function verifyBlockTemplateD1(db: D1BlockReader, definition: FieldBlockDe
     const cached = fieldVersions.get(identity)
     if (cached) return cached
     const retained = await fieldVersionEvidenceD1(db, groupKey, revision)
-    evidence.push(retained.matches)
+    evidence.push(retained)
     fieldVersions.set(identity, retained.version)
     return retained.version
   })
@@ -518,7 +523,7 @@ async function verifyBlockTemplateD1(db: D1BlockReader, definition: FieldBlockDe
 }
 
 async function blockCandidateEvidenceD1(db: D1BlockReader, rows: readonly CurrentBlockRow[], candidate: CurrentBlockRow,
-  context: FieldsContext, codeBlocks: readonly CodeFieldBlock[]): Promise<readonly SQLWrapper[]> {
+  context: FieldsContext, codeBlocks: readonly CodeFieldBlock[]): Promise<readonly BlockD1Evidence[]> {
   const prospective = [...rows.filter(row => row.key !== candidate.key), candidate]
   if (new TextEncoder().encode(JSON.stringify(prospective)).byteLength > blockEvidenceLimit) {
     throw new FieldsLifecycleError('validation', 'block registry exceeds D1 preparation capacity')
@@ -630,7 +635,7 @@ export async function prepareCreateFieldBlockD1(db: D1BlockDb, definition: Field
   const dependencies = await blockCandidateEvidenceD1(db, registry.rows, candidate, context, code)
   const guard = prepareBlockEvidenceD1(db, sql`${registry.matches} AND ${noBlockDefinitionReceipt(operationId)}
     AND NOT EXISTS (SELECT 1 FROM field_block_definitions WHERE key = ${blockKey})`)
-  const evidence = dependencies.map(matches => prepareBlockEvidenceD1(db, matches))
+  const evidence = dependencies.map(({ matches }) => prepareBlockEvidenceD1(db, matches))
   const now = new Date().toISOString()
   const result = resolvedCurrent(candidate)
   const write = db.prepare(insertBlockDefinition(normalized, canonicalHash, now))
@@ -1119,6 +1124,76 @@ async function blockCorpus(db: FieldsReader, blockKey: string): Promise<BlockCor
   const hash = await fieldsRequestHash({ entries, templateOwners, definitionVersions: versionRows })
   return Object.freeze({ version, hash, entries: Object.freeze(entries), templateOwners: Object.freeze(templateOwners), affectedDefinitionVersions: versionRows.length, entityTypes: Object.freeze([...entityTypes].sort()) })
 }
+function containsBlockTypeD1(document: SQLWrapper, blockKey: string) {
+  return sql`EXISTS (WITH RECURSIVE block_nodes(node) AS (
+    SELECT value FROM json_each(${document}, '$.roots') WHERE type = 'object'
+    UNION ALL
+    SELECT child.value FROM block_nodes parent CROSS JOIN json_each(parent.node, '$.children') child
+      WHERE child.type = 'object' AND json_extract(parent.node, '$.kind') = 'inline'
+  ) SELECT 1 FROM block_nodes WHERE json_extract(node, '$.kind') = 'inline' AND json_extract(node, '$.type') = ${blockKey})`
+}
+
+function blockCorpusQueriesD1(blockKey: string) {
+  return {
+    current: sql`(SELECT json_group_array(json_object('entityType', d.entity_type, 'entityId', d.entity_id, 'document', d.document,
+      'version', d.version, 'definitionVersions', d.definition_versions, 'parentRevisionId', d.parent_revision_id,
+      'updatedBy', d.updated_by, 'updatedAt', d.updated_at, 'hostSessionId', d.host_session_id)) FROM
+      (SELECT * FROM field_block_documents d WHERE ${blockSessionIsVisible(sql`d.host_session_id`)}
+        AND ${containsBlockTypeD1(sql`d.document`, blockKey)} ORDER BY d.entity_type, d.entity_id) d)`,
+    reusable: sql`(SELECT json_group_array(json_object('id', d.id, 'document', d.document, 'version', d.version,
+      'definitionVersions', d.definition_versions, 'deletedAt', d.deleted_at, 'updatedBy', d.updated_by,
+      'updatedAt', d.updated_at, 'hostSessionId', d.host_session_id)) FROM
+      (SELECT * FROM field_reusable_blocks d WHERE ${blockSessionIsVisible(sql`d.host_session_id`)}
+        AND ${containsBlockTypeD1(sql`d.document`, blockKey)} ORDER BY d.id) d)`,
+    revision: sql`(SELECT json_group_array(json_object('id', d.id, 'entityType', d.entity_type, 'entityId', d.entity_id,
+      'document', d.block_document, 'kind', d.kind, 'definitionVersions', d.definition_versions, 'values', d."values",
+      'parentRevisionId', d.parent_revision_id, 'parentAutosaveId', d.parent_autosave_id, 'retentionClass', d.retention_class,
+      'sourceVersion', d.source_version, 'createdAt', d.created_at, 'createdBy', d.created_by, 'hostSessionId', d.host_session_id)) FROM
+      (SELECT * FROM field_revisions d WHERE d.block_document IS NOT NULL AND ${blockSessionIsVisible(sql`d.host_session_id`)}
+        AND ${containsBlockTypeD1(sql`d.block_document`, blockKey)} ORDER BY d.entity_type, d.entity_id, d.id) d)`,
+    versions: sql`(SELECT json_group_array(json_object('revision', d.revision, 'canonicalHash', d.canonical_hash,
+      'definition', d.definition, 'origin', d.origin, 'createdAt', d.created_at, 'hostSessionId', d.host_session_id)) FROM
+      (SELECT * FROM field_block_definition_versions d WHERE d.block_key = ${blockKey}
+        AND ${blockSessionIsVisible(sql`d.host_session_id`)} ORDER BY d.revision) d)`,
+  }
+}
+
+async function blockCorpusD1(db: D1BlockReader, blockKey: string, definitions: readonly CurrentBlockRow[]):
+  Promise<BlockCorpus & { readonly evidence: readonly BlockD1Evidence[] }> {
+  const queries = blockCorpusQueriesD1(blockKey)
+  const sections = ['current', 'reusable', 'revision'] as const
+  const readSection = async (section: (typeof sections)[number] | 'versions') => {
+    const query = queries[section]
+    const snapshot = await readBlockEvidenceD1(db, query, `corpus.${section}`)
+    if (!snapshot) throw new FieldsLifecycleError('integrity', 'block corpus evidence is unavailable', section)
+    return { ...blockD1Evidence(query, snapshot), rows: parseJson(snapshot, 'block corpus evidence') as Record<string, unknown>[] }
+  }
+  const [documents, versions] = await Promise.all([Promise.all(sections.map(readSection)), readSection('versions')])
+  const entries: BlockCorpusEntry[] = []
+  const entityTypes = new Set<string>()
+  for (const [index, { rows }] of documents.entries()) {
+    const section = sections[index]!
+    for (const row of rows) {
+      const document = normalizeDocument(parseJson(row.document, 'block corpus document'), DEFAULT_BLOCK_POLICY)
+      if (!documentReferencesType(document, blockKey)) throw new FieldsLifecycleError('integrity', 'block corpus membership is inconsistent', section)
+      const entityType = section === 'reusable' ? 'reusableBlock' : String(row.entityType)
+      entityTypes.add(entityType)
+      const identity = section === 'current' ? `${entityType}:${String(row.entityId)}` : String(row.id)
+      entries.push({ section, entityType, identity, payload: row })
+    }
+  }
+  const templateOwners = definitions.filter(row => row.key !== blockKey && templateTypes(resolvedCurrent(row).template).has(blockKey))
+    .map(row => row.key).sort()
+  const evidence = [...documents, versions]
+  const [version, hash] = await Promise.all([
+    fieldsRequestHash({ coordinates: entries.map(({ section, identity, entityType }) => ({ section, identity, entityType })),
+      templateOwners, definitionVersions: versions.rows.map(row => row.revision) }),
+    fieldsRequestHash({ snapshots: evidence.map(item => item.snapshot), templateOwners }),
+  ])
+  return { version, hash, entries, templateOwners, affectedDefinitionVersions: versions.rows.length,
+    entityTypes: [...entityTypes].sort(), evidence }
+}
+
 function blockTokenEncode(payload: Record<string, FieldStorageValue>): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(payload)), hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
   return fieldsRequestHash(payload).then((digest) => `${hex}.${digest}`)
@@ -1212,6 +1287,119 @@ export async function previewFieldBlockChange(
     affectedDefinitionVersions: corpus.affectedDefinitionVersions,
     incompatibilities: normalizedIncompatibilities,
   })
+}
+
+interface NativeBlockChangePreview {
+  readonly key: string
+  readonly expectedVersion: number
+  readonly patch?: FieldBlockDefinitionPatch
+  readonly deactivate?: boolean
+  readonly delete?: boolean
+  readonly strategy: FieldBlockChangeStrategy
+}
+
+function assertNativeCompatibleBlockStrategy(strategy: FieldBlockChangeStrategy) {
+  if (strategy?.kind !== 'reject') throw new FieldsLifecycleError('capability-unavailable', 'native D1 compatible changes require the reject strategy')
+  if (Object.keys(strategy).length !== 1) throw new FieldsLifecycleError('validation', 'unknown compatible block strategy property')
+}
+
+async function describeBlockEditD1(db: D1BlockReader, current: NonNullable<Awaited<ReturnType<typeof readCurrentBlockD1>>>,
+  proposed: FieldBlockDefinition, context: FieldsContext, code: readonly CodeFieldBlock[]) {
+  const { key: blockKey } = proposed
+  const [registry, immutable, canonicalHash] = await Promise.all([
+    readBlockRegistryEvidenceD1(db), currentBlockVersionEvidenceD1(db, current.row), fieldsRequestHash(proposed),
+  ])
+  const same = registry.rows.find(row => row.key === blockKey)
+  if (JSON.stringify(same) !== JSON.stringify(current.row)) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
+  const changed = canonicalHash !== current.row.canonicalHash
+  const version = positiveInt(current.block.version + 1, 'nextVersion')
+  const revision = positiveInt(immutable.revision + (changed ? 1 : 0), 'nextRevision')
+  const candidate: CurrentBlockRow = { ...current.row, version, currentRevision: revision, canonicalHash, definition: JSON.stringify(proposed) }
+  const [dependencies, corpus] = await Promise.all([
+    blockCandidateEvidenceD1(db, registry.rows, candidate, context, code), blockCorpusD1(db, blockKey, registry.rows),
+  ])
+  const registryHash = await fieldsRequestHash({ registry: registry.snapshot, immutable: immutable.snapshot,
+    dependencies: dependencies.map(item => item.snapshot), code: [...code].sort((a, b) => a.key.localeCompare(b.key)) })
+  const incompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, { kind: 'reject' }, false, false)
+  return { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate }
+}
+
+/** Preview a definition-only compatible Block change against the native D1 corpus. */
+export async function previewFieldBlockChangeD1(db: D1BlockReader, context: FieldsContext, input: NativeBlockChangePreview,
+  options: Pick<D1FieldBlockCreateInput, 'codeBlocks'> = {}): Promise<FieldBlockDefinitionImpact> {
+  const blockKey = key(input.key, 'key')
+  if (typeof input.expectedVersion !== 'number') throw new FieldsLifecycleError('validation', 'must be a positive safe integer', 'expectedVersion')
+  const expectedVersion = positiveInt(input.expectedVersion, 'expectedVersion')
+  assertNativeCompatibleBlockStrategy(input.strategy)
+  if (!input.patch || input.deactivate || input.delete) throw new FieldsLifecycleError('capability-unavailable', 'native D1 compatible changes require a definition patch')
+  assertBlockDefinitionProperties(input.patch, 'patch')
+  const patch = { ...input.patch }
+  await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(blockKey))
+  const code = normalizeBlockCodeSources(options.codeBlocks, blockKey)
+  const current = await readCurrentBlockD1(db, blockKey)
+  if (!current) throw new FieldsLifecycleError('not-found', 'block definition is unavailable')
+  if (current.block.version !== expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
+  const proposed = normalizeDefinition({ ...current.block, ...patch, key: blockKey })
+  const { corpus, registryHash, incompatibilities } = await describeBlockEditD1(db, current, proposed, context, code)
+  const entityTypes = corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition']
+  const { policyVersion: authorizationPolicyVersion } = await assertDefinitionMigration(context, entityTypes)
+  const details = { blockKey, expectedVersion, authorizationPolicyVersion, documentCorpusVersion: corpus.version,
+    documentCorpusHash: corpus.hash, affectedDocuments: corpus.entries.length, affectedDefinitionVersions: corpus.affectedDefinitionVersions,
+    incompatibilities }
+  const token = await blockTokenEncode({ kind: 'field-block-compatible-d1', ...details, registryHash, entityTypes,
+    proposedDefinition: jsonValue(proposed, 'proposedDefinition') })
+  if (token.length > 128_065) throw new FieldsLifecycleError('validation', 'block impact token exceeds D1 preparation capacity')
+  return Object.freeze({ token, ...details })
+}
+
+/** Prepare an authorized compatible Block definition change for a host-owned D1 batch. */
+export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: FieldsContext,
+  input: { impactToken: string; operationId: string; strategy: FieldBlockChangeStrategy },
+  options: Omit<D1FieldBlockCreateInput, 'operationId'>): Promise<D1PreparedContribution<ResolvedFieldBlock>> {
+  assertNativeCompatibleBlockStrategy(input.strategy)
+  const operationId = string(input.operationId, 'operationId', 256)
+  const token = await blockTokenDecode(input.impactToken)
+  if (token.kind !== 'field-block-compatible-d1' || !Array.isArray(token.entityTypes) || !token.entityTypes.length ||
+      typeof token.expectedVersion !== 'number') throw new FieldsLifecycleError('validation', 'block impact token has wrong operation kind')
+  const blockKey = key(token.blockKey, 'blockKey')
+  const proposed = parsedTokenDefinition(token.proposedDefinition, blockKey)
+  if (!proposed) throw new FieldsLifecycleError('validation', 'block impact token has no proposed definition')
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(blockKey))
+  const code = normalizeBlockCodeSources(options.codeBlocks, blockKey)
+  const entityTypes = Object.freeze(token.entityTypes.map((item, index) => string(item, `entityTypes.${index}`, 256)))
+  const { policyVersion } = await assertDefinitionMigration(context, entityTypes)
+  if (policyVersion !== token.authorizationPolicyVersion) throw new FieldsLifecycleError('corpus-drift', 'authorization policy changed since preview')
+  const authority = await blockAuthorityD1(db, blockKey, options, { definition: proposed, entityTypes, policyVersion })
+  const requestHash = await fieldsRequestHash({ impactToken: input.impactToken, strategy: { kind: 'reject' } })
+  const command = { operationId, kind: 'fields:d1-apply-field-block-change' as const, requestHash, authorized, authority }
+  const current = await readCurrentBlockD1(db, blockKey)
+  if (!current) throw new FieldsLifecycleError('not-found', 'block definition is unavailable')
+  const receipt = await readBlockDefinitionReceiptD1(db, operationId)
+  if (receipt) return prepareBlockDefinitionReplayD1(db, blockKey, command, current, receipt)
+  if (current.block.version !== token.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
+
+  const { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate } =
+    await describeBlockEditD1(db, current, proposed, context, code)
+  const scope = corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition']
+  if (token.documentCorpusVersion !== corpus.version || token.documentCorpusHash !== corpus.hash || token.registryHash !== registryHash ||
+      token.affectedDocuments !== corpus.entries.length || token.affectedDefinitionVersions !== corpus.affectedDefinitionVersions ||
+      JSON.stringify(scope) !== JSON.stringify(entityTypes) || JSON.stringify(incompatibilities) !== JSON.stringify(token.incompatibilities)) {
+    throw new FieldsLifecycleError('corpus-drift', 'block compatibility evidence changed since preview')
+  }
+  if (incompatibilities.length) throw new FieldsLifecycleError('validation', incompatibilities.join(', '))
+  const guard = prepareBlockEvidenceD1(db, sql`${registry.matches} AND ${noBlockDefinitionReceipt(operationId)}`)
+  const evidence = [immutable, ...dependencies, ...corpus.evidence].map(({ matches }) => prepareBlockEvidenceD1(db, matches))
+  const now = new Date().toISOString()
+  const update = db.prepare(sql`UPDATE field_block_definitions SET version = ${candidate.version}, current_revision = ${revision},
+    canonical_hash = ${candidate.canonicalHash}, definition = ${JSON.stringify(proposed)}, updated_at = ${now}
+    WHERE key = ${blockKey} AND version = ${current.block.version}`)
+  const wrote = db.prepare(d1AssertPreviousChanges(1))
+  const retain = changed ? [db.prepare(insertBlockVersion(proposed, revision, candidate.canonicalHash, now))] : []
+  const result = resolvedCurrent(candidate)
+  const receiptWrite = blockDefinitionReceiptWriteD1(db, command, result, revision, candidate.canonicalHash)
+  const items = Object.freeze([guard, ...evidence, ...authority, update, wrote, ...retain, receiptWrite] as const)
+  if (items.length > 900) throw new FieldsLifecycleError('capability-unavailable', 'block change exceeds D1 batch capacity')
+  return Object.freeze({ items, result })
 }
 
 function definitionVersionMapAfterMap(value: unknown, from: string, to: string, revision: number): Readonly<Record<string, number>> {

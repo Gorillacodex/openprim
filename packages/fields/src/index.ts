@@ -267,6 +267,8 @@ export {
   createReusableBlockResolver,
   previewFieldBlockChange,
   applyFieldBlockChange,
+  previewFieldBlockChangeD1,
+  prepareApplyFieldBlockChangeD1,
   type BlockAttributeValue,
   type BlockFieldGroupValue,
   type InlineBlockNode,
