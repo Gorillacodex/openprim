@@ -462,7 +462,19 @@ describe('native content import',()=>{
   }, 30_000)
 
   it('aborts D1 publish and replay host effects on corpus, receipt-byte, or journal-byte races',async()=>{
-    const {client}=await d1Fixture(true),manifest=await bundle(),plan=await d1Plan(client,manifest),staged=await d1StartAndStage(client,manifest,plan,'45'),publishCommand=command(plan,staged,'race:publish:replay'),corpusRace=await preparePublishContentImportD1(client as never,authorization,admin,staged.id,publishCommand)
+    const {client}=await d1Fixture(true),manifest=await bundle(),plan=await d1Plan(client,manifest),staged=await d1StartAndStage(client,manifest,plan,'45'),publishCommand=command(plan,staged,'race:publish:replay')
+    await client.execute(sql`INSERT INTO content_lifecycle_journal
+      (id, operation_id, kind, state, payload, created_at, updated_at)
+      VALUES (${crypto.randomUUID()}, ${publishCommand.operationId}, 'content:import:publish', 'committed', NULL, ${fixed}, ${fixed})`)
+    await expect(preparePublishContentImportD1(client, authorization, admin, staged.id, publishCommand))
+      .rejects.toMatchObject({ code: 'integrity' })
+    await client.execute(sql`DELETE FROM content_lifecycle_journal WHERE operation_id = ${publishCommand.operationId}`)
+    let reads = 0
+    const corpusRace = await preparePublishContentImportD1({
+      async execute(query) { reads++; return client.execute(query) },
+      prepare: client.prepare,
+    }, authorization, admin, staged.id, publishCommand)
+    expect(reads).toBe(5)
     const intruderId='99999999-9999-4999-8999-999999999999'
     await client.execute(sql`INSERT INTO content_entries (id,slug,type,title,body,status,visibility,published_at,author,created_at,updated_at,parent_id,menu_order,template_key,excerpt,featured_media,comment_status,ping_status,sticky,format,deleted_at,last_edited_by,type_definition_revision,status_definition_revision) VALUES (${intruderId},'intruder','book','Intruder','','draft','public',NULL,'admin',${fixed},${fixed},NULL,0,NULL,'',NULL,'closed','closed',0,NULL,NULL,'admin',1,1)`)
     await expect(client.batch([...corpusRace.items,client.prepare(sql`INSERT INTO import_test_effects (id) VALUES ('corpus')`)] as [D1BatchItem,...D1BatchItem[]])).rejects.toSatisfy(isD1BatchError)

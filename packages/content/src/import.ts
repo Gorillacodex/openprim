@@ -131,9 +131,45 @@ interface StoredJournalPayload {session:ContentImportSession;batches:readonly {b
 interface JournalRow extends Record<string,unknown>{importId:string;hostSessionId:string;manifestHash:string;planHash:string;state:ContentImportSession['state'];version:number|string;nextSection:string|null;nextOffset:number|string|null;highWaterMark:string|null;payload:unknown}
 interface Receipt {kind:'start'|ContentImportCommandKind;commandHash:string;principalScope:string;session:ContentImportSession}
 function sessionFromRow(row:JournalRow):ContentImportSession{const payload=rowJson(row.payload),stored=plain(payload.session,'journal.session') as unknown as ContentImportSession,staging=plain(stored.staging,'journal.session.staging') as unknown as ContentImportStaging;return Object.freeze({...stored,id:String(row.importId),planHash:String(row.planHash),manifestHash:String(row.manifestHash),state:row.state,journalVersion:String(row.version),nextSection:row.nextSection as ContentImportSection|null,nextOffset:Number(row.nextOffset??0),...(row.highWaterMark===null?{}:{publishedCorpusVersion:String(row.highWaterMark)}),staging:Object.freeze({...staging,hostSessionId:String(row.hostSessionId)})})}
-async function readJournalRow(tx:ContentImportReadDb,sessionId:string):Promise<JournalRow|undefined>{return (await execRows<JournalRow>(tx,sql`SELECT import_id AS "importId",host_session_id AS "hostSessionId",manifest_hash AS "manifestHash",plan_hash AS "planHash",state,version,next_section AS "nextSection",next_offset AS "nextOffset",high_water_mark AS "highWaterMark",payload FROM content_import_journal WHERE import_id=${sessionId}`))[0]}
+const journalColumns = sql`journal.import_id AS "importId", journal.host_session_id AS "hostSessionId",
+  journal.manifest_hash AS "manifestHash", journal.plan_hash AS "planHash", journal.state, journal.version,
+  journal.next_section AS "nextSection", journal.next_offset AS "nextOffset",
+  journal.high_water_mark AS "highWaterMark", journal.payload`
+async function readJournalRow(tx: ContentImportReadDb, sessionId: string): Promise<JournalRow | undefined> {
+  const [row] = await execRows<JournalRow>(tx, sql`SELECT ${journalColumns}
+    FROM content_import_journal AS journal WHERE journal.import_id = ${sessionId}`)
+  return row
+}
 interface ReceiptEvidence {readonly receipt:Receipt;readonly payloadBytes:string}
-async function readReceiptEvidence(tx:ContentImportReadDb,operationId:string):Promise<ReceiptEvidence|undefined>{const row=(await execRows<{payload:unknown}>(tx,sql`SELECT payload FROM content_lifecycle_journal WHERE operation_id=${operationId} AND kind LIKE 'content:import:%' AND state='committed' LIMIT 1`))[0];if(!row)return;const value=rowJson(row.payload);if(typeof value.kind!=='string'||typeof value.commandHash!=='string'||typeof value.principalScope!=='string'||typeof value.session!=='object')fail('integrity','committed import receipt payload is malformed');return Object.freeze({receipt:value as unknown as Receipt,payloadBytes:typeof row.payload==='string'?row.payload:JSON.stringify(row.payload)})}
+function parseReceiptEvidence(payload: unknown): ReceiptEvidence {
+  const value = rowJson(payload)
+  if (typeof value.kind !== 'string' || typeof value.commandHash !== 'string'
+    || typeof value.principalScope !== 'string' || typeof value.session !== 'object') {
+    fail('integrity', 'committed import receipt payload is malformed')
+  }
+  return Object.freeze({
+    receipt: value as unknown as Receipt,
+    payloadBytes: typeof payload === 'string' ? payload : JSON.stringify(payload),
+  })
+}
+async function readReceiptEvidence(tx: ContentImportReadDb, operationId: string): Promise<ReceiptEvidence | undefined> {
+  const [row] = await execRows<{ payload: unknown }>(tx, sql`SELECT payload
+    FROM content_lifecycle_journal
+    WHERE operation_id = ${operationId} AND kind LIKE 'content:import:%' AND state = 'committed' LIMIT 1`)
+  return row ? parseReceiptEvidence(row.payload) : undefined
+}
+async function readPublishEvidence(db: ContentImportD1PreparationDb, sessionId: string, operationId: string) {
+  const [row] = await execRows<JournalRow & { receiptOperationId: string | null; receiptPayload: unknown }>(db, sql`SELECT ${journalColumns},
+    receipt.operation_id AS "receiptOperationId", receipt.payload AS "receiptPayload"
+    FROM (SELECT 1) AS requested
+    LEFT JOIN content_import_journal AS journal ON journal.import_id = ${sessionId}
+    LEFT JOIN content_lifecycle_journal AS receipt ON receipt.operation_id = ${operationId}
+      AND receipt.kind LIKE 'content:import:%' AND receipt.state = 'committed'`)
+  return {
+    journal: row?.importId == null ? undefined : row,
+    receiptEvidence: row?.receiptOperationId == null ? undefined : parseReceiptEvidence(row.receiptPayload),
+  }
+}
 async function readReceipt(tx:ContentImportReadDb,operationId:string):Promise<Receipt|undefined>{return (await readReceiptEvidence(tx,operationId))?.receipt}
 function prepareExactReplayGuard(db:ContentImportD1PreparationDb,operationId:string,kind:'start'|ContentImportCommandKind,evidence:ReceiptEvidence,row:JournalRow,session:ContentImportSession):D1BatchItem{const journalPayloadBytes=typeof row.payload==='string'?row.payload:JSON.stringify(row.payload),section=session.nextSection===null?sql`journal.next_section IS NULL`:sql`journal.next_section=${session.nextSection}`;return db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM content_lifecycle_journal AS receipt JOIN content_import_journal AS journal ON journal.import_id=${session.id} WHERE receipt.operation_id=${operationId} AND receipt.kind=${`content:import:${kind}`} AND receipt.state='committed' AND receipt.payload=${evidence.payloadBytes} AND journal.payload=${journalPayloadBytes} AND journal.host_session_id=${session.staging.hostSessionId} AND journal.plan_hash=${session.planHash} AND journal.manifest_hash=${session.manifestHash} AND journal.state=${session.state} AND journal.version=${Number(session.journalVersion)} AND ${section} AND journal.next_offset=${session.nextOffset} AND journal.high_water_mark IS ${session.publishedCorpusVersion??null}) THEN 1 ELSE json_extract('not-json','$') END AS ok`)}
 async function insertPendingReceipt(tx:ContentTransaction,operationId:string,kind:'start'|ContentImportCommandKind,hash:string,scope:string):Promise<void>{const now=new Date().toISOString(),payload=schemaValue({kind,commandHash:hash,principalScope:scope});await tx.execute(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},${`content:import:${kind}`},'pending',${JSON.stringify(payload)},${now},${now})`)}
@@ -834,9 +870,10 @@ function preparePublishMutation(items:D1BatchItem[],db:ContentImportD1Preparatio
 export async function preparePublishContentImportD1(db:ContentImportD1PreparationDb,authorization:ContentImportAuthorization,principal:ContentPrincipal,sessionIdInput:string,command:ContentImportCommand):Promise<ContentImportD1TerminalContribution>{
   assertD1Scope(command.scope)
   const sessionId=boundedString(sessionIdInput,'sessionId',128),operationId=boundedString(command.operationId,'operationId',256),authInput=authorizationInputFromCommand(command),policy=await assertImportAuthorized(db,authorization,principal,'publish',authInput)
-  if(policy!==command.expectedAuthorizationPolicyVersion)fail('authorization','import scope is unavailable');const commandHash=await canonicalCommandHash('publish',sessionId,principal,command),scope=principalScope(principal),receiptEvidence=await readReceiptEvidence(db,operationId),receipt=receiptEvidence?.receipt
-  if(receipt&&receiptEvidence){if(receipt.kind!=='publish'||receipt.commandHash!==commandHash||receipt.principalScope!==scope||receipt.session.id!==sessionId)fail('conflict','operation id was already used for another import command');const persisted=required(await readJournalRow(db,sessionId),'integrity','committed publish receipt has no import journal');const result=sessionFromRow(persisted);if(JSON.stringify(result)!==JSON.stringify(receipt.session))fail('integrity','committed publish receipt and import journal differ');const guard=prepareExactReplayGuard(db,operationId,'publish',receiptEvidence,persisted,result);return Object.freeze({items:Object.freeze([guard]) as readonly [typeof guard],result})}
-  const row=required(await readJournalRow(db,sessionId),'authorization','import session is unavailable');const session=sessionFromRow(row)
+  if(policy!==command.expectedAuthorizationPolicyVersion)fail('authorization','import scope is unavailable');const commandHash=await canonicalCommandHash('publish',sessionId,principal,command),scope=principalScope(principal)
+  const {journal,receiptEvidence}=await readPublishEvidence(db,sessionId,operationId),receipt=receiptEvidence?.receipt
+  if(receipt&&receiptEvidence){if(receipt.kind!=='publish'||receipt.commandHash!==commandHash||receipt.principalScope!==scope||receipt.session.id!==sessionId)fail('conflict','operation id was already used for another import command');const persisted=required(journal,'integrity','committed publish receipt has no import journal');const result=sessionFromRow(persisted);if(JSON.stringify(result)!==JSON.stringify(receipt.session))fail('integrity','committed publish receipt and import journal differ');const guard=prepareExactReplayGuard(db,operationId,'publish',receiptEvidence,persisted,result);return Object.freeze({items:Object.freeze([guard]) as readonly [typeof guard],result})}
+  const row=required(journal,'authorization','import session is unavailable');const session=sessionFromRow(row)
   if(!sameScope(session.scope,authInput.scope)||!sameAuthority(session.requiredAuthority,authInput.requiredAuthority)||session.authorizationPolicyVersion!==policy)fail('authorization','import session is unavailable');if(session.planHash!==command.expectedPlanHash||session.manifestHash!==command.expectedManifestHash)fail('stale-plan','command plan evidence differs from session');if(session.journalVersion!==command.expectedJournalVersion||session.nextSection!==command.expectedSection||session.nextOffset!==command.expectedOffset||session.state!=='staged'||session.nextSection!==null||session.nextOffset!==0)fail('stale-journal','import is not staged for publication')
   const ledger=d1Ledger(row,session),counts=affectedCounts(ledger),extra=ledger.flatMap(({staged})=>staged.mutations.flatMap((raw)=>{const mutation=parseMutation(raw);return mutation.kind==='type'?normalizeContentTypeDefinition(mutationAfter(mutation.record).definition as ContentTypeDefinition).taxonomies:[]})),snapshot=await readDestinationCorpus(db,session.scope,extra),currentTaxonomyKeys=Object.freeze([...new Set(snapshot.types.flatMap((value)=>normalizeContentTypeDefinition(plain(value,'type').definition as ContentTypeDefinition).taxonomies))].sort()),currentSnapshot=Object.freeze({...snapshot,taxonomyKeys:currentTaxonomyKeys,terms:projectTermsToTaxonomies(snapshot.terms,currentTaxonomyKeys)});if(await hashDestinationCorpus(currentSnapshot)!==session.destinationCorpusVersion)fail('stale-plan','destination corpus changed after staging');const predictedSnapshot=predictPostPublishSnapshot(snapshot,ledger,session),predicted=await hashDestinationCorpus(predictedSnapshot),result:ContentImportSession=Object.freeze({...session,state:'published',publishedCorpusVersion:predicted,journalVersion:String(Number(session.journalVersion)+1),nextSection:null,nextOffset:0})
   const payload=rowJson(row.payload),storedPayload=JSON.stringify(schemaValue(payload)),nextPayload=JSON.stringify(schemaValue({...payload,session:result})),committedPayload=JSON.stringify(schemaValue({kind:'publish',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
