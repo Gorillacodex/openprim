@@ -1,0 +1,7 @@
+# Content transfer revision metadata
+
+Full native content revisions contain the canonical boolean `passwordProtected` marker. Native transfer must preserve this bit in full revision snapshots and in internal destination before-images for planning, rollback, and reversal. The marker carries only historical state. It grants no authority and import never creates, changes, or restores a password credential from it. Export entry projections keep excluding current password state and credential records.
+
+The structural password-key guard continues to reject password and credential keys recursively. Its single metadata exception is the exact case-sensitive key `passwordProtected` with a boolean value. An alternate spelling, string, number, object, or null under that key remains invalid. Other password and credential keys, including nested keys, remain invalid. No SQL query reads credential hashes into either interchange or before-images.
+
+Retain exact revision IDs, sequences, editable preimages, and existing marker values on round-trip. Preserve linked fields and existing transaction and authorization seams. Apply the same structural rule when canonicalizing callback and D1 import evidence.
