@@ -356,7 +356,7 @@ function optionsRevisionJson(key: string, revision: number) {
     WHERE v.options_key = ${key} AND v.revision = ${revision} AND ${optionsSessionIsVisible(sql`v.host_session_id`)})`
 }
 
-async function readOptionsRevisionD1(db: D1OptionsDb, key: string, revision: number, canonicalHash: string) {
+async function readOptionsRevisionD1(db: D1OptionsReader, key: string, revision: number, canonicalHash: string) {
   const query = optionsRevisionJson(key, revision)
   const [result] = await db.execute<{ snapshot: string | null }>(sql`SELECT ${query} AS snapshot`)
   if (!result?.snapshot) throw new FieldsLifecycleError('integrity', 'immutable options revision is unavailable')
@@ -368,7 +368,7 @@ async function readOptionsRevisionD1(db: D1OptionsDb, key: string, revision: num
   return { definition, matches: sql`${query} = ${result.snapshot}` }
 }
 
-async function readCurrentOptionsRevisionD1(db: D1OptionsDb, row: OptionsRow) {
+async function readCurrentOptionsRevisionD1(db: D1OptionsReader, row: OptionsRow) {
   const revision = Number(row.currentRevision)
   if (!optionsVersion(revision) || await fieldsRequestHash(parseOptionsDefinition(row.definition)) !== row.canonicalHash) {
     throw new FieldsLifecycleError('integrity', 'current options page does not match its immutable revision')
@@ -857,4 +857,10 @@ export const __optionsLifecycleInternals = Object.freeze({
   readDbPage,
   mergePages,
   optionsCorpus,
+  readCurrentOptionsD1,
+  readCurrentOptionsRevisionD1,
+  readOptionsHierarchyD1,
+  readOptionsRevisionD1,
+  optionsNoForeignChildren,
+  optionsSessionIsVisible,
 })

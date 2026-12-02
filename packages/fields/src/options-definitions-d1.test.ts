@@ -4,14 +4,19 @@ import { Miniflare } from 'miniflare'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   defineOptionsPage,
+  exportOptionsPageBackup,
   prepareApplyOptionsPageDeactivationD1,
   prepareCreateOptionsPageD1,
+  prepareRestoreOptionsPageBackupD1,
   prepareUpdateOptionsPageD1,
+  previewOptionsPageBackupRestoreD1,
   previewOptionsPageDeactivationD1,
   resolveOptionsPages,
   type D1OptionsPageDeactivationInput,
   type D1OptionsPageMutationInput,
+  type D1OptionsPageBackupRestoreInput,
   type FieldsBackupManifest,
+  type FieldsBackupSnapshot,
   type FieldsContext,
   type OptionsPageDefinition,
 } from './index.js'
@@ -314,5 +319,105 @@ describe('native Options Page deactivation', () => {
     await db.batch(replay.items)
     expect(replay.result).toEqual(ready.result)
     expect(await db.execute(sql`SELECT * FROM test_effects ORDER BY kind`)).toEqual(events)
+  })
+
+  it('restores a verified Options backup with the original revision and autosave metadata', async () => {
+    const db = await fixture()
+    await seed(db)
+    const stamp = '2026-12-02T05:00:00.000Z'
+    const group = {
+      key: 'fields', title: 'Fields', active: true,
+      location: [[{ parameter: 'entityType', operator: 'eq', value: 'options' }]],
+      fields: [
+        { key: 'title', name: 'title', label: 'Title', type: 'text', settings: {} },
+        { key: 'profile', name: 'profile', label: 'Profile', type: 'group', settings: {
+          fields: [{ key: 'label', name: 'label', label: 'Label', type: 'text', settings: {} }],
+        } },
+      ],
+    }
+    const groupHash = await fieldsRequestHash(group)
+    await db.execute(sql`INSERT INTO field_definition_versions (group_key, revision, canonical_hash, definition, origin, created_at)
+      VALUES ('fields', 1, ${groupHash}, ${JSON.stringify(group)}, 'db', ${stamp})`)
+    await seedOptionsValues(db)
+    await db.execute(sql`UPDATE field_value_nodes SET path = '/f:title' WHERE node_id = 'site-value'`)
+    await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+      field_key, path, parent_node_id, node_kind, ordinal, value_text, created_at, updated_at) VALUES
+      ('site-profile', 'options', 'site', 'fields', 1, 'profile', '/f:profile', NULL, 'group', 1, NULL, ${stamp}, ${stamp}),
+      ('site-profile-label', 'options', 'site', 'fields', 1, 'label', '/f:profile/f:label', 'site-profile', 'leaf', 0, 'Nested', ${stamp}, ${stamp})`)
+    await db.execute(sql`INSERT INTO field_revisions (id, entity_type, entity_id, parent_revision_id, parent_autosave_id,
+      kind, retention_class, definition_versions, "values", created_at, created_by, source_version) VALUES
+      ('site-auto', 'options', 'site', 'parent-1', 'previous-auto', 'autosave', 'short', '{"fields":1}',
+      '{"fields":{"title":"Draft","profile":{"label":"Earlier"}}}', ${stamp}, 'editor', 'draft-v1')`)
+    const data = JSON.stringify(await exportOptionsPageBackup(db, 'site', context))
+    await db.execute(sql`CREATE TABLE restore_backup (id TEXT PRIMARY KEY, page TEXT NOT NULL, manifest TEXT NOT NULL, payload TEXT NOT NULL)`)
+    await db.execute(sql`CREATE TABLE restore_effects (kind TEXT PRIMARY KEY, event TEXT NOT NULL)`)
+    const impact = await previewOptionsPageDeactivationD1(db, 'site', 1, context)
+    const strategy = { kind: 'purge', backupId: 'restore-a' } as const
+    const manifest: FieldsBackupManifest = {
+      id: strategy.backupId, scopeHash: await fieldsRequestHash({ definitionKind: 'optionsPage', definitionKey: 'site', strategy,
+        authorizationPolicyVersion: 'v1', corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+        previewToken: impact.token, affectedCounts: impact.affectedCounts }),
+      corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash, itemCounts: impact.affectedCounts,
+      byteCount: new TextEncoder().encode(data).byteLength, immutable: true,
+    }
+    await db.execute(sql`INSERT INTO restore_backup VALUES (${manifest.id}, 'site', ${JSON.stringify(manifest)}, ${data})`)
+    const purge = await prepareApplyOptionsPageDeactivationD1(db, 'site', impact.token, strategy, context, {
+      ...input('purge-for-restore'),
+      destructive: {
+        prepareBackup: async prepare => ({ manifest, items: [prepare.prepare(sql`SELECT 1 FROM restore_backup WHERE id = ${manifest.id}`)] }),
+        prepareAudit: prepare => [prepare.prepare(sql`SELECT 1`)],
+        prepareOutbox: prepare => [prepare.prepare(sql`SELECT 1`)],
+      },
+    })
+    await db.batch(purge.items)
+
+    let failOutbox = false
+    const deps: D1OptionsPageBackupRestoreInput = {
+      ...input('restore-page'),
+      async readBackup(reader, key, id) {
+        const [row] = await reader.execute<{ manifest: string; payload: string }>(sql`SELECT manifest, payload FROM restore_backup WHERE id = ${id} AND page = ${key}`)
+        if (!row) throw new Error('unavailable')
+        return { manifest: JSON.parse(row.manifest), payload: JSON.parse(row.payload) } as FieldsBackupSnapshot
+      },
+      prepareAudit: (prepare, event) => [prepare.prepare(sql`INSERT INTO restore_effects VALUES ('audit', ${JSON.stringify(event)})`)],
+      prepareOutbox: (prepare, event) => [failOutbox ? prepare.prepare(sql`SELECT json_extract('late failure', '$')`)
+        : prepare.prepare(sql`INSERT INTO restore_effects VALUES ('outbox', ${JSON.stringify(event)})`)],
+    }
+    const preview = await previewOptionsPageBackupRestoreD1(db, 'site', manifest.id, context, deps)
+    expect(preview).toMatchObject({ manifestId: manifest.id, restoredCounts: { optionsDefinitions: 1, values: 1, revisions: 2 } })
+    await expect(previewOptionsPageBackupRestoreD1(db, 'other', manifest.id, context, deps)).rejects.toMatchObject({ code: 'backup-invalid' })
+    const deniedLookup = vi.fn(deps.readBackup)
+    await expect(previewOptionsPageBackupRestoreD1(db, 'site', manifest.id, { ...context,
+      authorization: { ...context.authorization!, assert: () => { throw new Error('denied') } },
+    }, { readBackup: deniedLookup })).rejects.toMatchObject({ code: 'access-denied' })
+    expect(deniedLookup).not.toHaveBeenCalled()
+    await expect(previewOptionsPageBackupRestoreD1(db, 'site', manifest.id, context,
+      { ...deps, codePages: [defineOptionsPage(definition)] })).rejects.toMatchObject({ code: 'validation' })
+    await expect(previewOptionsPageBackupRestoreD1(db, 'site', manifest.id, context,
+      { ...deps, codePages: [defineOptionsPage({ ...definition, key: 'sibling' })] })).rejects.toMatchObject({ code: 'validation' })
+    await expect(prepareRestoreOptionsPageBackupD1(db, 'site', manifest.id, 'a'.repeat(64), context, deps))
+      .rejects.toMatchObject({ code: 'corpus-drift' })
+    const plan = () => prepareRestoreOptionsPageBackupD1(db, 'site', manifest.id, preview.destinationCorpusHash, context, deps)
+    const stale = await plan()
+    await db.execute(sql`UPDATE restore_backup SET payload = ${`${data} `} WHERE id = ${manifest.id}`)
+    await expect(db.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE restore_backup SET payload = ${data} WHERE id = ${manifest.id}`)
+    failOutbox = true
+    const rollback = await plan()
+    await expect(db.batch(rollback.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT kind FROM restore_effects`)).toEqual([])
+    expect(await resolveOptionsPages(db)).toMatchObject([{ version: 2, active: false }])
+
+    failOutbox = false
+    const restore = await plan()
+    await db.batch(restore.items)
+    expect(await resolveOptionsPages(db)).toMatchObject([{ version: 3, active: true }])
+    expect(await exportOptionsPageBackup(db, 'site', context)).toEqual(JSON.parse(data))
+    const replay = await plan()
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(restore.result)
+    expect(await db.execute(sql`SELECT kind FROM restore_effects ORDER BY kind`)).toEqual([{ kind: 'audit' }, { kind: 'outbox' }])
+    await db.execute(sql`UPDATE authority SET active = 0`)
+    await expect(db.batch(replay.items)).rejects.toSatisfy(isD1BatchError)
   })
 })

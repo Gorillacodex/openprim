@@ -186,7 +186,7 @@ export function principalScope(context: AuthorizedFieldsContext): string {
 export async function fieldsRequestHash(value: unknown): Promise<string> { return canonicalFieldsMigrationHash(value) }
 
 export async function readFieldsReceipt<T extends FieldStorageValue = FieldStorageValue>(db: FieldsLifecycleReader, operationId: string): Promise<FieldsOperationReceipt<T> | null> {
-  const rows = lifecycleRows<ReceiptRow>(await db.execute(sql`SELECT kind, principal_scope AS "principalScope", request_hash AS "requestHash", result
+  const rows = lifecycleRows<ReceiptRow>(await db.execute(sql`SELECT kind, principal_scope AS "principalScope", request_hash AS "requestHash", result, created_at AS "createdAt"
     FROM fields_operation_receipts WHERE operation_id = ${operationId}`))
   const row = rows[0]
   if (!row) return null
@@ -1597,6 +1597,18 @@ export interface FieldsBackupPayload {
   readonly revisions?: readonly FieldsBackupRevisionSnapshot[]
 }
 
+export interface D1OptionsPageBackupRestoreSource {
+  readonly codePages?: readonly CodeOptionsPage[]
+  readBackup(db: Pick<D1Client, 'execute'>, pageKey: string, backupId: string): Promise<FieldsBackupSnapshot>
+}
+export interface D1OptionsPageBackupRestoreInput extends D1OptionsPageBackupRestoreSource {
+  readonly operationId: string
+  prepareAuthority(db: Pick<D1Client, 'prepare'>, pageKey: string, policyVersion: string): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  prepareAudit(db: Pick<D1Client, 'prepare'>, event: FieldsBackupRestoreEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsBackupRestoreEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+}
+export type D1OptionsPageBackupRestorePreview = Omit<FieldsBackupRestoreResult, 'operationId'>
+
 function backupString(value: unknown, field: string, max = 512): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > max) throw new FieldsLifecycleError('backup-invalid', `${field} must be a bounded non-empty string`)
   return value
@@ -1777,6 +1789,26 @@ function restoredPayloadCounts(payload: FieldsBackupPayload): Readonly<Record<st
     revisions: payload.revisions?.length ?? 0,
   })
 }
+async function encodeRestoredValueSnapshot(
+  item: FieldsBackupValueSnapshot,
+  definition: FieldGroup,
+  definitionRevision: number,
+  context: FieldsContext,
+): Promise<readonly FieldValueNodeRow[]> {
+  if (fieldsContainPrivateCredential(definition.fields, context)) {
+    throw new FieldsLifecycleError('capability-unavailable', 'restoring current password-bearing values requires a private credential restore adapter')
+  }
+  const blocksModule = await import('./blocks.js')
+  const values = await blocksModule.__fieldBlockLifecycleInternals.validateBlockFieldMap(definition.fields, item.values, context, `backup.values.${definition.key}`)
+  const ids = new Map<string,string>()
+  return encodeFieldValueNodes(definition, values, {
+    entityType: item.ref.entityType,
+    entityId: item.ref.entityId,
+    definitionRevision,
+    nodeIdForPath: (path) => { let id=ids.get(path); if(!id){id=crypto.randomUUID();ids.set(path,id)} return id },
+    ...(context.cloneResolver ? { cloneResolver: { resolve: (field) => context.cloneResolver!.resolve(field) } } : {}),
+  })
+}
 async function writeRestoredValueSnapshot(
   tx: FieldsTransaction,
   item: FieldsBackupValueSnapshot,
@@ -1784,19 +1816,7 @@ async function writeRestoredValueSnapshot(
   definitionRevision: number,
   context: FieldsContext,
 ): Promise<void> {
-  if (fieldsContainPrivateCredential(definition.fields, context)) {
-    throw new FieldsLifecycleError('capability-unavailable', 'restoring current password-bearing values requires a private credential restore adapter')
-  }
-  const blocksModule = await import('./blocks.js')
-  const values = await blocksModule.__fieldBlockLifecycleInternals.validateBlockFieldMap(definition.fields, item.values, context, `backup.values.${definition.key}`)
-  const ids = new Map<string,string>()
-  const rows = encodeFieldValueNodes(definition, values, {
-    entityType: item.ref.entityType,
-    entityId: item.ref.entityId,
-    definitionRevision,
-    nodeIdForPath: (path) => { let id=ids.get(path); if(!id){id=crypto.randomUUID();ids.set(path,id)} return id },
-    ...(context.cloneResolver ? { cloneResolver: { resolve: (field) => context.cloneResolver!.resolve(field) } } : {}),
-  })
+  const rows = await encodeRestoredValueSnapshot(item, definition, definitionRevision, context)
   await tx.execute(sql`DELETE FROM field_value_nodes WHERE entity_type=${item.ref.entityType} AND entity_id=${item.ref.entityId} AND group_key=${item.groupKey}`)
   for (const row of rows) await tx.execute(sql`
     INSERT INTO field_value_nodes
@@ -1819,6 +1839,218 @@ async function requireRestoredDefinitionVersions(
       catch { throw new FieldsLifecycleError('backup-invalid', `restored snapshot references missing field definition ${groupKey}@${revision}`) }
     }
   }
+}
+
+async function readOptionsRestoreSource(db: Pick<D1Client, 'execute'>, key: string, backupId: string, context: FieldsContext,
+  source: D1OptionsPageBackupRestoreSource) {
+  if (typeof key !== 'string' || !/^[a-z][a-z0-9_-]{0,127}$/.test(key)) {
+    throw new FieldsLifecycleError('validation', 'options page key must be normalized', 'pageKey')
+  }
+  backupString(backupId, 'backupId')
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-options-definition', entityId: key })
+  await assertFieldsAuthorized(context, 'write', { entityType: 'options', entityId: key })
+  const { policyVersion } = await assertDefinitionMigration(context, ['options'])
+  const { defineOptionsPage, __optionsLifecycleInternals: options } = await import('./options.js')
+  const codePages = (source.codePages ?? []).map(defineOptionsPage)
+  if (codePages.some(page => page.key === key)) throw new FieldsLifecycleError('validation', 'effective key is owned by code', key)
+  const current = await options.readCurrentOptionsD1(db, key, authorized)
+  if (current) await options.readCurrentOptionsRevisionD1(db, current.row)
+
+  let snapshot: FieldsBackupSnapshot
+  try { snapshot = await source.readBackup(db, key, backupId) }
+  catch (error) {
+    if (error instanceof FieldsLifecycleError && error.code === 'capability-unavailable') throw error
+    throw new FieldsLifecycleError('backup-invalid', 'options backup is unavailable')
+  }
+  const manifest = snapshot?.manifest
+  const counts = manifest?.itemCounts
+  if (manifest?.id !== backupId || manifest.immutable !== true || !counts || Object.keys(counts).length !== 2 ||
+      !Number.isSafeInteger(counts.values) || counts.values! < 0 || !Number.isSafeInteger(counts.revisions) || counts.revisions! < 0 ||
+      !Number.isSafeInteger(manifest.byteCount) || manifest.byteCount < 1 || manifest.byteCount > 900_000 ||
+      groupD1Encoder.encode(JSON.stringify(snapshot.payload)).byteLength !== manifest.byteCount) {
+    throw new FieldsLifecycleError('backup-invalid', 'options backup manifest is malformed')
+  }
+  const verified: FieldsBackupManifest = Object.freeze({
+    id: backupId, scopeHash: backupString(manifest.scopeHash, 'scopeHash'),
+    corpusVersion: backupString(manifest.corpusVersion, 'corpusVersion'), corpusHash: backupString(manifest.corpusHash, 'corpusHash'),
+    itemCounts: Object.freeze({ values: counts.values!, revisions: counts.revisions! }), byteCount: manifest.byteCount, immutable: true,
+  })
+  const payload = await parseFieldsBackupPayload(snapshot.payload)
+  const [page] = payload.optionsDefinitions ?? []
+  if (payload.optionsDefinitions?.length !== 1 || page?.key !== key || payload.groupDefinitions || payload.blockDefinitions ||
+      payload.blockDocuments || payload.reusableBlocks || (payload.revisions?.length ?? 0) !== counts.revisions ||
+      [...(payload.values ?? []), ...(payload.revisions ?? [])].some(({ ref }) => ref.entityType !== 'options' || ref.entityId !== key)) {
+    throw new FieldsLifecycleError('backup-invalid', 'backup does not contain exactly the requested Options Page corpus')
+  }
+  assertPrincipalCapability(authorized, page.definition.manageCapability)
+  return { authorized, policyVersion, manifest: verified, payload, page, current, codePages, options }
+}
+
+async function resolveOptionsRestoreDestination(db: Pick<D1Client, 'execute'>, source: Awaited<ReturnType<typeof readOptionsRestoreSource>>) {
+  const { current, page, payload, options, codePages } = source
+  const { key, definition, active } = page
+  const hierarchy = await options.readOptionsHierarchyD1(db)
+  const live = hierarchy.rows.find(row => row.key === key)
+  if (JSON.stringify(live ?? null) !== JSON.stringify(current?.row ?? null)) {
+    throw new FieldsLifecycleError('corpus-drift', 'options destination changed during preparation')
+  }
+  const version = (current?.page.version ?? 0) + 1
+  const revision = Number(current?.row.currentRevision ?? 0) + 1
+  if (!Number.isSafeInteger(version) || version < 1 || !Number.isSafeInteger(revision) || revision < 1) {
+    throw new FieldsLifecycleError('validation', 'options definition capacity reached')
+  }
+  const canonicalHash = await fieldsRequestHash(definition)
+  const next = { key, origin: 'db' as const, version, active, currentRevision: revision, canonicalHash,
+    definition: JSON.stringify(definition), shadowedDbVersion: null }
+  options.mergePages([...hierarchy.rows.filter(row => row.key !== key), next], codePages)
+
+  const [ownership] = await db.execute<{ safe: number }>(sql`SELECT ${options.optionsNoForeignChildren(key)} AND NOT EXISTS (
+    SELECT 1 FROM field_value_nodes n WHERE n.entity_type = 'options' AND n.entity_id = ${key}
+      AND NOT ${options.optionsSessionIsVisible(sql`n.host_session_id`)}
+  ) AND NOT EXISTS (SELECT 1 FROM field_options_definitions p WHERE p.key = ${key}
+    AND NOT ${options.optionsSessionIsVisible(sql`p.host_session_id`)}) AS safe`)
+  if (ownership?.safe !== 1) throw new FieldsLifecycleError('corpus-drift', 'options destination has staged or externally referenced state')
+  const destination = await fieldsBackupDestinationState(db, payload)
+  const revisions = lifecycleRecord(destination, 'options restore destination').revisions as readonly Record<string, unknown>[]
+  if (revisions.some(row => row.current !== null)) throw new FieldsLifecycleError('corpus-drift', 'backup revision already exists at destination')
+  return { next, destinationCorpusHash: await fieldsRequestHash(destination) }
+}
+
+/** Preview an authorized, one-page Options backup restore on native D1. */
+export async function previewOptionsPageBackupRestoreD1(db: Pick<D1Client, 'execute'>, pageKey: string, backupId: string,
+  context: FieldsContext, input: D1OptionsPageBackupRestoreSource): Promise<D1OptionsPageBackupRestorePreview> {
+  const source = await readOptionsRestoreSource(db, pageKey, backupId, context, input)
+  const { destinationCorpusHash } = await resolveOptionsRestoreDestination(db, source)
+  return Object.freeze({ manifestId: backupId, destinationCorpusHash, restoredCounts: restoredPayloadCounts(source.payload) })
+}
+
+function insertOptionsRestoreRows(table: string, columns: readonly string[], rows: readonly (readonly unknown[])[]): SQL {
+  const named = rows.map(row => Object.fromEntries(columns.map((name, index) => [name, row[index]])))
+  return sql`INSERT INTO ${sql.identifier(table)} (${sql.join(columns.map(name => sql.identifier(name)), sql`, `)}) ${groupD1ExpectedRows(named, columns)}`
+}
+
+async function optionsRestoreDataD1(db: Pick<D1Client, 'execute'>, payload: FieldsBackupPayload, context: FieldsContext): Promise<readonly SQL[]> {
+  const writes: SQL[] = []
+  const nodes: FieldValueNodeRow[] = []
+  const now = new Date().toISOString()
+  for (const item of payload.values ?? []) {
+    const pinned = await resolveFieldDefinitionVersion(db, item.groupKey, item.definitionRevision).catch(() => {
+      throw new FieldsLifecycleError('backup-invalid', 'options backup current value definition is unavailable')
+    })
+    nodes.push(...await encodeRestoredValueSnapshot(item, pinned.definition, item.definitionRevision, context))
+    writes.push(sql`DELETE FROM field_value_nodes WHERE entity_type = 'options' AND entity_id = ${item.ref.entityId} AND group_key = ${item.groupKey}`)
+  }
+  if (nodes.length > 0) {
+    writes.push(insertOptionsRestoreRows('field_value_nodes', [
+      'node_id', 'entity_type', 'entity_id', 'group_key', 'definition_revision', 'field_key', 'path', 'parent_node_id', 'row_id',
+      'layout_key', 'node_kind', 'ordinal', 'is_null', 'value_text', 'value_number', 'value_boolean', 'value_date_time',
+      'value_ref', 'value_json', 'created_at', 'updated_at',
+    ], nodes.map(row => [row.nodeId, row.entityType, row.entityId, row.groupKey, row.definitionRevision, row.fieldKey, row.path,
+      row.parentNodeId, row.rowId, row.layoutKey, row.nodeKind, row.ordinal, row.isNull, row.valueText, row.valueNumber,
+      row.valueBoolean, row.valueDateTime, row.valueRef, row.valueJson, now, now])))
+  }
+  const revisions = payload.revisions ?? []
+  if (revisions.length > 0) {
+    const blocks = await import('./blocks.js')
+    const blockRegistry = revisions.some(item => item.blockDocument !== undefined) ? await blocks.resolveFieldBlocks(db) : undefined
+    const reusable = blocks.createReusableBlockResolver(db)
+    for (const item of revisions) {
+      await requireRestoredDefinitionVersions(db, item.definitionVersions)
+      if (item.blockDocument !== undefined && blockRegistry) {
+        await blocks.validateBlockDocument(item.blockDocument as unknown as import('./blocks.js').BlockDocument,
+          blockRegistry, reusable, context, blocks.DEFAULT_BLOCK_POLICY)
+      }
+    }
+    writes.push(insertOptionsRestoreRows('field_revisions', [
+      'id', 'entity_type', 'entity_id', 'parent_revision_id', 'parent_autosave_id', 'kind', 'retention_class',
+      'definition_versions', 'values', 'block_document', 'created_at', 'created_by', 'source_version',
+    ], revisions.map(item => [item.id, item.ref.entityType, item.ref.entityId, item.parentRevisionId, item.parentAutosaveId ?? null,
+      item.kind, item.retentionClass ?? null, JSON.stringify(item.definitionVersions), JSON.stringify(item.values),
+      item.blockDocument === undefined ? null : JSON.stringify(item.blockDocument), item.createdAt, item.createdBy, item.sourceVersion])))
+  }
+  return writes
+}
+
+/** Prepare a verified Options Page restore for atomically composing with its host effects. */
+export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'execute' | 'prepare'>, pageKey: string, backupId: string,
+  destinationCorpusHash: string, context: FieldsContext, input: D1OptionsPageBackupRestoreInput): Promise<D1PreparedContribution<FieldsBackupRestoreResult>> {
+  const operationId = backupString(input.operationId, 'operationId', 256)
+  if (!/^[a-f0-9]{64}$/.test(destinationCorpusHash)) throw new FieldsLifecycleError('validation', 'invalid options restore destination hash')
+  const observations = new Map<string, { rows: readonly Record<string, unknown>[]; guard: SQL }>()
+  const reader: Pick<D1Client, 'execute'> = Object.freeze({
+    async execute<Row extends Record<string, unknown>>(query: SQLWrapper): Promise<readonly Row[]> {
+      const compiled = groupD1Dialect.sqlToQuery(query.getSQL())
+      const identity = JSON.stringify([compiled.sql, compiled.params])
+      const cached = observations.get(identity)
+      if (cached) return cached.rows as readonly Row[]
+      if (observations.size >= 24) throw new FieldsLifecycleError('capability-unavailable', 'options restore exceeds the D1 query limit')
+      assertGroupD1StatementBounds(query)
+      const rows = await db.execute<Row>(query)
+      const guard = exactGroupRows(query, rows)
+      assertGroupD1StatementBounds(guard)
+      observations.set(identity, { rows, guard })
+      return rows
+    },
+  })
+  const readBackup: D1OptionsPageBackupRestoreSource['readBackup'] = async (source, key, id) => {
+    const before = observations.size
+    const snapshot = await input.readBackup(source, key, id)
+    if (observations.size === before) throw new FieldsLifecycleError('backup-invalid', 'an exact backup row read is required')
+    return snapshot
+  }
+  const source = await readOptionsRestoreSource(reader, pageKey, backupId, context, { ...input, readBackup })
+  const { manifest, payload, authorized, policyVersion, current } = source
+  const kind = 'fields:d1-restore-options-backup'
+  const requestHash = await fieldsRequestHash({ pageKey, manifest, payload, destinationCorpusHash })
+  const restoredCounts = restoredPayloadCounts(payload)
+  const result = Object.freeze({ operationId, manifestId: backupId, destinationCorpusHash, restoredCounts })
+  const prepare = Object.freeze({ prepare: db.prepare.bind(db) })
+  const authority = await input.prepareAuthority(prepare, pageKey, policyVersion)
+  if (!Array.isArray(authority) || authority.length === 0) throw new FieldsLifecycleError('capability-unavailable', 'options restore requires prepared authority')
+  const receipt = await readFieldsReceipt(reader, operationId)
+  const contribution = (writes: readonly SQL[], effects: readonly D1BatchItem[] = []): D1PreparedContribution<FieldsBackupRestoreResult> => {
+    if (observations.size * 2 + authority.length + effects.length + writes.length > 50) {
+      throw new FieldsLifecycleError('capability-unavailable', 'options restore exceeds the D1 query limit')
+    }
+    for (const write of writes) assertGroupD1StatementBounds(write)
+    const statements = [...observations.values()].map(({ guard }) => db.prepare(guard))
+    const first = statements.shift()!
+    return Object.freeze({ items: Object.freeze([first, ...statements, ...authority, ...writes.map(write => db.prepare(write)), ...effects] as const), result })
+  }
+  if (receipt) {
+    assertReceiptReplay(receipt, { kind, context: authorized, requestHash })
+    const stored = lifecycleRecord(receipt.result, 'options restore receipt')
+    const revision = Number(stored.revision)
+    const canonicalHash = await fieldsRequestHash(source.page.definition)
+    if (!current || !Number.isSafeInteger(revision) || revision < 1 || stored.canonicalHash !== canonicalHash ||
+        await fieldsRequestHash(stored.result) !== await fieldsRequestHash(result)) {
+      throw new FieldsLifecycleError('integrity', 'committed options restore receipt is unavailable')
+    }
+    await source.options.readOptionsRevisionD1(reader, pageKey, revision, canonicalHash)
+    return contribution([])
+  }
+
+  const destination = await resolveOptionsRestoreDestination(reader, source)
+  if (destination.destinationCorpusHash !== destinationCorpusHash) throw new FieldsLifecycleError('corpus-drift', 'backup restore destination changed')
+  const { next } = destination
+  const now = new Date().toISOString()
+  const definition = current ? sql`UPDATE field_options_definitions SET origin = 'db', version = ${next.version}, active = ${next.active},
+    current_revision = ${next.currentRevision}, canonical_hash = ${next.canonicalHash}, definition = ${next.definition},
+    shadowed_db_version = NULL, host_session_id = NULL, updated_at = ${now} WHERE key = ${pageKey} AND version = ${current.page.version}`
+    : sql`INSERT INTO field_options_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at)
+      VALUES (${pageKey},'db',1,${next.active},1,${next.canonicalHash},${next.definition},${now},${now})`
+  const immutable = sql`INSERT INTO field_options_definition_versions (options_key,revision,canonical_hash,definition,origin,created_at)
+    VALUES (${pageKey},${next.currentRevision},${next.canonicalHash},${next.definition},'db',${now})`
+  const data = await optionsRestoreDataD1(reader, payload, context)
+  const event: FieldsBackupRestoreEvent = Object.freeze({ kind: 'backupRestored', operationId, principalId: authorized.principal.id,
+    authorizationPolicyVersion: policyVersion, manifest, destinationCorpusHash, restoredCounts })
+  const [audit, outbox] = await Promise.all([input.prepareAudit(prepare, event), input.prepareOutbox(prepare, event)])
+  if (!Array.isArray(audit) || audit.length === 0 || !Array.isArray(outbox) || outbox.length === 0) {
+    throw new FieldsLifecycleError('capability-unavailable', 'options restore requires prepared audit and outbox')
+  }
+  const writeReceipt = fieldsReceiptWrite({ operationId, kind, context: authorized, requestHash,
+    result: freezeStorage({ result, revision: next.currentRevision, canonicalHash: next.canonicalHash }) })
+  return contribution([immutable, definition, d1AssertPreviousChanges(1).getSQL(), ...data, writeReceipt], [...audit, ...outbox])
 }
 
 export async function restoreFieldsBackup(

@@ -54,6 +54,7 @@ describe('public surface', () => {
       'FieldsLifecycleError', 'defineFinalFieldGroup', 'resolveFinalFieldGroups', 'createFieldGroup',
       'previewFieldGroupChange', 'applyFieldGroupChange', 'previewFieldsCodeReconciliation',
       'applyFieldsCodeReconciliation', 'fieldsBackupDestinationHash', 'restoreFieldsBackup',
+      'previewOptionsPageBackupRestoreD1', 'prepareRestoreOptionsPageBackupD1',
       'FieldsImportError', 'isFieldsImportError', 'parseFieldsImport', 'planFieldsImport',
       'startFieldsImport', 'resumeFieldsImport', 'publishFieldsImport', 'rollbackFieldsImport',
       'planPublishedFieldsImportReverse', 'reversePublishedFieldsImport',
