@@ -1198,44 +1198,236 @@ function d1StagedNodeBeforePredicate(staged:readonly {item:StagedItem}[]):SQLWra
   return d1ExactJsonSet(expected,sql`SELECT json_object('createdAt',created_at,'definitionRevision',definition_revision,'entityId',entity_id,'entityType',entity_type,'fieldKey',field_key,'groupKey',group_key,'hostSessionId',host_session_id,'isNull',is_null,'layoutKey',layout_key,'legacySourceHash',legacy_source_hash,'legacySourceIds',CASE WHEN legacy_source_ids IS NULL THEN NULL ELSE json(legacy_source_ids) END,'nodeId',node_id,'nodeKind',node_kind,'ordinal',ordinal,'parentNodeId',parent_node_id,'path',path,'rowId',row_id,'updatedAt',updated_at,'valueBoolean',value_boolean,'valueDateTime',value_date_time,'valueJson',CASE WHEN value_json IS NULL THEN NULL ELSE json(value_json) END,'valueNumber',value_number,'valueRef',value_ref,'valueText',value_text) FROM field_value_nodes WHERE ${where}`)
 }
 
-async function preparePublishedStagedItems(db:FieldsImportD1PreparationDb,plan:FieldsImportPlan,journal:FieldsImportJournal,staged:readonly {section:FieldsImportSection;ordinal:number;item:StagedItem}[],principalId:string):Promise<readonly D1BatchItem[]>{
-  const items:D1BatchItem[]=[],sessionId=journal.staging.hostSessionId,guard=(expected=1)=>items.push(db.prepare(d1AssertPreviousChanges(expected))),push=(statement:SQLWrapper,expected=1)=>{items.push(db.prepare(statement));guard(expected)}
-  for(const {item} of inFieldsPublicationOrder(staged)){
-    if(item.action==='skip')continue
-    const after=plain(item.after,'staged.after'),now=new Date().toISOString()
-    if(item.kind==='groupVersion'){push(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${boundedString(after.groupKey,'staged.groupVersion.groupKey',128)},${positive(after.revision,'staged.groupVersion.revision')},${boundedString(after.canonicalHash,'staged.groupVersion.canonicalHash',128)},${JSON.stringify(after.definition)},'import',${sessionId},${dateString(after.createdAt,'staged.groupVersion.createdAt')})`);continue}
-    if(item.kind==='blockVersion'){push(sql`INSERT INTO field_block_definition_versions (block_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${boundedString(after.blockKey,'staged.blockVersion.blockKey',128)},${positive(after.revision,'staged.blockVersion.revision')},${boundedString(after.canonicalHash,'staged.blockVersion.canonicalHash',128)},${JSON.stringify(after.definition)},'import',${sessionId},${dateString(after.createdAt,'staged.blockVersion.createdAt')})`);continue}
-    if(item.kind==='groupCurrent'||item.kind==='blockCurrent'){
-      const definition=item.kind==='groupCurrent'?after.definition as FieldGroup:__fieldBlockLifecycleInternals.normalizeDefinition(after.definition as never),active=item.kind==='groupCurrent'?(definition as FieldGroup).active:true,key=definition.key,currentRevision=positive(after.currentRevision,'staged.current.currentRevision'),canonicalHash=item.kind==='groupCurrent'?await canonicalFieldGroupHash(definition as FieldGroup):await fieldsRequestHash(definition),table=item.kind==='groupCurrent'?'field_group_definitions':'field_block_definitions',before=item.before===null?null:plain(item.before,'staged.before')
-      if(item.action==='shadow'){push(sql.raw(`UPDATE ${table} SET version=version+1,shadowed_db_version=${currentRevision},updated_at='${now.replaceAll("'","''")}' WHERE key='${key.replaceAll("'","''")}' AND origin='code'`));continue}
-      if(before){const version=Number(before.version)+1;if(!Number.isSafeInteger(version))fail('integrity','staged definition version is invalid');push(sql.raw(`UPDATE ${table} SET origin='import',version=${version},active=${active?1:0},current_revision=${currentRevision},canonical_hash='${canonicalHash}',definition='${JSON.stringify(definition).replaceAll("'","''")}',shadowed_db_version=NULL,host_session_id='${sessionId}',updated_at='${now}' WHERE key='${key.replaceAll("'","''")}'`))}
-      else if(item.kind==='groupCurrent')push(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,shadowed_db_version,host_session_id,created_at,updated_at) VALUES (${key},'import',1,${active},${currentRevision},${canonicalHash},${JSON.stringify(definition)},NULL,${sessionId},${now},${now})`)
-      else push(sql`INSERT INTO field_block_definitions (key,origin,version,active,current_revision,canonical_hash,definition,shadowed_db_version,host_session_id,created_at,updated_at) VALUES (${key},'import',1,true,${currentRevision},${canonicalHash},${JSON.stringify(definition)},NULL,${sessionId},${now},${now})`)
+type D1PublicationRow = readonly (string | number | boolean | null)[]
+type D1PublicationChunk = { readonly json: string; readonly count: number } | { readonly row: D1PublicationRow; readonly count: 1 }
+const d1PublicationEncoder = new TextEncoder()
+
+function* d1PublicationChunks(rows: readonly D1PublicationRow[]): Generator<D1PublicationChunk> {
+  const maximum = 1_000_000
+  let chunk: string[] = [], bytes = 2
+  for (const row of rows) {
+    const json = JSON.stringify(row)
+    const length = d1PublicationEncoder.encode(json).byteLength
+    if (length + 2 > maximum) {
+      if (row.some(value => typeof value === 'string' && d1PublicationEncoder.encode(value).byteLength > maximum)) {
+        fail('limit', 'Fields publish row exceeds D1 value capacity', 'd1BoundValueBytes')
+      }
+      if (chunk.length) yield { json: `[${chunk.join(',')}]`, count: chunk.length }
+      yield { row, count: 1 }
+      chunk = []
+      bytes = 2
       continue
     }
-    if(item.kind==='optionsPage'){
-      const definition=__optionsLifecycleInternals.normalizeOptionsPage(after.definition as never),currentRevision=positive(after.currentRevision,'staged.optionsPage.currentRevision'),canonicalHash=await fieldsRequestHash(definition),bundle=item.before===null?null:plain(item.before,'staged.before'),prior=bundle?.current?plain(bundle.current,'staged.options.before.current'):null,priorVersion=bundle?.version?plain(bundle.version,'staged.options.before.version'):null
-      if(!priorVersion)push(sql`INSERT INTO field_options_definition_versions (options_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${definition.key},${currentRevision},${canonicalHash},${JSON.stringify(definition)},'import',${sessionId},${now})`)
-      if(item.action==='shadow'){push(sql`UPDATE field_options_definitions SET version=version+1,shadowed_db_version=${currentRevision},updated_at=${now} WHERE key=${definition.key} AND origin='code'`)}
-      else if(prior)push(sql`UPDATE field_options_definitions SET origin='import',version=${Number(prior.version)+1},active=true,current_revision=${currentRevision},canonical_hash=${canonicalHash},definition=${storedJsonText(definition,'before.definition')},shadowed_db_version=NULL,host_session_id=${sessionId},updated_at=${now} WHERE key=${definition.key}`)
-      else push(sql`INSERT INTO field_options_definitions (key,origin,version,active,current_revision,canonical_hash,definition,shadowed_db_version,host_session_id,created_at,updated_at) VALUES (${definition.key},'import',1,true,${currentRevision},${canonicalHash},${JSON.stringify(definition)},NULL,${sessionId},${now},${now})`)
+    if (bytes + length + Number(chunk.length > 0) > maximum) {
+      yield { json: `[${chunk.join(',')}]`, count: chunk.length }
+      chunk = []
+      bytes = 2
+    }
+    bytes += length + Number(chunk.length > 0)
+    chunk.push(json)
+  }
+  if (chunk.length) yield { json: `[${chunk.join(',')}]`, count: chunk.length }
+}
+
+function d1PublicationRows(columns: readonly string[], chunk: D1PublicationChunk) {
+  const fields = columns.map((name, index) => {
+    const value = 'row' in chunk ? sql`${chunk.row[index]}` : sql.raw(`json_extract(incoming.value,'$[${index}]')`)
+    return sql`${value} AS ${sql.identifier(name)}`
+  })
+  const from = 'json' in chunk ? sql`FROM json_each(${chunk.json}) incoming ORDER BY CAST(incoming.key AS INTEGER)` : sql.empty()
+  return sql`SELECT ${sql.join(fields, sql`, `)} ${from}`
+}
+
+const d1Publications = {
+  field_definition_versions: ['group_key','revision','canonical_hash','definition','origin','host_session_id','created_at'],
+  field_options_definition_versions: ['options_key','revision','canonical_hash','definition','origin','host_session_id','created_at'],
+  field_block_definition_versions: ['block_key','revision','canonical_hash','definition','origin','host_session_id','created_at'],
+  field_group_definitions: ['key','origin','version','active','current_revision','canonical_hash','definition','shadowed_db_version','host_session_id','created_at','updated_at'],
+  field_options_definitions: ['key','origin','version','active','current_revision','canonical_hash','definition','shadowed_db_version','host_session_id','created_at','updated_at'],
+  field_block_definitions: ['key','origin','version','active','current_revision','canonical_hash','definition','shadowed_db_version','host_session_id','created_at','updated_at'],
+  field_value_nodes: ['node_id','entity_type','entity_id','group_key','definition_revision','field_key','path','parent_node_id','row_id','layout_key','node_kind','ordinal','is_null','value_text','value_number','value_boolean','value_date_time','value_ref','value_json','host_session_id','created_at','updated_at'],
+  field_revisions: ['id','entity_type','entity_id','parent_revision_id','parent_autosave_id','kind','retention_class','definition_versions','values','block_document','created_at','created_by','source_version','host_session_id'],
+  field_block_documents: ['entity_type','entity_id','version','document','definition_versions','parent_revision_id','host_session_id','updated_by','updated_at'],
+} as const
+type D1PublicationTable = keyof typeof d1Publications
+
+function d1PublishNodeDeletion(ref: EntityRef, groupKey: string, retained: string, retainedCount: number) {
+  const scope = sql`entity_type=${ref.entityType} AND entity_id=${ref.entityId} AND group_key=${groupKey}`
+  const excluded = sql`node_id NOT IN (SELECT value FROM json_each(${retained}))`
+  const statement = sql`DELETE FROM field_value_nodes WHERE ${scope} AND ${excluded} AND NOT EXISTS (
+    SELECT 1 FROM field_value_nodes parent JOIN field_value_nodes child ON child.parent_node_id=parent.node_id
+    WHERE parent.entity_type=${ref.entityType} AND parent.entity_id=${ref.entityId} AND parent.group_key=${groupKey}
+      AND parent.node_id NOT IN (SELECT value FROM json_each(${retained}))
+      AND (child.entity_type<>parent.entity_type OR child.entity_id<>parent.entity_id OR child.group_key<>parent.group_key)
+  )`
+  const guard = sql`SELECT CASE WHEN (SELECT COUNT(*) FROM field_value_nodes WHERE ${scope})=${retainedCount}
+    AND NOT EXISTS (SELECT 1 FROM field_value_nodes WHERE ${scope} AND ${excluded})
+    THEN 1 ELSE json_extract('field node replacement drift','$') END`
+  return { statement, guard }
+}
+
+async function preparePublishedStagedItems(
+  db: FieldsImportD1PreparationDb,
+  plan: FieldsImportPlan,
+  journal: FieldsImportJournal,
+  staged: readonly { section: FieldsImportSection; ordinal: number; item: StagedItem }[],
+  principalId: string,
+): Promise<readonly D1BatchItem[]> {
+  const items: D1BatchItem[] = []
+  const pending = new Map<D1PublicationTable, { insert: D1PublicationRow[]; update: D1PublicationRow[]; shadow: D1PublicationRow[] }>()
+  const nodeChanges: { statement: SQLWrapper; guard: SQLWrapper }[] = []
+  const sessionId = journal.staging.hostSessionId
+  const now = new Date().toISOString()
+  function queue(table: D1PublicationTable, row: D1PublicationRow, kind: 'insert' | 'update' | 'shadow' = 'insert') {
+    const writes = pending.get(table) ?? { insert: [], update: [], shadow: [] }
+    writes[kind].push(row)
+    pending.set(table, writes)
+  }
+  function push(statement: SQLWrapper, expected: number | SQLWrapper) {
+    if (items.length + 4 > MAX_D1_IMPORT_CONTRIBUTION_ITEMS) fail('limit', 'D1 import contribution exceeds statement capacity', 'contribution.items')
+    items.push(db.prepare(statement), db.prepare(typeof expected === 'number' ? d1AssertPreviousChanges(expected) : expected))
+  }
+
+  for (const { item } of inFieldsPublicationOrder(staged)) {
+    if (item.action === 'skip') continue
+    const after = plain(item.after, 'staged.after')
+    if (item.kind === 'groupVersion' || item.kind === 'blockVersion') {
+      const group = item.kind === 'groupVersion'
+      queue(group ? 'field_definition_versions' : 'field_block_definition_versions', [
+        boundedString(after[group ? 'groupKey' : 'blockKey'], 'staged.version.key', 128),
+        positive(after.revision, 'staged.version.revision'),
+        boundedString(after.canonicalHash, 'staged.version.canonicalHash', 128),
+        JSON.stringify(after.definition), 'import', sessionId, dateString(after.createdAt, 'staged.version.createdAt'),
+      ])
       continue
     }
-    if(item.kind==='entity'||item.kind==='optionsValues'){
-      const refValue=item.kind==='entity'?ref(after.sourceRef,'staged.entity.sourceRef'):{entityType:'options',entityId:boundedString(after.pageKey,'staged.options.pageKey',128)},values=plain(after.values,'staged.values'),versions=revisionsMap(after.definitionVersions,'staged.definitionVersions')
-      for(const [groupKey,value] of Object.entries(values)){const sourceRevision=versions[groupKey],source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===sourceRevision);if(!source||!sourceRevision)fail('integrity',`missing source group definition ${groupKey}`);const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),beforeRows=Array.isArray(item.before)?item.before.map((raw)=>plain(raw,'before.node')).filter((row)=>row.groupKey===groupKey):[],byId=new Map(beforeRows.map((row)=>[String(row.nodeId),row])),protectedIds=new Set<string>(),sensitiveKeys=sensitiveFieldKeys(source.definition.fields);for(const row of beforeRows)if(sensitiveKeys.has(String(row.fieldKey))){let cursor:Record<string,unknown>|undefined=row;while(cursor){const id=String(cursor.nodeId);if(protectedIds.has(id))break;protectedIds.add(id);const parentNodeId:unknown=cursor.parentNodeId;cursor=parentNodeId===null||parentNodeId===undefined?undefined:byId.get(String(parentNodeId))}}const writable=importWritableGroup(source.definition),filtered=filterWritableValues(source.definition.fields,plain(value,`staged.values.${groupKey}`)),generated=new Map<string,string>(),existingByPath=new Map(beforeRows.map((row)=>[String(row.path),String(row.nodeId)])),encoded=encodeFieldValueNodes(writable,filtered,{entityType:refValue.entityType,entityId:refValue.entityId,definitionRevision:destinationRevision,nodeIdForPath:(path)=>{const existing=existingByPath.get(path)??generated.get(path);if(existing)return existing;const id=crypto.randomUUID();generated.set(path,id);return id}})
-        if(protectedIds.size){const ids=[...protectedIds],idsJson=JSON.stringify(ids);push(sql`UPDATE field_value_nodes SET definition_revision=${destinationRevision},host_session_id=${sessionId},updated_at=${now} WHERE node_id IN (SELECT value FROM json_each(${idsJson}))`,ids.length);push(sql`DELETE FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey} AND node_id NOT IN (SELECT value FROM json_each(${idsJson}))`,beforeRows.length-ids.length)}else push(sql`DELETE FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey}`,beforeRows.length)
-        for(const row of encoded){if(protectedIds.has(row.nodeId))continue;push(sql`INSERT INTO field_value_nodes (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,host_session_id,created_at,updated_at) VALUES (${row.nodeId},${row.entityType},${row.entityId},${row.groupKey},${row.definitionRevision},${row.fieldKey},${row.path},${row.parentNodeId},${row.rowId},${row.layoutKey},${row.nodeKind},${row.ordinal},${row.isNull},${row.valueText},${row.valueNumber},${row.valueBoolean},${row.valueDateTime},${row.valueRef},${row.valueJson},${sessionId},${now},${now})`)}
+    if (item.kind === 'groupCurrent' || item.kind === 'optionsPage' || item.kind === 'blockCurrent') {
+      const group = item.kind === 'groupCurrent'
+      const options = item.kind === 'optionsPage'
+      const table = group ? 'field_group_definitions' : options ? 'field_options_definitions' : 'field_block_definitions'
+      const definition = group ? after.definition as FieldGroup : options
+        ? __optionsLifecycleInternals.normalizeOptionsPage(after.definition as never)
+        : __fieldBlockLifecycleInternals.normalizeDefinition(after.definition as never)
+      const revision = positive(after.currentRevision, 'staged.current.currentRevision')
+      const canonicalHash = group ? await canonicalFieldGroupHash(definition as FieldGroup) : await fieldsRequestHash(definition)
+      const before = item.before === null ? null : plain(item.before, 'staged.before')
+      const prior = options ? before?.current ? plain(before.current, 'staged.options.before.current') : null : before
+      if (options && !before?.version) {
+        queue('field_options_definition_versions', [definition.key,revision,canonicalHash,JSON.stringify(definition),'import',sessionId,now])
+      }
+      if (item.action === 'shadow') {
+        queue(table, [definition.key,revision,now], 'shadow')
+      } else {
+        const version = Number(prior?.version ?? 0) + 1
+        if (!Number.isSafeInteger(version) || version < 1) fail('integrity', 'staged definition version is invalid')
+        queue(table, [definition.key,'import',version,group ? (definition as FieldGroup).active : true,revision,canonicalHash,
+          JSON.stringify(definition),null,sessionId,now,now], prior ? 'update' : 'insert')
       }
       continue
     }
-    if(item.kind==='revision'){const sourceRef=ref(after.sourceRef,'staged.revision.sourceRef'),definitionVersions=destinationDefinitionVersions(plan,revisionsMap(after.definitionVersions,'staged.revision.definitionVersions'));push(sql`INSERT INTO field_revisions (id,entity_type,entity_id,parent_revision_id,parent_autosave_id,kind,retention_class,definition_versions,"values",block_document,created_at,created_by,source_version,host_session_id) VALUES (${boundedString(after.destinationRevisionId,'staged.revision.destinationRevisionId',128)},${sourceRef.entityType},${sourceRef.entityId},${boundedString(after.parentRevisionKey,'staged.revision.parentRevisionKey',512)},NULL,'revision',NULL,${JSON.stringify(definitionVersions)},${JSON.stringify(after.values)},${after.blockDocument===undefined?null:JSON.stringify(blockDocument(after.blockDocument,DEFAULT_IMPORT_LIMITS,'staged.revision.blockDocument'))},${dateString(after.createdAt,'staged.revision.createdAt')},${boundedString(after.createdBySourceId,'staged.revision.createdBySourceId',512)},${String(revisionSourceVersion(after.sourceVersion,'staged.revision.sourceVersion'))},${sessionId})`);continue}
-    if(item.kind==='blockDocument'){const sourceRef=ref(after.sourceRef,'staged.blockDocument.sourceRef'),prior=item.before===null?null:plain(item.before,'staged.before'),numericVersion=Number(prior?.version??0)+1,document=blockDocument(after.document,DEFAULT_IMPORT_LIMITS,'staged.blockDocument.document'),definitionVersions=destinationDefinitionVersions(plan,revisionsMap(after.definitionVersions,'staged.blockDocument.definitionVersions')),parentRevisionId=`fields-import:${plan.manifestHash.slice(0,32)}:${(await fieldsRequestHash(sourceRef)).slice(0,24)}`
-      if(prior)push(sql`UPDATE field_block_documents SET version=${numericVersion},document=${JSON.stringify(document)},definition_versions=${JSON.stringify(definitionVersions)},parent_revision_id=${parentRevisionId},host_session_id=${sessionId},updated_by=${principalId},updated_at=${now} WHERE entity_type=${sourceRef.entityType} AND entity_id=${sourceRef.entityId}`)
-      else push(sql`INSERT INTO field_block_documents (entity_type,entity_id,version,document,definition_versions,parent_revision_id,host_session_id,updated_by,updated_at) VALUES (${sourceRef.entityType},${sourceRef.entityId},${numericVersion},${JSON.stringify(document)},${JSON.stringify(definitionVersions)},${parentRevisionId},${sessionId},${principalId},${now})`)
+    if (item.kind === 'entity' || item.kind === 'optionsValues') {
+      const target = item.kind === 'entity' ? ref(after.sourceRef, 'staged.entity.sourceRef')
+        : { entityType: 'options', entityId: boundedString(after.pageKey, 'staged.options.pageKey', 128) }
+      const values = plain(after.values, 'staged.values')
+      const versions = revisionsMap(after.definitionVersions, 'staged.definitionVersions')
+      for (const [groupKey, value] of Object.entries(values)) {
+        const sourceRevision = versions[groupKey]
+        const source = plan.manifest.definitions.versions.find(entry => entry.groupKey === groupKey && entry.revision === sourceRevision)
+        if (!source || !sourceRevision) fail('integrity', `missing source group definition ${groupKey}`)
+        const revision = mappedRevision(plan, 'grouprev', groupKey, sourceRevision)
+        const before = Array.isArray(item.before) ? item.before.map(raw => plain(raw, 'before.node')).filter(row => row.groupKey === groupKey) : []
+        const byId = new Map(before.map(row => [String(row.nodeId), row]))
+        const sensitive = sensitiveFieldKeys(source.definition.fields)
+        const protectedIds = new Set<string>()
+        for (const row of before) {
+          if (!sensitive.has(String(row.fieldKey))) continue
+          let cursor: Record<string, unknown> | undefined = row
+          while (cursor) {
+            const id = String(cursor.nodeId)
+            if (protectedIds.has(id)) break
+            protectedIds.add(id)
+            const parent: unknown = cursor.parentNodeId
+            cursor = parent == null ? undefined : byId.get(String(parent))
+          }
+        }
+        const ids = new Map(before.map(row => [String(row.path), String(row.nodeId)]))
+        const writable = importWritableGroup(source.definition)
+        const filtered = filterWritableValues(source.definition.fields, plain(value, `staged.values.${groupKey}`))
+        const encoded = encodeFieldValueNodes(writable, filtered, {
+          entityType: target.entityType, entityId: target.entityId, definitionRevision: revision,
+          nodeIdForPath(path) {
+            const id = ids.get(path) ?? crypto.randomUUID()
+            ids.set(path, id)
+            return id
+          },
+        })
+        const retained = JSON.stringify([...protectedIds])
+        if (protectedIds.size) {
+          nodeChanges.push({ statement: sql`UPDATE field_value_nodes SET definition_revision=${revision},host_session_id=${sessionId},
+            updated_at=${now} WHERE node_id IN (SELECT value FROM json_each(${retained}))`, guard: d1AssertPreviousChanges(protectedIds.size) })
+        }
+        if (before.length > protectedIds.size) {
+          nodeChanges.push(d1PublishNodeDeletion(target, groupKey, retained, protectedIds.size))
+        }
+        for (const row of encoded) {
+          if (protectedIds.has(row.nodeId)) continue
+          queue('field_value_nodes', [row.nodeId,row.entityType,row.entityId,row.groupKey,row.definitionRevision,row.fieldKey,row.path,
+            row.parentNodeId,row.rowId,row.layoutKey,row.nodeKind,row.ordinal,row.isNull,row.valueText,row.valueNumber,row.valueBoolean,
+            row.valueDateTime,row.valueRef,row.valueJson,sessionId,now,now])
+        }
+      }
       continue
     }
-    fail('integrity',`unknown staged item kind ${item.kind}`)
+    if (item.kind === 'revision') {
+      const target = ref(after.sourceRef, 'staged.revision.sourceRef')
+      const versions = destinationDefinitionVersions(plan, revisionsMap(after.definitionVersions, 'staged.revision.definitionVersions'))
+      const document = after.blockDocument === undefined ? null
+        : JSON.stringify(blockDocument(after.blockDocument, DEFAULT_IMPORT_LIMITS, 'staged.revision.blockDocument'))
+      queue('field_revisions', [boundedString(after.destinationRevisionId,'staged.revision.destinationRevisionId',128), target.entityType,
+        target.entityId,boundedString(after.parentRevisionKey,'staged.revision.parentRevisionKey',512),null,'revision',null,JSON.stringify(versions),
+        JSON.stringify(after.values),document,dateString(after.createdAt,'staged.revision.createdAt'),
+        boundedString(after.createdBySourceId,'staged.revision.createdBySourceId',512),
+        String(revisionSourceVersion(after.sourceVersion,'staged.revision.sourceVersion')),sessionId])
+      continue
+    }
+    if (item.kind === 'blockDocument') {
+      const target = ref(after.sourceRef, 'staged.blockDocument.sourceRef')
+      const before = item.before === null ? null : plain(item.before, 'staged.before')
+      const version = Number(before?.version ?? 0) + 1
+      const document = blockDocument(after.document, DEFAULT_IMPORT_LIMITS, 'staged.blockDocument.document')
+      const versions = destinationDefinitionVersions(plan, revisionsMap(after.definitionVersions, 'staged.blockDocument.definitionVersions'))
+      const parent = `fields-import:${plan.manifestHash.slice(0,32)}:${(await fieldsRequestHash(target)).slice(0,24)}`
+      queue('field_block_documents', [target.entityType,target.entityId,version,JSON.stringify(document),JSON.stringify(versions),
+        parent,sessionId,principalId,now], before ? 'update' : 'insert')
+      continue
+    }
+    fail('integrity', `unknown staged item kind ${item.kind}`)
+  }
+
+  for (const table of Object.keys(d1Publications) as D1PublicationTable[]) {
+    if (table === 'field_value_nodes') for (const { statement, guard } of nodeChanges) push(statement, guard)
+    const writes = pending.get(table)
+    if (!writes) continue
+    const names = d1Publications[table] as readonly string[]
+    const tableName = sql.identifier(table)
+    const columns = sql.join(names.map(name => sql.identifier(name)), sql`, `)
+    for (const chunk of d1PublicationChunks(writes.insert)) {
+      push(sql`INSERT INTO ${tableName} (${columns}) ${d1PublicationRows(names,chunk)}`, chunk.count)
+    }
+    if (writes.update.length) {
+      const keys = table === 'field_block_documents' ? ['entity_type','entity_id'] : ['key']
+      const setters = sql.join(names.filter(name => !keys.includes(name) && name !== 'created_at')
+        .map(name => sql`${sql.identifier(name)}=incoming.${sql.identifier(name)}`), sql`, `)
+      const equals = sql.join(keys.map(name => sql`target.${sql.identifier(name)}=incoming.${sql.identifier(name)}`), sql` AND `)
+      for (const chunk of d1PublicationChunks(writes.update)) {
+        push(sql`UPDATE ${tableName} AS target SET ${setters} FROM (${d1PublicationRows(names,chunk)}) incoming WHERE ${equals}`, chunk.count)
+      }
+    }
+    for (const chunk of d1PublicationChunks(writes.shadow)) {
+      const incoming = d1PublicationRows(['key','revision','updated_at'], chunk)
+      push(sql`UPDATE ${tableName} AS target SET version=target.version+1,shadowed_db_version=incoming.revision,updated_at=incoming.updated_at
+        FROM (${incoming}) incoming WHERE target.key=incoming.key AND target.origin='code'`, chunk.count)
+    }
   }
   return Object.freeze(items)
 }

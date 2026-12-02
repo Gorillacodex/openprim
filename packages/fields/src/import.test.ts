@@ -186,6 +186,94 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
 })
 
 describe('fields staged import',()=>{
+  it('publishes a real recursive Fields corpus within the D1 Worker query allowance', async () => {
+    const db = await d1Fixture()
+    const registry = createFieldTypeRegistry(), code = await emptyCodeRegistry(), auth = context()
+    const original = await manifest(), sourceRef = { entityType: 'content', entityId: 'entry-1' }
+    const label = { key: 'label', name: 'label', label: 'Label', type: 'text', settings: {} } as const
+    const profile: FieldGroup = { ...group, fields: [group.fields[0]!, {
+      key: 'items', name: 'items', label: 'Items', type: 'repeater', settings: { fields: [label] },
+    }] }
+    const groups = [profile, { ...group, key: 'extra' }, { ...group, key: 'third' }]
+    const stamp = '2026-08-22T00:00:00.000Z'
+    const versions = await Promise.all([...groups.map(definition => ({ definition, revision: 1 })), { definition: profile, revision: 2 }]
+      .map(async ({ definition, revision }) => ({ definition, revision, groupKey: definition.key,
+        canonicalHash: await canonicalFieldGroupHash(definition), createdAt: stamp, origin: 'db' as const })))
+    const values = { profile: {
+      title: 'Visible title', items: Array.from({ length: 12 }, (_, index) => ({ rowId: `row-${index}`, values: { label: `Item ${index}` } })),
+    } }
+    const transfer: FieldsExportManifest = { ...original, definitions: { ...original.definitions, groups, versions },
+      entities: [{ sourceRef, values, definitionVersions: { profile: 1 } }],
+      revisions: [1, 2].map(revision => ({ sourceRevisionKey: `fields-revision-${revision}`, parentRevisionKey: `parent-revision-${revision}`,
+        sourceRef, values, definitionVersions: { profile: 1 }, createdAt: stamp, createdBySourceId: 'admin-1', sourceVersion: revision })),
+    }
+    const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(transfer)), limits, registry)
+    const plan = await planFieldsImportD1(db, { tenantKey: 'tenant-1', entityTypes: ['content'] }, parsed, 'replaceMapped', remappers, registry, code, auth)
+    const staging = { hostSessionId: crypto.randomUUID(), visibility: 'hiddenUntilPublish' as const }
+    const start = await prepareStartFieldsImportD1(db, plan, staging, command('start-recursive-publish', plan), registry, code, auth)
+    await db.batch(start.items)
+    let journal = start.result
+    while (journal.state !== 'staged') {
+      const resume = await prepareResumeFieldsImportD1(db, journal.importId, 10,
+        command(`resume-recursive-publish:${journal.version}`, plan, journal), registry, code, auth)
+      await db.batch(resume.items)
+      journal = resume.result
+    }
+    const unpublished = await exportFieldsD1(db, { entities: [sourceRef] }, auth)
+    expect(unpublished.entities).toMatchObject([{ sourceRef, values: {} }])
+    let reads = 0
+    const measured = { prepare: db.prepare, async execute<Row extends Record<string, unknown>>(query: SQLWrapper) {
+      reads++
+      return db.execute<Row>(query)
+    } }
+    const publishCommand = command('publish-recursive-fields', plan, journal)
+    const publish = await preparePublishFieldsImportD1(measured, journal.importId, publishCommand, registry, code, auth)
+    expect(reads + publish.items.length + 5, `${reads} reads and ${publish.items.length} native mutations`).toBeLessThanOrEqual(50)
+    expect(publish.items).toHaveLength(10)
+    await expect(db.batch([...publish.items, db.prepare(sql`SELECT json_extract('late host effect failure','$')`)])).rejects.toThrow()
+    expect(await exportFieldsD1(db, { entities: [sourceRef] }, auth)).toEqual(unpublished)
+    await db.batch(publish.items)
+    const visible = await exportFieldsD1(db, { entities: [sourceRef], includeRevisions: true }, auth)
+    expect(visible.entities).toMatchObject([{ sourceRef, values }])
+    expect(visible.revisions?.map(({ parentRevisionKey }) => parentRevisionKey).sort()).toEqual(['parent-revision-1', 'parent-revision-2'])
+    const replay = await preparePublishFieldsImportD1(db, journal.importId, publishCommand, registry, code, auth)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(publish.result)
+
+    const before = await db.execute(sql`SELECT path,node_id FROM field_value_nodes ORDER BY path`)
+    const amended = { profile: { ...values.profile, title: 'Replacement title' } }
+    const replacement = { ...transfer, entities: [{ sourceRef, values: amended, definitionVersions: { profile: 1 } }], revisions: [] }
+    const nextParsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(replacement)), limits, registry)
+    const nextPlan = await planFieldsImportD1(db, plan.scope, nextParsed, 'replaceMapped', remappers, registry, code, auth)
+    const nextStart = await prepareStartFieldsImportD1(db, nextPlan, { ...staging, hostSessionId: crypto.randomUUID() },
+      command('start-replacement-fields', nextPlan), registry, code, auth)
+    await db.batch(nextStart.items)
+    let nextJournal = nextStart.result
+    while (nextJournal.state !== 'staged') {
+      const resume = await prepareResumeFieldsImportD1(db, nextJournal.importId, 10,
+        command(`resume-replacement-fields:${nextJournal.version}`, nextPlan, nextJournal), registry, code, auth)
+      await db.batch(resume.items)
+      nextJournal = resume.result
+    }
+    expect((await exportFieldsD1(db, { entities: [sourceRef] }, auth)).entities).toMatchObject([{ sourceRef, values }])
+    reads = 0
+    const replace = await preparePublishFieldsImportD1(measured, nextJournal.importId,
+      command('publish-replacement-fields', nextPlan, nextJournal), registry, code, auth)
+    expect(reads + replace.items.length + 5).toBeLessThanOrEqual(50)
+    await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+      field_key, path, parent_node_id, node_kind, ordinal, value_text, created_at, updated_at)
+      SELECT 'outside-child','outside','other-entry','unrelated',1,'foreign','/f:foreign',node_id,'leaf',50,'Outside scope',${stamp},${stamp}
+      FROM field_value_nodes WHERE entity_type='content' AND entity_id='entry-1' AND group_key='profile' AND path='/f:items'`)
+    await expect(db.batch(replace.items)).rejects.toThrow()
+    expect(await db.execute(sql`SELECT node_id FROM field_value_nodes WHERE node_id='outside-child'`)).toEqual([{ node_id: 'outside-child' }])
+    await db.execute(sql`DELETE FROM field_value_nodes WHERE node_id='outside-child'`)
+    await db.batch(replace.items)
+    const committed = await exportFieldsD1(db, { entities: [sourceRef], includeRevisions: true }, auth)
+    expect(committed.entities).toMatchObject([{ sourceRef, values: amended }])
+    expect(committed.revisions).toEqual(visible.revisions)
+    expect(await db.execute(sql`SELECT path,node_id FROM field_value_nodes ORDER BY path`)).toEqual(before)
+  })
+
   it('pins the authorized parent-revision mapping in the portable plan', async () => {
     const { db } = await fixture()
     const registry = createFieldTypeRegistry()
