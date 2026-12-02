@@ -1028,7 +1028,7 @@ export async function changeContentPassword(
     return entry
   }
   if (before.updatedAt.getTime() !== expected.getTime()) throw new ContentLifecycleError('stale-version', 'content changed after caller read it')
-  const now = new Date()
+  const now = nextContentVersion(before)
   let nextCredential: { credential: string; version: string } | null = null
   if (input.operation === 'set') {
     const password = nonEmptyString(input.password, 'password', 4096)
