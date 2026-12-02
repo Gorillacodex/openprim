@@ -410,6 +410,7 @@ export {
 
 export {
   exportFields,
+  exportFieldsD1,
   fieldsExportManifestHash,
   type FieldsExportSelection,
 } from './export.js'

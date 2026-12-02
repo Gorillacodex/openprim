@@ -354,6 +354,9 @@ export {
 
 export {
   exportContent,
+  exportContentD1,
+  type ContentExportSelection,
+  type ContentExportSnapshotReader,
   ContentExportError,
   isContentExportError,
   type ContentExportOverride,

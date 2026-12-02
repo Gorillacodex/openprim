@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { sql } from 'drizzle-orm'
+import { sql, type SQLWrapper } from 'drizzle-orm'
+import { Miniflare } from 'miniflare'
+import { createD1Client } from '@openprim/db/sqlite/d1'
 import { makePgHarness } from './pg-harness.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
 import { fieldsRuntimeMigrationSql } from './revisions.js'
 import { canonicalFieldGroupHash, type FieldGroup } from './schema.js'
 import { createFieldTypeRegistry, type FieldsAction, type FieldsAuthorization, type FieldsContext, type FieldsPrincipal } from './types.js'
 import type { EntityRef } from './model.js'
-import { encodeFieldValueNodes } from './values.js'
-import { exportFields } from './export.js'
+import { encodeFieldValueNodes, type FieldValueMap } from './values.js'
+import { exportFields, exportFieldsD1 } from './index.js'
+import type { FieldsReader } from './options.js'
 import { parseFieldsImport, type FieldsImportLimits } from './import.js'
 
 const group: FieldGroup = Object.freeze({
@@ -31,7 +34,8 @@ function context():FieldsContext{
   })
   return Object.freeze({principal,authorization})
 }
-async function insertGroup(db:Awaited<ReturnType<typeof makePgHarness>>['db'],definition:FieldGroup,key=definition.key,hostSessionId:string|null=null){const hash=await canonicalFieldGroupHash(definition),now='2026-08-22T00:00:00.000Z';await db.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,host_session_id,created_at,updated_at) VALUES (${key},'db',1,true,1,${hash},${JSON.stringify({...definition,key})},${hostSessionId},${now},${now})`);await db.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${key},1,${hash},${JSON.stringify({...definition,key})},'db',${hostSessionId},${now})`)}
+const fixed = '2026-08-22T00:00:00.000Z'
+async function insertGroup(db:FieldsReader,definition:FieldGroup,key=definition.key,hostSessionId:string|null=null){const hash=await canonicalFieldGroupHash(definition),now=fixed;await db.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,host_session_id,created_at,updated_at) VALUES (${key},'db',1,true,1,${hash},${JSON.stringify({...definition,key})},${hostSessionId},${now},${now})`);await db.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${key},1,${hash},${JSON.stringify({...definition,key})},'db',${hostSessionId},${now})`)}
 async function insertNodes(db:Awaited<ReturnType<typeof makePgHarness>>['db']){const ids=new Map<string,string>(),rows=encodeFieldValueNodes(group,{title:'Visible title',secret:{configured:true}},{entityType:'content',entityId:'entry-1',definitionRevision:1,nodeIdForPath:(path)=>{let id=ids.get(path);if(!id){id=crypto.randomUUID();ids.set(path,id)}return id}});for(const row of rows)await db.execute(sql`INSERT INTO field_value_nodes (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,created_at,updated_at) VALUES (${row.nodeId},${row.entityType},${row.entityId},${row.groupKey},${row.definitionRevision},${row.fieldKey},${row.path},${row.parentNodeId},${row.rowId},${row.layoutKey},${row.nodeKind},${row.ordinal},${row.isNull},${row.valueText},${row.valueNumber},${row.valueBoolean},${row.valueDateTime},${row.valueRef},${row.valueJson},NOW(),NOW())`)}
 
 describe('native fields export',()=>{
@@ -50,4 +54,85 @@ describe('native fields export',()=>{
     expect(parsed.manifest.definitions.groups.map((item)=>item.key)).toEqual(['profile'])
     expect(parsed.manifest.entities?.[0]?.values).toEqual({profile:{title:'Visible title'}})
   })
+
+  it('exports recursive D1 values, options, and linked revisions in a bounded number of reads', async () => {
+    const worker = new Miniflare({ modules: true,
+      script: "export default { fetch() { return new Response('ok') } }", d1Databases: ['DB'] })
+    teardown = () => worker.dispose()
+    const binding = await worker.getD1Database('DB')
+    await binding.exec('CREATE TABLE field_values (id TEXT PRIMARY KEY); CREATE TABLE field_groups (id TEXT PRIMARY KEY);')
+    const statements = [...fieldsRecursiveEavForwardMigrationSql('d1'), ...fieldsRuntimeMigrationSql('d1')]
+    for (let index = 0; index < statements.length; index += 50) {
+      await binding.batch(statements.slice(index, index + 50).map((statement) => binding.prepare(statement)))
+    }
+    const db = createD1Client(binding as never)
+    const child = { key: 'text', name: 'text', label: 'Text', type: 'text', settings: { maxLength: 100 } } as const
+    const definition: FieldGroup = { ...group, fields: [
+      { key: 'profile', name: 'profile', label: 'Profile', type: 'group', settings: { fields: [child] } },
+      { key: 'items', name: 'items', label: 'Items', type: 'repeater', settings: { fields: [child] } },
+      { key: 'sections', name: 'sections', label: 'Sections', type: 'flexible', settings: {
+        layouts: [{ key: 'section', name: 'section', label: 'Section', fields: [child] }],
+      } },
+    ] }
+    const values: FieldValueMap = {
+      profile: { text: 'Profile' },
+      items: [{ rowId: 'item-one', values: { text: 'Item' } }],
+      sections: [{ rowId: 'section-one', layoutKey: 'section', values: { text: 'Section' } }],
+    }
+    await insertGroup(db, definition)
+    const option = { key: 'site', title: 'Site', readCapability: 'read', writeCapability: 'write', manageCapability: 'manage' }
+    await db.execute(sql`INSERT INTO field_options_definitions (key, origin, canonical_hash, definition, created_at, updated_at)
+      VALUES ('site', 'db', ${'0'.repeat(64)}, ${JSON.stringify(option)}, ${fixed}, ${fixed})`)
+    const source = { entityType: 'content', entityId: 'entry-1' }
+    for (const ref of [source, { entityType: 'options', entityId: 'site' }]) {
+      const ids = new Map<string, string>()
+      const nodes = encodeFieldValueNodes(definition, values, {
+        ...ref, definitionRevision: 1,
+        nodeIdForPath(path) {
+          const id = ids.get(path) ?? crypto.randomUUID()
+          ids.set(path, id)
+          return id
+        },
+      })
+      for (const row of nodes) {
+        await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+          field_key, path, parent_node_id, row_id, layout_key, node_kind, ordinal, is_null, value_text, created_at, updated_at)
+          VALUES (${row.nodeId}, ${row.entityType}, ${row.entityId}, ${row.groupKey}, ${row.definitionRevision},
+            ${row.fieldKey}, ${row.path}, ${row.parentNodeId}, ${row.rowId}, ${row.layoutKey}, ${row.nodeKind},
+            ${row.ordinal}, ${row.isNull}, ${row.valueText}, ${fixed}, ${fixed})`)
+      }
+    }
+    const document = { version: 1, roots: [] }
+    const snapshotVersion = 'e1'.repeat(32)
+    await db.execute(sql`INSERT INTO field_revisions (id, entity_type, entity_id, parent_revision_id, kind,
+      definition_versions, "values", block_document, created_at, created_by, source_version)
+      VALUES ('rev-1', 'content', 'entry-1', 'parent-1', 'revision', '{"profile":1}', ${JSON.stringify({ profile: values })},
+        ${JSON.stringify(document)}, ${fixed}, 'exporter', ${snapshotVersion})`)
+    await db.execute(sql`INSERT INTO field_block_documents (entity_type, entity_id, version, document, definition_versions,
+      parent_revision_id, updated_by, updated_at)
+      VALUES ('content', 'entry-1', 1, ${JSON.stringify(document)}, '{}', 'parent-1', 'exporter', ${fixed})`)
+
+    let reads = 0
+    const reader = { execute: (query: SQLWrapper) => { reads++; return db.execute(query) } }
+    const selection = { entities: [source, { entityType: 'content', entityId: 'entry-denied' },
+      ...Array.from({ length: 101 }, (_, index) => ({ entityType: 'content', entityId: `empty-${index}` }))],
+      includeRevisions: true, includeOptions: true, includeBlocks: true }
+    const manifest = await exportFieldsD1(reader, selection, context())
+    expect(reads).toBe(8)
+    expect(manifest.entities).toHaveLength(102)
+    expect(manifest.entities?.[0]).toMatchObject({ sourceRef: source, values: { profile: values } })
+    expect(manifest.revisions).toEqual([expect.objectContaining({ sourceVersion: snapshotVersion,
+      parentRevisionKey: 'parent-1', values: { profile: values }, blockDocument: document })])
+    expect(manifest.options).toEqual([expect.objectContaining({ pageKey: 'site', values: { profile: values } })])
+    expect(manifest.blockDocuments).toEqual([expect.objectContaining({ sourceRef: source, document })])
+    expect(manifest.omissions).toContainEqual({
+      sourceRef: { entityType: 'content', entityId: 'entry-denied' }, fieldPath: ['*'], reason: 'unauthorized',
+    })
+    const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(manifest)),
+      { ...limits, maxEntities: 110 }, createFieldTypeRegistry())
+    expect(parsed.manifest.revisions?.[0]?.sourceVersion).toBe(snapshotVersion)
+
+    await db.execute(sql`DELETE FROM field_definition_versions WHERE group_key = 'profile'`)
+    await expect(exportFieldsD1(db, selection, context())).rejects.toThrow('immutable field definition missing')
+  }, 30_000)
 })

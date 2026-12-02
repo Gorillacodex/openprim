@@ -17,6 +17,7 @@ import { normalizeContentTypeDefinition } from './registry.js'
 import type { ContentSchema } from './schema.js'
 import {
   createDbContentImportJournal,
+  exportContentD1,
   parseContentImport,
   planContentImport,
   planContentImportD1,
@@ -160,6 +161,34 @@ describe('content import boundary guards',()=>{
 })
 
 describe('native content import',()=>{
+  it('exports committed native D1 entries above the bind-count limit and excludes hidden staging', async () => {
+    const { client } = await d1Fixture(true)
+    const manifest = await bundle()
+    const plan = await d1Plan(client, manifest)
+    const staged = await d1StartAndStage(client, manifest, plan, '53')
+    const publish = await preparePublishContentImportD1(client as never, authorization, admin,
+      staged.id, command(plan, staged, 'd1:export:publish'))
+    await client.batch(publish.items)
+    const extraIds = JSON.stringify(Array.from({ length: 101 }, (_value, index) => uuidFor(index + 1)))
+    await client.execute(sql`INSERT INTO content_entries (id, slug, type, title, body, status, visibility,
+      author, created_at, updated_at, last_edited_by, type_definition_revision, status_definition_revision, host_session_id)
+      SELECT value, 'export-' || key, 'book', 'Export fixture', '', 'draft', 'public', 'admin',
+        ${fixed}, ${fixed}, 'admin', 1, 1, CASE WHEN key = 100 THEN 'pending' ELSE NULL END
+      FROM json_each(${extraIds})`)
+    const selection = { typeKeys: ['book'], includeRevisions: true, limits: { ...limits, maxEntries: 110 } }
+    const exported = await exportContentD1(client, admin, selection)
+    expect(exported.entries).toHaveLength(101)
+    expect(exported.entries.some((entry) => (entry as Record<string, unknown>).id === uuidFor(101))).toBe(false)
+    expect(exported.revisions).toEqual([expect.objectContaining({ id: revisionId, entryId })])
+    await expect(parseContentImport(new TextEncoder().encode(JSON.stringify(exported)), selection.limits)).resolves.toEqual(exported)
+
+    let queries = 0
+    const reader = { execute: (query: SQLWrapper) => { queries++; return client.execute(query) } }
+    await expect(exportContentD1(reader, { id: 'denied', capabilities: new Set() }, selection))
+      .rejects.toMatchObject({ name: 'ContentAuthorizationError' })
+    expect(queries).toBe(1)
+  }, 30_000)
+
   it('canonicalizes valid adapter timestamps but rejects corrupt persisted timestamp evidence',async()=>{
     const {client}=await d1Fixture(),manifest=await bundle(),type=manifest.types[0] as Record<string,unknown>,definition=type.definition,hash=String(type.canonicalHash)
     await client.execute(sql`INSERT INTO content_type_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at) VALUES ('book','db',1,1,1,${hash},${JSON.stringify(definition)},${fixed},${fixed})`)
