@@ -57,6 +57,8 @@ describe('@openprim/content public barrel', () => {
       'previewContentCodeReconciliation',
       'applyContentCodeReconciliation',
       'restoreContentBackup',
+      'preparePreviewContentBackupRestoreD1',
+      'prepareRestoreContentBackupD1',
       'contentBackupDestinationHash',
       'authorizeContentAction',
       'resolveRequiredContentCapabilities',

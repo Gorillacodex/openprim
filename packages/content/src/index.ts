@@ -164,6 +164,11 @@ export {
   type ContentTypeD1Dependencies,
 } from './definition-type-d1.js'
 export {
+  preparePreviewContentBackupRestoreD1,
+  prepareRestoreContentBackupD1,
+  type ContentBackupRestoreD1Dependencies,
+} from './definition-restore-d1.js'
+export {
   previewContentTypeChange,
   applyContentTypeChange,
   previewContentStatusChange,
@@ -189,6 +194,8 @@ export {
   type ContentBackupStore,
   type ContentDestructiveDependencies,
   type ContentBackupRestoreResult,
+  type ContentBackupRestoreInput,
+  type ContentBackupRestorePreview,
   type ContentBackupEntrySnapshot,
   type ContentBackupTypeDefinitionSnapshot,
   type ContentBackupStatusDefinitionSnapshot,

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   applyContentTypeChange,
   canonicalContentMigrationHash,
+  contentBackupDestinationHash,
   ContentDefinitionError,
   defineContentStatus,
   defineContentType,
@@ -13,13 +14,17 @@ import {
   prepareCreateContentStatusD1,
   prepareCreateContentTypeD1,
   preparePreviewContentStatusChangeD1,
+  preparePreviewContentBackupRestoreD1,
   preparePreviewContentTypeChangeD1,
+  prepareRestoreContentBackupD1,
   previewContentTypeChange,
   resolveContentStatus,
   resolveContentType,
   type ContentDefinitionD1CreationDependencies,
   type ContentBackupManifest,
   type ContentBackupStore,
+  type ContentBackupPayload,
+  type ContentSchemaValue,
   type ContentStatusD1Dependencies,
   type ContentStatusDefinition,
   type ContentTypeD1Dependencies,
@@ -525,5 +530,113 @@ describe('native type data migration', () => {
     const replay = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)
     await db.batch(replay.items)
     expect(replay.result).toEqual(apply.result)
+  })
+})
+
+async function restoreStore(db: Awaited<ReturnType<typeof fixture>>, payload: ContentBackupPayload) {
+  const serialized = JSON.stringify(payload)
+  const manifest: ContentBackupManifest = {
+    id: 'restorable', scopeHash: 'scope', corpusVersion: 'v1', corpusHash: 'hash',
+    itemCounts: { 'feature:excerpt': payload.entries?.length ?? 0 },
+    byteCount: new TextEncoder().encode(serialized).byteLength, immutable: true,
+  }
+  await db.execute(sql`CREATE TABLE definition_backups (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, payload TEXT NOT NULL)`)
+  await db.execute(sql`INSERT INTO definition_backups VALUES (${manifest.id},${JSON.stringify(manifest)},${serialized})`)
+  const backups: ContentBackupStore = {
+    async verify(reader, id) {
+      const [row] = await reader.execute<{ manifest: string; payload: string }>(
+        sql`SELECT manifest,payload FROM definition_backups WHERE id = ${id}`,
+      )
+      if (!row) throw new ContentDefinitionError('backup-mismatch', 'backup is unavailable')
+      const stored = JSON.parse(row.manifest) as ContentBackupManifest
+      if (new TextEncoder().encode(row.payload).byteLength !== stored.byteCount) {
+        throw new ContentDefinitionError('backup-mismatch', 'backup byte count changed')
+      }
+      return stored
+    },
+    async read(reader, reference) {
+      const [row] = await reader.execute<{ payload: string }>(sql`SELECT payload FROM definition_backups WHERE id = ${reference.id}`)
+      return { manifest: reference, payload: JSON.parse(row!.payload) as ContentSchemaValue }
+    },
+  }
+  return { manifest, destructive: { backups } }
+}
+
+describe('native D1 Content backup restore', () => {
+  it('uses the canonical destination hash and restores eighty entries and a definition with compact exact writes', async () => {
+    const original = bookType()
+    const db = await typeFixture({ ...original, supports: original.supports.filter(feature => feature !== 'excerpt') })
+    const ids = Array.from({ length: 80 }, (_, index) => `item-${index}`)
+    await db.execute(sql`INSERT INTO content_entries (id,slug,type,title,body,status,visibility,author,created_at,updated_at,format)
+      SELECT value,value,'book',value,'','draft','private','admin','2026-01-01','2026-01-01','standard'
+      FROM json_each(${JSON.stringify(ids)})`)
+    const payload: ContentBackupPayload = {
+      version: 1, typeDefinitions: [{ key: 'book', definition: original }],
+      entries: ids.map((id, index) => ({ id, excerpt: `Recovered ${index}`, ...(index === 0 ? { format: null } : {}) })),
+    }
+    const { manifest, destructive } = await restoreStore(db, payload)
+    const preview = await preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive)
+    await db.batch(preview.items)
+    expect(preview.result.destinationCorpusHash).toBe(await contentBackupDestinationHash(db, payload))
+    const input = { ...preview.result, operationId: 'restore-large' }
+    const restore = await prepareRestoreContentBackupD1(db, admin, input, typeChangeDeps, destructive)
+    expect(restore.items.length).toBeLessThan(30)
+    await db.batch(restore.items)
+    expect(restore.result.restoredCounts).toEqual({ entries: 80, typeDefinitions: 1 })
+    expect(await resolveContentType(db, 'book')).toMatchObject({ revision: 2, supports: expect.arrayContaining(['excerpt']) })
+    expect(await db.execute(sql`SELECT id,excerpt,format,type_definition_revision AS revision FROM content_entries
+      WHERE id IN ('item-0','item-1') ORDER BY id`)).toEqual([
+      { id: 'item-0', excerpt: 'Recovered 0', format: null, revision: 2 },
+      { id: 'item-1', excerpt: 'Recovered 1', format: 'standard', revision: 2 },
+    ])
+    const replay = await prepareRestoreContentBackupD1(db, admin, input, typeChangeDeps, destructive)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(restore.result)
+    expect(await db.execute(sql`SELECT id FROM audit WHERE json_extract(event, '$.kind') = 'backupRestored'`)).toHaveLength(1)
+    await expect(prepareRestoreContentBackupD1(db, admin, input, {
+      ...typeChangeDeps,
+      authorize(reader, principal, key) {
+        if (key === 'book') throw new ContentDefinitionError('authorization-drift', 'restore grant denied')
+        return typeChangeDeps.authorize(reader, principal, key)
+      },
+    }, destructive)).rejects.toMatchObject({ code: 'authorization-drift' })
+  })
+
+  it('guards immutable backup and destination drift and rolls back a late restore effect', async () => {
+    const db = await typeFixture()
+    await db.execute(sql`INSERT INTO content_entries (id,slug,type,title,body,status,visibility,author,created_at,updated_at)
+      VALUES ('restore-entry','restore-entry','book','Restore entry','','draft','private','admin','2026-01-01','2026-01-01')`)
+    const payload: ContentBackupPayload = {
+      version: 1, typeDefinitions: [{ key: 'book', definition: bookType() }],
+      entries: [{ id: 'restore-entry', featuredMedia: { key: 'restored', url: 'https://example.test/media' }, excerpt: 'Snapshot' }],
+    }
+    const { manifest, destructive } = await restoreStore(db, payload)
+    await expect(preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive, { codeTypes: [defineContentType(bookType())] }))
+      .rejects.toMatchObject({ code: 'code-definition-owned' })
+    const preview = await preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive)
+    await db.execute(sql`UPDATE content_entries SET excerpt = 'Changed' WHERE id = 'restore-entry'`)
+    await expect(db.batch(preview.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepareRestoreContentBackupD1(db, admin, { ...preview.result, operationId: 'restore-stale' }, typeChangeDeps, destructive))
+      .rejects.toMatchObject({ code: 'stale-impact' })
+    await db.execute(sql`UPDATE content_entries SET excerpt = '' WHERE id = 'restore-entry'`)
+    const input = { ...preview.result, operationId: 'restore-failure' }
+    const ready = await prepareRestoreContentBackupD1(db, admin, input, typeChangeDeps, destructive)
+    await db.execute(sql`UPDATE definition_backups SET payload = payload || ' '`)
+    await expect(db.batch(ready.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE definition_backups SET payload = RTRIM(payload)`)
+    const late = await prepareRestoreContentBackupD1(db, admin, input, {
+      ...typeChangeDeps, prepareOutbox: prepare => prepare.prepare(sql`INSERT INTO outbox VALUES (NULL,NULL)`),
+    }, destructive)
+    await expect(db.batch(late.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT excerpt,featured_media FROM content_entries WHERE id = 'restore-entry'`))
+      .toEqual([{ excerpt: '', featured_media: null }])
+    expect(await resolveContentType(db, 'book')).toMatchObject({ revision: 1 })
+    expect(await db.execute(sql`SELECT operation_id FROM content_lifecycle_journal WHERE operation_id = 'restore-failure'`)).toEqual([])
+    await db.batch(ready.items)
+    const [restored] = await db.execute<{ excerpt: string; featuredMedia: string }>(
+      sql`SELECT excerpt,featured_media AS "featuredMedia" FROM content_entries WHERE id = 'restore-entry'`,
+    )
+    expect(restored?.excerpt).toBe('Snapshot')
+    expect(JSON.parse(restored!.featuredMedia)).toEqual(payload.entries?.[0]?.featuredMedia)
   })
 })

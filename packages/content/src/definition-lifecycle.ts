@@ -1329,12 +1329,42 @@ function normalizeJsonColumn(value: unknown): ContentSchemaValue | null {
   return value as ContentSchemaValue
 }
 
-async function contentBackupDestinationState(db: ContentDefinitionExecutor, payload: ContentBackupPayload): Promise<ContentSchemaValue> {
+type RestoreEvidenceOptions = {
+  codeTypes?: readonly CodeContentType[]
+  codeStatuses?: readonly CodeContentStatus[]
+  compactEntries?: boolean
+}
+
+type RestoreEntryRow = Record<string, unknown> & { id: string; type: string }
+
+async function readRestoreEntries(db: ContentDefinitionExecutor, payload: ContentBackupPayload, compact: boolean) {
+  const entries = payload.entries ?? []
+  const selection = sql`SELECT id, type, excerpt, featured_media AS "featuredMedia", parent_id AS "parentId",
+    menu_order AS "menuOrder", template_key AS "templateKey", format FROM content_entries`
+  const rows: RestoreEntryRow[] = []
+  if (compact && entries.length > 0) {
+    const ids = JSON.stringify(entries.map(entry => entry.id))
+    rows.push(...await db.execute<RestoreEntryRow>(sql`${selection}
+      WHERE id IN (SELECT value FROM json_each(${ids}))`))
+  } else {
+    for (const entry of entries) rows.push(...await db.execute<RestoreEntryRow>(sql`${selection} WHERE id = ${entry.id}`))
+  }
+  const byId = new Map(rows.map(row => [row.id, row]))
+  if (byId.size !== entries.length || entries.some(entry => !byId.has(entry.id))) {
+    throw new ContentDefinitionError('backup-mismatch', 'a restore destination entry is unavailable')
+  }
+  return byId
+}
+
+async function captureContentBackupDestination(
+  db: ContentDefinitionExecutor,
+  payload: ContentBackupPayload,
+  entryRows: ReadonlyMap<string, RestoreEntryRow>,
+  opts: RestoreEvidenceOptions,
+) {
   const entries: ContentSchemaValue[] = []
   for (const entry of [...(payload.entries ?? [])].sort((a, b) => a.id.localeCompare(b.id))) {
-    const rows = await db.execute<Record<string, unknown>>(sql`SELECT id, excerpt, featured_media AS "featuredMedia", parent_id AS "parentId", menu_order AS "menuOrder", template_key AS "templateKey", format FROM content_entries WHERE id = ${entry.id}`)
-    const row = rows[0]
-    if (!row || rows.length !== 1) throw new ContentDefinitionError('backup-mismatch', `restore destination entry ${entry.id} is missing`)
+    const row = entryRows.get(entry.id)!
     const state: Record<string, ContentSchemaValue> = { id: entry.id }
     if (own(entry, 'excerpt')) state.excerpt = String(row.excerpt)
     if (own(entry, 'featuredMedia')) state.featuredMedia = normalizeJsonColumn(row.featuredMedia)
@@ -1346,23 +1376,30 @@ async function contentBackupDestinationState(db: ContentDefinitionExecutor, payl
   }
 
   const types: ContentSchemaValue[] = []
+  const typeCurrents = new Map<string, { current: ResolvedContentType; referenceCount: number }>()
   for (const item of [...(payload.typeDefinitions ?? [])].sort((a, b) => a.key.localeCompare(b.key))) {
-    const current = await resolveContentType(db, item.key)
+    const current = await resolveContentType(db, item.key, { codeTypes: opts.codeTypes })
     const refs = await db.execute<{ id: string; revision: number | string }>(sql`SELECT id, type_definition_revision AS revision FROM content_entries WHERE type = ${item.key} ORDER BY id`)
+    typeCurrents.set(item.key, { current, referenceCount: refs.length })
     types.push({ key: item.key, origin: current.origin, version: current.version, revision: current.revision, active: current.active, canonicalHash: current.canonicalHash, references: refs.map((row) => ({ id: row.id, revision: Number(row.revision) })) })
   }
 
   const statuses: ContentSchemaValue[] = []
+  const statusCurrents = new Map<string, { current: ResolvedContentStatus; referenceCount: number }>()
   for (const item of [...(payload.statusDefinitions ?? [])].sort((a, b) => a.key.localeCompare(b.key))) {
-    const current = await resolveContentStatus(db, item.key)
+    const current = await resolveContentStatus(db, item.key, { codeStatuses: opts.codeStatuses })
     const refs = await db.execute<{ id: string; revision: number | string }>(sql`SELECT id, status_definition_revision AS revision FROM content_entries WHERE status = ${item.key} ORDER BY id`)
+    statusCurrents.set(item.key, { current, referenceCount: refs.length })
     statuses.push({ key: item.key, origin: current.origin, version: current.version, revision: current.revision, active: current.active, canonicalHash: current.canonicalHash, references: refs.map((row) => ({ id: row.id, revision: Number(row.revision) })) })
   }
-  return { version: 1, entries, typeDefinitions: types, statusDefinitions: statuses }
+  const state: ContentSchemaValue = { version: 1, entries, typeDefinitions: types, statusDefinitions: statuses }
+  return { state, typeCurrents, statusCurrents }
 }
 
 export async function contentBackupDestinationHash(db: ContentDefinitionExecutor, payload: ContentBackupPayload): Promise<string> {
-  return canonicalContentMigrationHash(await contentBackupDestinationState(db, payload))
+  const entryRows = await readRestoreEntries(db, payload, false)
+  const { state } = await captureContentBackupDestination(db, payload, entryRows, {})
+  return canonicalContentMigrationHash(state)
 }
 
 function manifestsMatch(left: ContentBackupManifest, right: ContentBackupManifest): boolean {
@@ -1375,70 +1412,150 @@ function manifestsMatch(left: ContentBackupManifest, right: ContentBackupManifes
     && right.immutable === true
 }
 
-export async function restoreContentBackup(
-  db: ContentDefinitionExecutor,
-  principal: ContentPrincipal,
-  input: { manifest: ContentBackupManifest; destinationCorpusHash: string; operationId: string },
-  authorization: ContentDefinitionAuthorization,
-  effects: ContentDefinitionEffects,
-  deps: ContentDestructiveDependencies,
-): Promise<ContentBackupRestoreResult> {
-  const { policyVersion } = await authorization.assert(db, principal, 'restoreBackup')
-  const scope = principalScope(principal)
-  const requestHash = await canonicalContentMigrationHash({ manifestId: input.manifest.id, destinationCorpusHash: input.destinationCorpusHash })
-  const replay = await readDefinitionReceipt(db, input.operationId)
-  if (replay) {
-    if (replay.requestHash !== requestHash || replay.principalScope !== scope) throw new ContentDefinitionError('operation-conflict', 'restore operation id was reused with different identity')
-    return Object.freeze(replay.result as unknown as ContentBackupRestoreResult)
-  }
-  if (!input.manifest.immutable) throw new ContentDefinitionError('backup-mismatch', 'restore requires an immutable backup')
+export interface ContentBackupRestoreInput {
+  manifest: ContentBackupManifest
+  destinationCorpusHash: string
+  operationId: string
+}
 
-  const verified = await deps.backups.verify(db, input.manifest.id, input.manifest.scopeHash, input.manifest.corpusVersion, input.manifest.corpusHash, input.manifest.itemCounts)
-  if (!manifestsMatch(verified, input.manifest)
-    || await canonicalContentMigrationHash(verified.itemCounts) !== await canonicalContentMigrationHash(input.manifest.itemCounts)) {
+export interface ContentBackupRestorePreview {
+  readonly manifest: ContentBackupManifest
+  readonly destinationCorpusHash: string
+}
+
+function assertRestoreManifest(manifest: ContentBackupManifest): void {
+  if (!manifest || manifest.immutable !== true || !Number.isSafeInteger(manifest.byteCount) || manifest.byteCount < 0 ||
+      [manifest.id, manifest.scopeHash, manifest.corpusHash, manifest.corpusVersion]
+        .some(value => typeof value !== 'string' || !value || value.length > 256) ||
+      !manifest.itemCounts || typeof manifest.itemCounts !== 'object' || Array.isArray(manifest.itemCounts) ||
+      Object.values(manifest.itemCounts).some(count => !Number.isSafeInteger(count) || count < 0)) {
+    throw new ContentDefinitionError('backup-mismatch', 'restore requires a valid immutable backup manifest')
+  }
+}
+
+async function readContentRestoreSnapshot(
+  db: ContentDefinitionExecutor,
+  manifest: ContentBackupManifest,
+  backups: ContentBackupStore,
+) {
+  assertRestoreManifest(manifest)
+  const verified = await backups.verify(db, manifest.id, manifest.scopeHash, manifest.corpusVersion, manifest.corpusHash, manifest.itemCounts)
+  if (!verified || !manifestsMatch(verified, manifest) || !matchesBackupCounts(verified.itemCounts, manifest.itemCounts)) {
     throw new ContentDefinitionError('backup-mismatch', 'restore manifest verification changed identity')
   }
-  const snapshot = await deps.backups.read(db, verified)
-  if (!manifestsMatch(snapshot.manifest, verified)
-    || await canonicalContentMigrationHash(snapshot.manifest.itemCounts) !== await canonicalContentMigrationHash(verified.itemCounts)) {
+  const snapshot = await backups.read(db, verified)
+  if (!snapshot?.manifest || !manifestsMatch(snapshot.manifest, verified) || !matchesBackupCounts(snapshot.manifest.itemCounts, verified.itemCounts)) {
     throw new ContentDefinitionError('backup-mismatch', 'backup store returned a different snapshot identity')
   }
-  const payload = parseBackupPayload(snapshot.payload)
+  return { manifest: verified, payload: parseBackupPayload(snapshot.payload) }
+}
 
+async function restoreTypeScope(
+  db: ContentDefinitionExecutor,
+  payload: ContentBackupPayload,
+  entryRows: ReadonlyMap<string, RestoreEntryRow>,
+) {
   const affectedTypeKeys = new Set((payload.typeDefinitions ?? []).map((item) => item.key))
-  for (const entry of payload.entries ?? []) {
-    const rows = await db.execute<{ type: string }>(sql`SELECT type FROM content_entries WHERE id = ${entry.id}`)
-    if (rows.length !== 1) throw new ContentDefinitionError('backup-mismatch', `restore destination entry ${entry.id} is missing`)
-    affectedTypeKeys.add(rows[0]!.type)
-  }
+  for (const entry of entryRows.values()) affectedTypeKeys.add(entry.type)
   for (const item of payload.statusDefinitions ?? []) {
     const rows = await db.execute<{ type: string }>(sql`SELECT DISTINCT type FROM content_entries WHERE status = ${item.key} ORDER BY type`)
     for (const row of rows) affectedTypeKeys.add(row.type)
   }
-  for (const key of [...affectedTypeKeys].sort()) {
+  return [...affectedTypeKeys].sort()
+}
+
+async function authorizeRestoreScope(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  typeKeys: readonly string[],
+  authorization: ContentDefinitionAuthorization,
+  policyVersion: string,
+): Promise<void> {
+  for (const key of typeKeys) {
     const assertion = await authorization.assert(db, principal, 'restoreBackup', key)
     if (assertion.policyVersion !== policyVersion) throw new ContentDefinitionError('authorization-drift', 'authorization policy changed while authorizing restore scope')
   }
+}
 
-  const destinationHash = await contentBackupDestinationHash(db, payload)
-  if (destinationHash !== input.destinationCorpusHash) throw new ContentDefinitionError('stale-impact', 'restore destination corpus changed')
-
-  const typeCurrents = new Map<string, ResolvedContentType>()
-  for (const item of payload.typeDefinitions ?? []) {
-    const current = await resolveContentType(db, item.key)
-    if (current.origin !== 'db') throw new ContentDefinitionError('code-definition-owned', `cannot restore deploy-owned type ${item.key}`)
-    typeCurrents.set(item.key, current)
+async function readAuthorizedRestoreDestination(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  manifest: ContentBackupManifest,
+  authorization: ContentDefinitionAuthorization,
+  policyVersion: string,
+  deps: ContentDestructiveDependencies,
+  opts: RestoreEvidenceOptions,
+) {
+  const snapshot = await readContentRestoreSnapshot(db, manifest, deps.backups)
+  const entryRows = await readRestoreEntries(db, snapshot.payload, opts.compactEntries === true)
+  const typeKeys = await restoreTypeScope(db, snapshot.payload, entryRows)
+  await authorizeRestoreScope(db, principal, typeKeys, authorization, policyVersion)
+  const destination = await captureContentBackupDestination(db, snapshot.payload, entryRows, opts)
+  for (const { current } of [...destination.typeCurrents.values(), ...destination.statusCurrents.values()]) {
+    if (current.origin !== 'db') throw new ContentDefinitionError('code-definition-owned', 'cannot restore a deploy-owned definition')
   }
-  const statusCurrents = new Map<string, ResolvedContentStatus>()
-  for (const item of payload.statusDefinitions ?? []) {
-    const current = await resolveContentStatus(db, item.key)
-    if (current.origin !== 'db') throw new ContentDefinitionError('code-definition-owned', `cannot restore deploy-owned status ${item.key}`)
-    statusCurrents.set(item.key, current)
-  }
+  const destinationCorpusHash = await canonicalContentMigrationHash(destination.state)
+  return { ...snapshot, ...destination, destinationCorpusHash, typeKeys }
+}
 
-  const restoredCounts: Record<string, number> = {}
-  const now = new Date().toISOString()
-  for (const entry of payload.entries ?? []) {
+async function planPreviewContentRestore(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  manifest: ContentBackupManifest,
+  authorization: ContentDefinitionAuthorization,
+  deps: ContentDestructiveDependencies,
+  opts: RestoreEvidenceOptions,
+): Promise<ContentBackupRestorePreview> {
+  const { policyVersion } = await authorization.assert(db, principal, 'restoreBackup')
+  const destination = await readAuthorizedRestoreDestination(db, principal, manifest, authorization, policyVersion, deps, opts)
+  return Object.freeze({ manifest: destination.manifest, destinationCorpusHash: destination.destinationCorpusHash })
+}
+
+interface RestoreWrite { statement: SQL; affectedRows?: number }
+type ContentRestorePlan = {
+  result: ContentBackupRestoreResult
+  mutation?: { writes: readonly RestoreWrite[]; event: ContentDefinitionEvent }
+}
+
+const restoreColumns = {
+  excerpt: 'excerpt', featuredMedia: 'featured_media', parentId: 'parent_id',
+  menuOrder: 'menu_order', templateKey: 'template_key', format: 'format',
+} as const
+type RestoreColumn = keyof typeof restoreColumns
+const restoreProperties = Object.keys(restoreColumns) as RestoreColumn[]
+
+function nativeRestoreEntryWrites(entries: readonly ContentBackupEntrySnapshot[], now: string): RestoreWrite[] {
+  const groups = new Map<string, { fields: readonly RestoreColumn[]; entries: Record<string, ContentSchemaValue>[] }>()
+  for (const entry of entries) {
+    const fields = restoreProperties.filter(field => own(entry, field))
+    const mask = fields.join(',')
+    let group = groups.get(mask)
+    if (!group) {
+      group = { fields, entries: [] }
+      groups.set(mask, group)
+    }
+    const value: Record<string, ContentSchemaValue> = { id: entry.id }
+    for (const field of fields) value[field] = entry[field] as ContentSchemaValue
+    group.entries.push(value)
+  }
+  return [...groups.values()].map(group => {
+    const assignments = group.fields.map(field => {
+      const column = sql.identifier(restoreColumns[field])
+      const path = `$.${field}`
+      return field === 'featuredMedia'
+        ? sql`${column} = CASE WHEN json_type(source.value, ${path}) = 'null' THEN NULL ELSE source.value -> ${path} END`
+        : sql`${column} = json_extract(source.value, ${path})`
+    })
+    return {
+      statement: sql`UPDATE content_entries AS entry SET ${sql.join(assignments, sql`, `)}, updated_at = ${now}
+        FROM json_each(${JSON.stringify(group.entries)}) AS source WHERE entry.id = json_extract(source.value, '$.id')`,
+      affectedRows: group.entries.length,
+    }
+  })
+}
+
+function callbackRestoreEntryWrites(entries: readonly ContentBackupEntrySnapshot[], now: string): RestoreWrite[] {
+  return entries.map(entry => {
     const assignments: SQL[] = []
     if (own(entry, 'excerpt')) assignments.push(sql`excerpt = ${entry.excerpt}`)
     if (own(entry, 'featuredMedia')) assignments.push(sql`featured_media = ${entry.featuredMedia === null ? null : JSON.stringify(entry.featuredMedia)}`)
@@ -1446,45 +1563,118 @@ export async function restoreContentBackup(
     if (own(entry, 'menuOrder')) assignments.push(sql`menu_order = ${entry.menuOrder}`)
     if (own(entry, 'templateKey')) assignments.push(sql`template_key = ${entry.templateKey ?? null}`)
     if (own(entry, 'format')) assignments.push(sql`format = ${entry.format ?? null}`)
-    const updated = await db.execute<{ id: string }>(sql`UPDATE content_entries SET ${sql.join(assignments, sql`, `)}, updated_at = ${now} WHERE id = ${entry.id} RETURNING id`)
-    if (updated.length !== 1) throw new ContentDefinitionError('stale-impact', `restore destination entry ${entry.id} changed or disappeared`)
+    return { statement: sql`UPDATE content_entries SET ${sql.join(assignments, sql`, `)}, updated_at = ${now} WHERE id = ${entry.id} RETURNING id`, affectedRows: 1 }
+  })
+}
+
+const contentRestoreKind = 'definition:restore'
+type RestoreReceipt = Awaited<ReturnType<typeof readDefinitionReceipt>> & {
+  restoreAuthority?: { policyVersion: string; typeKeys: readonly string[] }
+}
+
+async function planRestoreContentBackup(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: ContentBackupRestoreInput,
+  authorization: ContentDefinitionAuthorization,
+  deps: ContentDestructiveDependencies,
+  opts: RestoreEvidenceOptions,
+): Promise<ContentRestorePlan> {
+  const { policyVersion } = await authorization.assert(db, principal, 'restoreBackup')
+  assertRestoreManifest(input.manifest)
+  const scope = principalScope(principal)
+  const requestHash = await canonicalContentMigrationHash({ manifestId: input.manifest.id, destinationCorpusHash: input.destinationCorpusHash })
+  const replay = await readDefinitionReceipt(db, input.operationId, contentRestoreKind)
+  if (replay) {
+    if (replay.requestHash !== requestHash || replay.principalScope !== scope) {
+      throw new ContentDefinitionError('operation-conflict', 'restore operation id was reused with different identity')
+    }
+    const saved = (replay as RestoreReceipt).restoreAuthority
+    if (saved) {
+      if (saved.policyVersion !== policyVersion || !Array.isArray(saved.typeKeys) || saved.typeKeys.some(key => typeof key !== 'string' || !key)) {
+        throw new ContentDefinitionError('authorization-drift', 'restore receipt authority is unavailable')
+      }
+      await authorizeRestoreScope(db, principal, saved.typeKeys, authorization, policyVersion)
+    } else if (opts.compactEntries) {
+      const snapshot = await readContentRestoreSnapshot(db, input.manifest, deps.backups)
+      const entryRows = await readRestoreEntries(db, snapshot.payload, true)
+      const typeKeys = await restoreTypeScope(db, snapshot.payload, entryRows)
+      await authorizeRestoreScope(db, principal, typeKeys, authorization, policyVersion)
+    }
+    return { result: Object.freeze(replay.result as unknown as ContentBackupRestoreResult) }
   }
-  if ((payload.entries ?? []).length > 0) restoredCounts.entries = payload.entries!.length
+
+  const destination = await readAuthorizedRestoreDestination(db, principal, input.manifest, authorization, policyVersion, deps, opts)
+  if (destination.destinationCorpusHash !== input.destinationCorpusHash) {
+    throw new ContentDefinitionError('stale-impact', 'restore destination corpus changed')
+  }
+  const { payload, typeCurrents, statusCurrents } = destination
+  const restoredCounts: Record<string, number> = {}
+  const now = new Date().toISOString()
+  const entries = payload.entries ?? []
+  const writes = opts.compactEntries ? nativeRestoreEntryWrites(entries, now) : callbackRestoreEntryWrites(entries, now)
+  if (entries.length > 0) restoredCounts.entries = entries.length
 
   for (const item of payload.typeDefinitions ?? []) {
-    const current = typeCurrents.get(item.key)!
+    const { current, referenceCount } = typeCurrents.get(item.key)!
     const next = normalizeContentTypeDefinition(item.definition)
     const revision = current.revision + 1
     const version = current.version + 1
     const hash = await canonicalContentMigrationHash(next)
-    await writeDefinitionVersion(db, { kind: 'type', key: item.key, revision, canonicalHash: hash, definition: next as unknown as ContentSchemaValue, origin: 'db' })
-    const updated = await db.execute<{ key: string }>(sql`UPDATE content_type_definitions SET version = ${version}, current_revision = ${revision}, active = ${next.active}, canonical_hash = ${hash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${item.key} AND version = ${current.version} RETURNING key`)
-    if (updated.length !== 1) throw new ContentDefinitionError('stale-impact', `type definition ${item.key} changed during restore`)
-    await db.execute(sql`UPDATE content_entries SET type_definition_revision = ${revision} WHERE type = ${item.key}`)
+    writes.push(
+      { statement: sql`${definitionVersionInsert({ kind: 'type', key: item.key, revision, canonicalHash: hash, definition: next as unknown as ContentSchemaValue, origin: 'db' })} RETURNING definition_key`, affectedRows: 1 },
+      { statement: sql`UPDATE content_type_definitions SET version = ${version}, current_revision = ${revision}, active = ${next.active}, canonical_hash = ${hash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${item.key} AND version = ${current.version} RETURNING key`, affectedRows: 1 },
+      { statement: sql`UPDATE content_entries SET type_definition_revision = ${revision} WHERE type = ${item.key}`, affectedRows: opts.compactEntries ? referenceCount : undefined },
+    )
   }
   if ((payload.typeDefinitions ?? []).length > 0) restoredCounts.typeDefinitions = payload.typeDefinitions!.length
 
   for (const item of payload.statusDefinitions ?? []) {
-    const current = statusCurrents.get(item.key)!
+    const { current, referenceCount } = statusCurrents.get(item.key)!
     const next = normalizeContentStatusDefinition(item.definition)
     const revision = current.revision + 1
     const version = current.version + 1
     const hash = await canonicalContentMigrationHash(next)
-    await writeDefinitionVersion(db, { kind: 'status', key: item.key, revision, canonicalHash: hash, definition: next as unknown as ContentSchemaValue, origin: 'db' })
-    const updated = await db.execute<{ key: string }>(sql`UPDATE content_status_definitions SET version = ${version}, current_revision = ${revision}, active = ${item.active}, canonical_hash = ${hash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${item.key} AND version = ${current.version} RETURNING key`)
-    if (updated.length !== 1) throw new ContentDefinitionError('stale-impact', `status definition ${item.key} changed during restore`)
-    await db.execute(sql`UPDATE content_entries SET status_definition_revision = ${revision} WHERE status = ${item.key}`)
+    writes.push(
+      { statement: sql`${definitionVersionInsert({ kind: 'status', key: item.key, revision, canonicalHash: hash, definition: next as unknown as ContentSchemaValue, origin: 'db' })} RETURNING definition_key`, affectedRows: 1 },
+      { statement: sql`UPDATE content_status_definitions SET version = ${version}, current_revision = ${revision}, active = ${item.active}, canonical_hash = ${hash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${item.key} AND version = ${current.version} RETURNING key`, affectedRows: 1 },
+      { statement: sql`UPDATE content_entries SET status_definition_revision = ${revision} WHERE status = ${item.key}`, affectedRows: opts.compactEntries ? referenceCount : undefined },
+    )
   }
   if ((payload.statusDefinitions ?? []).length > 0) restoredCounts.statusDefinitions = payload.statusDefinitions!.length
 
-  const result: ContentBackupRestoreResult = Object.freeze({ operationId: input.operationId, manifestId: verified.id, destinationCorpusHash: input.destinationCorpusHash, restoredCounts: Object.freeze(restoredCounts) })
-  await writeDefinitionReceipt(db, { operationId: input.operationId, kind: 'definition:restore', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } })
+  const result: ContentBackupRestoreResult = Object.freeze({ operationId: input.operationId, manifestId: destination.manifest.id, destinationCorpusHash: input.destinationCorpusHash, restoredCounts: Object.freeze(restoredCounts) })
+  const receipt: RestoreReceipt = { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue,
+    restoreAuthority: { policyVersion, typeKeys: destination.typeKeys } }
+  writes.push({ statement: sql`${definitionReceiptInsert({ operationId: input.operationId, kind: contentRestoreKind, payload: receipt })} RETURNING id`, affectedRows: 1 })
   const event: ContentDefinitionEvent = {
     id: crypto.randomUUID(), version: 1, kind: 'backupRestored', operationId: input.operationId,
-    principalId: principal.id, manifestId: verified.id, destinationCorpusHash: input.destinationCorpusHash,
+    principalId: principal.id, manifestId: destination.manifest.id, destinationCorpusHash: input.destinationCorpusHash,
     restoredCounts: result.restoredCounts, authorizationPolicyVersion: policyVersion,
   }
-  await effects.audit.record(db, event)
-  await effects.outbox.enqueue(db, event)
+  return { result, mutation: { writes, event } }
+}
+
+export async function restoreContentBackup(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: ContentBackupRestoreInput,
+  authorization: ContentDefinitionAuthorization,
+  effects: ContentDefinitionEffects,
+  deps: ContentDestructiveDependencies,
+): Promise<ContentBackupRestoreResult> {
+  const { result, mutation } = await planRestoreContentBackup(db, principal, input, authorization, deps, {})
+  if (mutation) {
+    for (const write of mutation.writes) {
+      const rows = await db.execute(write.statement)
+      if (write.affectedRows !== undefined && rows.length !== write.affectedRows) {
+        throw new ContentDefinitionError('stale-impact', 'restore destination changed during the write')
+      }
+    }
+    await effects.audit.record(db, mutation.event)
+    await effects.outbox.enqueue(db, mutation.event)
+  }
   return result
 }
+
+export const __contentRestoreInternals = Object.freeze({ planPreviewContentRestore, planRestoreContentBackup })
