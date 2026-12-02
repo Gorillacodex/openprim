@@ -78,6 +78,23 @@ function entryShape(entry: ContentEntry) {
 }
 
 describe('prepareCreateContentEntryD1', () => {
+  it('replays a body at the bound and rejects body changes after preparation', async () => {
+    const { client } = await fixture()
+    const body = 'a'.repeat(1_000_000)
+    const submitted = { ...input, body }
+    const creation = await prepareCreateContentEntryD1(client, submitted, admin, deps)
+    await client.batch(creation.items)
+    const replay = await prepareCreateContentEntryD1(client, submitted, admin, deps)
+    expect(replay.result.replayed).toBe(true)
+    expect(replay.result.entry.body).toBe(body)
+    await client.batch(replay.items)
+
+    const stale = await prepareCreateContentEntryD1(client, submitted, admin, deps)
+    await client.execute(sql`UPDATE content_entries SET body = 'changed' WHERE id = ${creation.result.entry.id}`)
+    await expect(client.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT id FROM setup_outbox`)).toHaveLength(1)
+  })
+
   it('matches callback defaults and commits the generated row, native terms, event and receipt together', async () => {
     const [{ client }, postgres] = await Promise.all([fixture(), lifecycleFixture()])
     try {

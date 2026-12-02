@@ -1314,17 +1314,22 @@ const CONTENT_DELETE_PLAN_TOKEN = /^[0-9a-f]{64}$/
 type D1ContentPreparationClient = Pick<D1Client, 'execute' | 'prepare'>
 type D1DeleteResult = D1PreparedContribution<readonly ContentPermanentDeleteResult[]>
 
-function boundedD1ContentJson(value: unknown): string {
-  const json = JSON.stringify(value)
-  if (new TextEncoder().encode(json).length > MAX_D1_CONTENT_BIND_BYTES) {
+function assertD1ContentEvidenceBound(evidence: string): void {
+  if (new TextEncoder().encode(evidence).length > MAX_D1_CONTENT_BIND_BYTES) {
     throw new ContentLifecycleError('validation', 'content snapshot exceeds the D1 bound-value limit', 'd1BoundValueBytes')
   }
+}
+
+function boundedD1ContentJson(value: unknown): string {
+  const json = JSON.stringify(value)
+  assertD1ContentEvidenceBound(json)
   return json
 }
 
-function d1ContentEntrySnapshots(ids: readonly string[]): SQL {
+function d1ContentEntrySnapshots(ids: readonly string[], separateBody = false): SQL {
+  const bodyEvidence = separateBody ? sql`NULL` : sql`body`
   return sql`SELECT json_object(
-    'id', id, 'slug', slug, 'type', type, 'title', title, 'body', body, 'status', status, 'visibility', visibility,
+    'id', id, 'slug', slug, 'type', type, 'title', title, 'body', ${bodyEvidence}, 'status', status, 'visibility', visibility,
     'publishedAt', published_at, 'author', author, 'createdAt', created_at, 'updatedAt', updated_at,
     'parentId', parent_id, 'menuOrder', menu_order, 'templateKey', template_key, 'excerpt', excerpt,
     'featuredMedia', featured_media, 'commentStatus', comment_status, 'pingStatus', ping_status, 'sticky', sticky,
@@ -1337,7 +1342,8 @@ function d1ContentEntrySnapshots(ids: readonly string[]): SQL {
       FROM content_entry_terms et JOIN content_terms t ON t.id = et.term_id
       WHERE et.entry_id = content_entries.id ORDER BY t.depth, t.name, t.id
     )))
-  ) AS evidence FROM content_entries WHERE id IN (SELECT value FROM json_each(${boundedD1ContentJson(ids)}))`
+  ) AS evidence ${separateBody ? sql`, body` : sql.empty()}
+  FROM content_entries WHERE id IN (SELECT value FROM json_each(${boundedD1ContentJson(ids)}))`
 }
 
 export interface ContentD1CommandInput {
@@ -1507,13 +1513,15 @@ export async function prepareCreateContentEntryD1(
     }
     const { id } = plainObject(receipt.result)
     if (typeof id !== 'string') throw new ContentLifecycleError('integrity', 'create receipt is malformed')
-    const snapshot = d1ContentEntrySnapshots([id])
-    const [row] = await db.execute<{ evidence: string }>(snapshot)
+    const snapshot = d1ContentEntrySnapshots([id], true)
+    const [row] = await db.execute<{ evidence: string; body: string }>(snapshot)
     if (!row) throw new ContentLifecycleError('access-denied', 'content is unavailable')
     const raw = JSON.parse(row.evidence) as EntryRow & { terms: TermRef[] }
-    const entry = entryBase(raw, raw.terms)
+    const entry = entryBase({ ...raw, body: row.body }, raw.terms)
     authorizeCreateReplay(entry, type, statuses, principal)
-    checks.push(d1EvidenceMatches(snapshot, [row.evidence]),
+    assertD1ContentEvidenceBound(row.evidence)
+    assertD1CreateBodyBound(row.body)
+    checks.push(sql`EXISTS (SELECT 1 FROM (${snapshot}) WHERE evidence = ${row.evidence} AND body = ${row.body})`,
       sql`EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId}
         AND kind = 'content:create' AND state = 'committed' AND payload = ${journal.payload})`)
     const authority = await hostAuthority(mutationContext(operationId, principal, type, null, entry))
