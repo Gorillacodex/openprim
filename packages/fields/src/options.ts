@@ -235,7 +235,10 @@ export async function updateOptionsPage(tx: FieldsTransaction, key: string, patc
   const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(normalizedKeyValue))
   assertPrincipalCapability(authorized, current.page.manageCapability)
   if (current.page.origin === 'code' || (input.codePages ?? []).some((page) => page.key === normalizedKeyValue)) throw new FieldsLifecycleError('validation', 'effective key is owned by code', normalizedKeyValue)
-  const requestHash = await fieldsRequestHash({ kind: 'update-options-page', key: normalizedKeyValue, expectedVersion, patch })
+  const clearableFields = ['autoload', 'icon', 'menuTitle', 'parentKey', 'position', 'redirectToFirstChild'] as const
+  const clearedFields = clearableFields.filter(field => Object.prototype.propertyIsEnumerable.call(patch, field) && patch[field] === undefined)
+  const requestHash = await fieldsRequestHash({ kind: 'update-options-page', key: normalizedKeyValue, expectedVersion, patch,
+    ...(clearedFields.length > 0 ? { clearedFields } : {}) })
   const receipt = await readFieldsReceipt(tx, input.operationId)
   if (receipt) { assertReceiptReplay(receipt, { kind: 'fields:update-options-page', context: authorized, requestHash }); const replay = await readDbPage(tx, normalizedKeyValue); if (!replay) throw new FieldsLifecycleError('integrity', 'committed options receipt has no page'); return replay.page }
   if (current.page.version !== expectedVersion) throw new FieldsLifecycleError('stale-version', 'options page version changed')

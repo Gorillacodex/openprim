@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
+import { fieldsRequestHash } from './definition-lifecycle.js'
 import { makePgHarness } from './pg-harness.js'
 import { canonicalFieldGroupHash, type FieldGroup } from './schema.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
@@ -70,6 +71,27 @@ describe('options pages', () => {
     expect(updated).toMatchObject({ version: 2, title: 'Changed' })
     const versions = await db.transaction((tx) => tx.execute<{ revision: number; definition: unknown }>(sql`SELECT revision,definition FROM field_options_definition_versions WHERE options_key='site' ORDER BY revision`))
     expect(versions.map((row) => row.revision)).toEqual([1,2])
+  })
+
+  it('keeps the legacy update hash and conflicts when an operation changes from omission to clear', async () => {
+    const { db } = await fixture()
+    const original = await db.transaction(tx => createOptionsPage(tx, { ...definition, menuTitle: 'Settings' }, context(), { operationId: 'create-options' }))
+    const omit = { title: definition.title }
+    const clear = { ...omit, menuTitle: undefined }
+    const legacyHash = await fieldsRequestHash({ kind: 'update-options-page', key: 'site', expectedVersion: 1, patch: omit })
+    const existing = { operationId: 'legacy-update' }
+    await db.execute(sql`INSERT INTO fields_operation_receipts (operation_id, kind, principal_scope, request_hash, result)
+      VALUES (${existing.operationId}, 'fields:update-options-page', 'principal:admin-1', ${legacyHash}, '{"key":"site","version":1}')`)
+    await expect(db.transaction(tx => updateOptionsPage(tx, 'site', omit, 1, context(), existing))).resolves.toEqual(original)
+    await expect(db.transaction(tx => updateOptionsPage(tx, 'site', clear, 1, context(), existing)))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+
+    const changed = { operationId: 'clear-option' }
+    const applied = await db.transaction(tx => updateOptionsPage(tx, 'site', clear, 1, context(), changed))
+    expect(applied).not.toHaveProperty('menuTitle')
+    await expect(db.transaction(tx => updateOptionsPage(tx, 'site', clear, 1, context(), changed))).resolves.toEqual(applied)
+    await expect(db.transaction(tx => updateOptionsPage(tx, 'site', omit, 1, context(), changed)))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
   })
 
   it('uses separate read/write capabilities, recursive EAV versions, and exact write replay', async () => {
