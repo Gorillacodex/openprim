@@ -10,4 +10,4 @@ Type status maps and status-wide maps must preserve visibility and transition be
 
 Preparation is inert. The host accounts for every preflight read and submitted item against the 50-query invocation budget. Reuse package statement bounds and exact read evidence guards. Neither preview nor apply constructs a callback transaction. Existing callback entry points and persisted callback plan format retain their contracts.
 
-A deploy preflights route compilation against the complete prospective active type registry before preview or new application. Exact committed replay remains bound to the retained plan and receipt. Equal authority guard handles supplied for the same deploy authority are included once in the D1 batch.
+A deploy preflights route compilation against the complete prospective public type registry, including retained public routes before preview or new application. Exact committed replay remains bound to the retained plan and receipt. Equal authority guard handles supplied for the same deploy authority are included once in the D1 batch.
