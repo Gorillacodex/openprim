@@ -34,6 +34,11 @@
       "import": "./dist/engine-custom/index.js",
       "default": "./dist/engine-custom/index.js"
     },
+    "./email-ownership": {
+      "types": "./dist/email-ownership.d.ts",
+      "import": "./dist/email-ownership.js",
+      "default": "./dist/email-ownership.js"
+    },
     "./engine-better-auth": {
       "types": "./dist/engine-better-auth.d.ts",
       "import": "./dist/engine-better-auth.js",
