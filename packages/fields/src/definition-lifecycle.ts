@@ -1,4 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
+import type { D1BatchItem, D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { getTransactionIdentity, isTransactionCapabilityError, type TransactionIdentity } from '@openprim/db'
 import { canonicalFieldsMigrationHash } from './migrations/recursive-eav.js'
 import { resolveFieldDefinitionVersion } from './definitions.js'
@@ -191,9 +192,22 @@ export async function readFieldsReceipt<T extends FieldStorageValue = FieldStora
   const result = typeof row.result === 'string' ? (() => { try { return JSON.parse(row.result) as unknown } catch { return row.result } })() : row.result
   return Object.freeze({ kind: row.kind, principalScope: row.principalScope, requestHash: row.requestHash, result: freezeStorage(result) as T })
 }
-export async function writeFieldsReceipt(tx: FieldsTransaction, input: { operationId: string; kind: string; context: AuthorizedFieldsContext; requestHash: string; result: FieldStorageValue }): Promise<void> {
-  await tx.execute(sql`INSERT INTO fields_operation_receipts (operation_id, kind, principal_scope, request_hash, result, created_at)
-    VALUES (${input.operationId}, ${input.kind}, ${principalScope(input.context)}, ${input.requestHash}, ${JSON.stringify(input.result)}, ${new Date().toISOString()})`)
+type FieldsReceiptInput = {
+  operationId: string
+  kind: string
+  context: AuthorizedFieldsContext
+  requestHash: string
+  result: FieldStorageValue
+}
+
+function fieldsReceiptWrite(input: FieldsReceiptInput) {
+  return sql`INSERT INTO fields_operation_receipts (operation_id, kind, principal_scope, request_hash, result, created_at)
+    VALUES (${input.operationId}, ${input.kind}, ${principalScope(input.context)}, ${input.requestHash},
+      ${JSON.stringify(input.result)}, ${new Date().toISOString()})`
+}
+
+export async function writeFieldsReceipt(tx: FieldsTransaction, input: FieldsReceiptInput): Promise<void> {
+  await tx.execute(fieldsReceiptWrite(input))
 }
 export function assertReceiptReplay(receipt: FieldsOperationReceipt, input: { kind: string; context: AuthorizedFieldsContext; requestHash: string }): void {
   if (receipt.kind !== input.kind || receipt.principalScope !== principalScope(input.context) || receipt.requestHash !== input.requestHash) {
@@ -487,28 +501,141 @@ function normalizeGroupStrategy(strategy:FieldGroupChangeStrategy):FieldGroupCha
   throw new FieldsLifecycleError('validation','unknown field-group change strategy')
 }
 
-function groupDefinitionRef(key:string):EntityRef{return Object.freeze({entityType:'fields-group-definition',entityId:key})}
+function groupDefinitionRef(key: string): EntityRef {
+  return Object.freeze({ entityType: 'fields-group-definition', entityId: key })
+}
+
+interface FieldGroupCreateInput {
+  codeGroups?: readonly CodeFinalFieldGroup[]
+  operationId: string
+}
+
+export interface D1FieldGroupCreateInput extends FieldGroupCreateInput {
+  prepareAuthority(db: Pick<D1Client, 'prepare'>, groupKey: string): readonly D1BatchItem[]
+}
+
+const fieldGroupCreateKind = 'fields:create-field-group'
+
+async function normalizeGroupCreation(definition: FieldGroup, context: FieldsContext, input: FieldGroupCreateInput) {
+  const normalized = await normalizeFinalGroup(definition)
+  const key = normalizedGroupKey(normalized.key)
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', groupDefinitionRef(key))
+  const codeKeys = (input.codeGroups ?? []).map(group => group.key).sort()
+  if (codeKeys.includes(key)) throw new FieldsLifecycleError('validation', 'effective field-group key is owned by code', key)
+  const canonicalHash = await canonicalFieldGroupHash(normalized)
+  const requestHash = await fieldsRequestHash({ kind: 'create-field-group', canonicalHash, codeKeys })
+  return { key, normalized, authorized, canonicalHash, requestHash }
+}
+
+function groupCreationWrites(creation: Awaited<ReturnType<typeof normalizeGroupCreation>>) {
+  const { key, normalized, canonicalHash } = creation
+  const definition = JSON.stringify(normalized)
+  const now = new Date().toISOString()
+  return [
+    sql`INSERT INTO field_group_definitions
+      (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at)
+      VALUES (${key}, 'db', 1, ${normalized.active}, 1, ${canonicalHash}, ${definition}, ${now}, ${now})`,
+    sql`INSERT INTO field_definition_versions
+      (group_key, revision, canonical_hash, definition, origin, created_at)
+      VALUES (${key}, 1, ${canonicalHash}, ${definition}, 'db', ${now})`,
+  ] as const
+}
+
+function groupCreationReceipt(input: FieldGroupCreateInput, creation: Awaited<ReturnType<typeof normalizeGroupCreation>>): FieldsReceiptInput {
+  return {
+    operationId: input.operationId,
+    kind: fieldGroupCreateKind,
+    context: creation.authorized,
+    requestHash: creation.requestHash,
+    result: { key: creation.key, version: 1, revision: 1 },
+  }
+}
+
 export async function createFieldGroup(
-  tx:FieldsTransaction,
-  definition:FieldGroup,
-  context:FieldsContext,
-  input:{codeGroups?:readonly CodeFinalFieldGroup[];operationId:string},
-):Promise<ResolvedFinalFieldGroup>{
+  tx: FieldsTransaction,
+  definition: FieldGroup,
+  context: FieldsContext,
+  input: FieldGroupCreateInput,
+): Promise<ResolvedFinalFieldGroup> {
   assertActiveFieldsTransaction(tx)
-  const normalized=await normalizeFinalGroup(definition),key=normalizedGroupKey(normalized.key)
-  const authorized=await assertFieldsAuthorized(context,'manageDefinitions',groupDefinitionRef(key))
-  if((input.codeGroups??[]).some(group=>group.key===key))throw new FieldsLifecycleError('validation','effective field-group key is owned by code',key)
-  const canonicalHash=await canonicalFieldGroupHash(normalized)
-  const requestHash=await fieldsRequestHash({kind:'create-field-group',canonicalHash,codeKeys:(input.codeGroups??[]).map(group=>group.key).sort()})
-  const replay=await readFieldsReceipt(tx,input.operationId)
-  if(replay){assertReceiptReplay(replay,{kind:'fields:create-field-group',context:authorized,requestHash});const row=await finalGroupRow(tx,key);if(!row)throw new FieldsLifecycleError('integrity','committed group receipt has no definition');return resolvedFinalGroup(row)}
-  if(await finalGroupRow(tx,key))throw new FieldsLifecycleError('validation','field-group key already exists',key)
-  const now=new Date().toISOString()
-  await tx.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at) VALUES (${key},'db',1,${normalized.active},1,${canonicalHash},${JSON.stringify(normalized)},${now},${now})`)
-  await tx.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at) VALUES (${key},1,${canonicalHash},${JSON.stringify(normalized)},'db',${now})`)
-  const result:ResolvedFinalFieldGroup=Object.freeze({...normalized,origin:'db',version:1,revision:1})
-  await writeFieldsReceipt(tx,{operationId:input.operationId,kind:'fields:create-field-group',context:authorized,requestHash,result:Object.freeze({key,version:1,revision:1})})
-  return result
+  const creation = await normalizeGroupCreation(definition, context, input)
+  const { key, authorized, normalized, requestHash } = creation
+  const replay = await readFieldsReceipt(tx, input.operationId)
+  if (replay) {
+    assertReceiptReplay(replay, { kind: fieldGroupCreateKind, context: authorized, requestHash })
+    const row = await finalGroupRow(tx, key)
+    if (!row) throw new FieldsLifecycleError('integrity', 'committed group receipt has no definition')
+    return resolvedFinalGroup(row)
+  }
+  if (await finalGroupRow(tx, key)) throw new FieldsLifecycleError('validation', 'field-group key already exists', key)
+  for (const statement of groupCreationWrites(creation)) await tx.execute(statement)
+  await writeFieldsReceipt(tx, groupCreationReceipt(input, creation))
+  return Object.freeze({ ...normalized, origin: 'db', version: 1, revision: 1 })
+}
+
+function assertD1GroupBounds(definition: string): void {
+  if (new TextEncoder().encode(definition).byteLength > 1_000_000) {
+    throw new FieldsLifecycleError('validation', 'field group exceeds the D1 bound-value limit', 'definition')
+  }
+}
+
+/** Prepare an authorized field group creation for a host-owned D1 batch. */
+export async function prepareCreateFieldGroupD1(
+  db: Pick<D1Client, 'execute' | 'prepare'>,
+  definition: FieldGroup,
+  context: FieldsContext,
+  input: D1FieldGroupCreateInput,
+): Promise<D1PreparedContribution<ResolvedFinalFieldGroup>> {
+  const creation = await normalizeGroupCreation(definition, context, input)
+  const { key, authorized, normalized, requestHash } = creation
+  if (typeof input.operationId !== 'string' || !input.operationId || input.operationId.length > 256) {
+    throw new FieldsLifecycleError('validation', 'operationId is required', 'operationId')
+  }
+  assertD1GroupBounds(JSON.stringify(normalized))
+  if (typeof input.prepareAuthority !== 'function') {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 group creation requires prepared host authority')
+  }
+  const authority = input.prepareAuthority(Object.freeze({ prepare: db.prepare.bind(db) }), key)
+  if (!Array.isArray(authority) || authority.length === 0 || authority.length > 42) {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 group creation requires bounded host authority')
+  }
+
+  const receipt = await readFieldsReceipt(db, input.operationId)
+  if (receipt) assertReceiptReplay(receipt, { kind: fieldGroupCreateKind, context: authorized, requestHash })
+  const current = await finalGroupRow(db, key)
+  const receiptKey = sql`operation_id = ${input.operationId}`
+  if (receipt) {
+    const result = lifecycleRecord(receipt.result, 'field group creation receipt')
+    if (Object.keys(result).length !== 3 || result.key !== key || result.version !== 1 || result.revision !== 1 ||
+        !current || typeof current.definition !== 'string') {
+      throw new FieldsLifecycleError('integrity', 'committed group receipt is unavailable')
+    }
+    const currentDefinition = resolvedFinalGroup(current)
+    assertD1GroupBounds(current.definition)
+    const guard = db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM fields_operation_receipts
+      WHERE ${receiptKey} AND kind = ${fieldGroupCreateKind} AND principal_scope = ${principalScope(authorized)}
+        AND request_hash = ${requestHash}
+        AND json_extract(result, '$.key') = ${key} AND json_extract(result, '$.version') = 1
+        AND json_extract(result, '$.revision') = 1 AND (SELECT COUNT(*) FROM json_each(result)) = 3)
+      AND EXISTS (SELECT 1 FROM field_group_definitions c JOIN field_definition_versions v
+        ON v.group_key = c.key AND v.revision = c.current_revision AND v.canonical_hash = c.canonical_hash
+        AND v.definition = c.definition
+        WHERE c.key = ${key} AND c.origin = ${current.origin} AND c.version = ${Number(current.version)}
+          AND c.active = ${lifecycleBool(current.active)} AND c.current_revision = ${Number(current.currentRevision)}
+          AND c.canonical_hash = ${current.canonicalHash} AND c.definition = ${current.definition}
+          AND c.shadowed_db_version IS ${current.shadowedDbVersion})
+      THEN 1 ELSE json_extract('field-group replay evidence changed', '$') END AS ok`)
+    return Object.freeze({ items: Object.freeze([guard, ...authority] as const), result: currentDefinition })
+  }
+
+  if (current) throw new FieldsLifecycleError('validation', 'field-group key already exists', key)
+  const guard = db.prepare(sql`SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM field_group_definitions WHERE key = ${key})
+    AND NOT EXISTS (SELECT 1 FROM fields_operation_receipts WHERE ${receiptKey})
+    THEN 1 ELSE json_extract('field-group creation evidence changed', '$') END AS ok`)
+  const writes = groupCreationWrites(creation).map(statement => db.prepare(statement))
+  const record = db.prepare(fieldsReceiptWrite(groupCreationReceipt(input, creation)))
+  const result: ResolvedFinalFieldGroup = Object.freeze({ ...normalized, origin: 'db', version: 1, revision: 1 })
+  return Object.freeze({ items: Object.freeze([guard, ...authority, ...writes, record] as const), result })
 }
 
 export async function previewFieldGroupChange(

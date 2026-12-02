@@ -316,6 +316,8 @@ export {
   defineFinalFieldGroup,
   resolveFinalFieldGroups,
   createFieldGroup,
+  prepareCreateFieldGroupD1,
+  type D1FieldGroupCreateInput,
   previewFieldGroupChange,
   applyFieldGroupChange,
   previewFieldsCodeReconciliation,
