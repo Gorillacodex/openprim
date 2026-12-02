@@ -65,8 +65,9 @@ export function definitionD1Reads(db: D1DefinitionDb, deps: ContentDefinitionD1C
   const hostDb: D1DefinitionDb = Object.freeze({
     ...prepared,
     execute<Row extends Record<string, unknown>>(statement: SQLWrapper): Promise<readonly Row[]> {
-      assertStatementBounds(statement)
-      return db.execute<Row>(statement)
+      const read = sql`SELECT * FROM (${statement})`
+      assertStatementBounds(read)
+      return db.execute<Row>(read)
     },
   })
   const reader: ContentDefinitionExecutor = {

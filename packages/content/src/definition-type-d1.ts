@@ -3,6 +3,7 @@ import type { ContentPrincipal } from './authz.js'
 import {
   __contentTypeChangeInternals,
   type ContentDefinitionImpact,
+  type ContentDestructiveDependencies,
   type ContentTypeApplyInput,
   type ContentTypeChangeStrategy,
   type ContentTypePreviewInput,
@@ -15,15 +16,16 @@ import {
   type D1DefinitionDb,
 } from './definition-change-d1.js'
 import { ContentDefinitionError, type CodeContentType, type ResolvedContentType } from './registry.js'
+import type { CodeContentStatus } from './status.js'
 
 export type ContentTypeD1Dependencies = ContentDefinitionD1ChangeDependencies
 
-function assertCompatibleStrategies(strategies: readonly ContentTypeChangeStrategy[]): void {
+function assertD1TypeStrategies(strategies: readonly ContentTypeChangeStrategy[]): void {
   if (!Array.isArray(strategies) || strategies.length === 0 || strategies.some(strategy => typeof strategy?.kind !== 'string')) {
     throw new ContentDefinitionError('invalid-definition', 'expected a content type change strategy', 'strategies')
   }
-  if (strategies.length !== 1 || strategies[0]?.kind !== 'reject') {
-    throw new ContentDefinitionError('unsupported-capability', 'D1 type changes require the reject strategy')
+  if (strategies.some(strategy => strategy.kind === 'reassignType')) {
+    throw new ContentDefinitionError('unsupported-capability', 'D1 type reassignment requires a compatibility contribution')
   }
 }
 
@@ -37,7 +39,7 @@ export async function preparePreviewContentTypeChangeD1(
   deps: ContentTypeD1Dependencies,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<D1PreparedContribution<ContentDefinitionImpact>> {
-  assertCompatibleStrategies(input.strategies)
+  assertD1TypeStrategies(input.strategies)
   if (typeof input.key !== 'string' || !typeKey.test(input.key) ||
       !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1 ||
       (input.patch !== undefined && (!input.patch || typeof input.patch !== 'object' || Array.isArray(input.patch)))) {
@@ -53,14 +55,18 @@ export async function prepareApplyContentTypeChangeD1(
   principal: ContentPrincipal,
   input: ContentTypeApplyInput,
   deps: ContentTypeD1Dependencies,
-  opts: { codeTypes?: readonly CodeContentType[] } = {},
+  opts: { codeTypes?: readonly CodeContentType[]; codeStatuses?: readonly CodeContentStatus[]; destructive?: ContentDestructiveDependencies } = {},
 ): Promise<D1PreparedContribution<ResolvedContentType | null>> {
-  assertCompatibleStrategies(input.strategies)
+  assertD1TypeStrategies(input.strategies)
   if (typeof input.impactToken !== 'string' || !impactToken.test(input.impactToken) ||
       typeof input.operationId !== 'string' || !input.operationId.trim() || input.operationId.length > 256) {
     throw new ContentDefinitionError('invalid-definition', 'expected a valid impact token and operation ID')
   }
   const evidence = definitionD1Reads(db, deps)
   const plan = await __contentTypeChangeInternals.planContentTypeChange(evidence.reader, principal, input, evidence.authorization, opts)
-  return prepareDefinitionMutationD1(evidence, deps, plan)
+  const mutation = plan.mutation
+  return prepareDefinitionMutationD1(evidence, deps, {
+    result: plan.result,
+    ...(mutation ? { mutation: { ...mutation, statements: [...mutation.strategies, ...mutation.statements] } } : {}),
+  })
 }

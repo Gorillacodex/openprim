@@ -239,7 +239,34 @@ function removed<T>(before: readonly T[] | undefined, after: readonly T[] | unde
 }
 
 function validateStrategies(strategies: readonly ContentTypeChangeStrategy[]): void {
-  if (strategies.length === 0) throw new ContentDefinitionError('strategy-conflict', 'at least one strategy is required')
+  if (!Array.isArray(strategies) || strategies.length === 0) {
+    throw new ContentDefinitionError('strategy-conflict', 'at least one strategy is required')
+  }
+  for (const strategy of strategies) {
+    if (!strategy || typeof strategy !== 'object' ||
+        !['reject', 'deactivate', 'mapStatus', 'detachTaxonomies', 'flattenHierarchy',
+          'retainDormantFeatureData', 'purgeFeatureData', 'reassignType'].includes(strategy.kind)) {
+      throw new ContentDefinitionError('invalid-definition', 'unknown content type change strategy', 'strategies')
+    }
+    if (strategy.kind === 'mapStatus') {
+      if (!strategy.mappings || typeof strategy.mappings !== 'object' || Array.isArray(strategy.mappings) ||
+          Object.keys(strategy.mappings).length === 0 ||
+          Object.entries(strategy.mappings).some(([from, to]) => !/^[a-z][a-z0-9_-]{0,63}$/.test(from) ||
+            typeof to !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(to))) {
+        throw new ContentDefinitionError('invalid-definition', 'status mappings require valid source and target status keys', 'strategies')
+      }
+    }
+    if (strategy.kind === 'detachTaxonomies') {
+      assertDistinctStrategyKeys(strategy.taxonomyKeys, 'taxonomyKeys')
+    }
+    if (strategy.kind === 'purgeFeatureData' || strategy.kind === 'retainDormantFeatureData') {
+      assertDistinctStrategyKeys(strategy.features, 'features')
+      if (strategy.kind === 'purgeFeatureData' &&
+          (typeof strategy.backupId !== 'string' || !strategy.backupId.trim() || strategy.backupId.length > 256)) {
+        throw new ContentDefinitionError('backup-required', 'feature purge requires a valid backup ID', 'backupId')
+      }
+    }
+  }
   if (strategies.some((strategy) => strategy.kind === 'reject') && strategies.length !== 1) {
     throw new ContentDefinitionError('strategy-conflict', 'reject must be the sole strategy')
   }
@@ -254,10 +281,62 @@ function validateStrategies(strategies: readonly ContentTypeChangeStrategy[]): v
   }
 }
 
+function assertDistinctStrategyKeys(value: unknown, field: string): asserts value is readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length ||
+      value.some(key => typeof key !== 'string' || !key.trim() || key.length > 128)) {
+    throw new ContentDefinitionError('invalid-definition', 'strategy keys must be distinct bounded strings', field)
+  }
+}
+
+function typeStrategyCoverage(
+  request: ReturnType<typeof requestRecord>,
+  current: ResolvedContentType,
+  next: ContentTypeDefinition,
+  impact: StoredImpactPlan,
+): void {
+  const { strategies } = request
+  const statusMapping = strategies.find(strategy => strategy.kind === 'mapStatus')
+  const detached = new Set<string>()
+  const handledFeatures = new Set<string>()
+  const removedTaxonomies = removed(current.taxonomies, next.taxonomies)
+  const removedFeatures = removed(current.supports, next.supports)
+  const clearsParents = strategies.some(strategy => strategy.kind === 'flattenHierarchy' ||
+    (strategy.kind === 'purgeFeatureData' && strategy.features.includes('pageAttributes')))
+  for (const strategy of strategies) {
+    if (strategy.kind === 'detachTaxonomies') {
+      for (const taxonomy of strategy.taxonomyKeys) {
+        if (!removedTaxonomies.includes(taxonomy)) {
+          throw new ContentDefinitionError('strategy-conflict', `taxonomy ${taxonomy} is retained by the updated type`)
+        }
+        detached.add(taxonomy)
+      }
+    }
+    if (strategy.kind === 'retainDormantFeatureData' || strategy.kind === 'purgeFeatureData') {
+      for (const feature of strategy.features) {
+        if (!removedFeatures.includes(feature) || handledFeatures.has(feature)) {
+          throw new ContentDefinitionError('strategy-conflict', `feature ${feature} requires one applicable strategy`)
+        }
+        handledFeatures.add(feature)
+      }
+    }
+  }
+  const hasStrategy = (kind: ContentTypeChangeStrategy['kind']) => strategies.some(strategy => strategy.kind === kind)
+  for (const issue of impact.incompatibilities) {
+    if (issue === 'hierarchy' && clearsParents) continue
+    if (issue === 'deactivate-with-entries' && hasStrategy('deactivate')) continue
+    if (issue === 'delete-with-entries' && hasStrategy('reassignType')) continue
+    if (issue.startsWith('status:') && statusMapping && Object.hasOwn(statusMapping.mappings, issue.slice(7))) continue
+    if (issue.startsWith('taxonomy:') && detached.has(issue.slice(9))) continue
+    if (issue.startsWith('feature:') && handledFeatures.has(issue.slice(8))) continue
+    throw new ContentDefinitionError('strategy-conflict', `no strategy covers the ${issue} incompatibility`)
+  }
+}
+
 function typeImpactCounts(current: ResolvedContentType, next: ContentTypeDefinition, rows: readonly CorpusRow[]): { counts: Record<string, number>; incompatibilities: string[] } {
   const counts: Record<string, number> = { entries: rows.length }
   const incompatibilities: string[] = []
-  for (const status of removed(current.statusKeys, next.statusKeys)) {
+  const sourceStatuses = current.statusKeys ?? [...new Set(rows.map(row => row.status))]
+  for (const status of next.statusKeys ? removed(sourceStatuses, next.statusKeys) : []) {
     const count = rows.filter((row) => row.status === status).length
     counts[`status:${status}`] = count
     if (count > 0) incompatibilities.push(`status:${status}`)
@@ -430,7 +509,10 @@ async function verifyBackups(
     const expectedCounts = Object.fromEntries(purge.features.map((feature) => [`feature:${feature}`, plan.affectedCounts[`feature:${feature}`] ?? 0]))
     const scopeHash = await canonicalContentMigrationHash({ definitionKey: plan.key, features: [...purge.features].sort(), policyVersion: plan.policyVersion, corpusVersion: plan.corpusVersion, corpusHash: plan.corpusHash })
     const manifest = await destructive.backups.verify(db, purge.backupId, scopeHash, plan.corpusVersion, plan.corpusHash, expectedCounts)
-    if (!manifest.immutable || manifest.id !== purge.backupId || manifest.scopeHash !== scopeHash || manifest.corpusHash !== plan.corpusHash) {
+    if (!manifest || manifest.immutable !== true || manifest.id !== purge.backupId || manifest.scopeHash !== scopeHash ||
+        manifest.corpusVersion !== plan.corpusVersion || manifest.corpusHash !== plan.corpusHash ||
+        !Number.isSafeInteger(manifest.byteCount) || manifest.byteCount < 0 ||
+        !matchesBackupCounts(manifest.itemCounts, expectedCounts)) {
       throw new ContentDefinitionError('backup-mismatch', 'backup manifest does not match the bound destructive scope')
     }
     ids.push(manifest.id)
@@ -438,44 +520,86 @@ async function verifyBackups(
   return Object.freeze(ids.sort())
 }
 
-async function applyTypeStrategies(
+function matchesBackupCounts(actual: unknown, expected: Readonly<Record<string, number>>): boolean {
+  if (!actual || typeof actual !== 'object' || Array.isArray(actual)) return false
+  const counts = actual as Readonly<Record<string, unknown>>
+  const entries = Object.entries(expected)
+  return Object.keys(counts).length === entries.length &&
+    entries.every(([key, value]) => Object.hasOwn(counts, key) && counts[key] === value)
+}
+
+async function matchesStoredDefinitionHash(definition: unknown, expectedHash: string): Promise<boolean> {
+  try {
+    return await canonicalContentMigrationHash(parsePayload(definition)) === expectedHash
+  } catch {
+    return false
+  }
+}
+
+async function planTypeStrategyWrites(
   db: ContentDefinitionExecutor,
   key: string,
   strategies: readonly ContentTypeChangeStrategy[],
-  opts: { codeTypes?: readonly CodeContentType[]; codeStatuses?: readonly CodeContentStatus[] },
-): Promise<void> {
+  opts: { codeTypes?: readonly CodeContentType[]; codeStatuses?: readonly CodeContentStatus[]; nextType?: ContentTypeDefinition },
+): Promise<readonly SQL[]> {
+  const statements: SQL[] = []
   for (const strategy of strategies) {
     if (strategy.kind === 'reject' || strategy.kind === 'deactivate' || strategy.kind === 'retainDormantFeatureData') continue
     if (strategy.kind === 'mapStatus') {
+      const mappings = []
       for (const [from, to] of Object.entries(strategy.mappings).sort(([a], [b]) => a.localeCompare(b))) {
         const target = await resolveContentStatus(db, to, { codeStatuses: opts.codeStatuses })
         if (!target.active) throw new ContentDefinitionError('strategy-conflict', `target status ${to} is inactive`)
-        await db.execute(sql`UPDATE content_entries SET status = ${to}, status_definition_revision = ${target.revision} WHERE type = ${key} AND status = ${from}`)
+        if (opts.nextType) {
+          const source = await resolveContentStatus(db, from, { codeStatuses: opts.codeStatuses })
+          if (from === to || (opts.nextType.statusKeys && !opts.nextType.statusKeys.includes(to)) ||
+              source.published !== target.published || source.transitionInput !== target.transitionInput ||
+              source.publiclyQueryable !== target.publiclyQueryable || source.internal !== target.internal) {
+            throw new ContentDefinitionError('strategy-conflict', 'status mapping requires a compatible target allowed by the updated type')
+          }
+          const [version] = await db.execute<{ canonicalHash: string; definition: unknown }>(sql`SELECT canonical_hash AS "canonicalHash", definition
+            FROM content_definition_versions WHERE definition_kind = 'status' AND definition_key = ${target.key} AND revision = ${target.revision}`)
+          if (version?.canonicalHash !== target.canonicalHash ||
+              !await matchesStoredDefinitionHash(version.definition, target.canonicalHash)) {
+            throw new ContentDefinitionError('strategy-conflict', 'status mapping target has no current immutable revision')
+          }
+        }
+        mappings.push({ from, to, revision: target.revision })
+      }
+      if (mappings.length > 0) {
+        const sources = sql.join(mappings.map(({ from }) => sql`${from}`), sql`, `)
+        const statuses = sql.join(mappings.map(({ from, to }) => sql`WHEN ${from} THEN ${to}`), sql` `)
+        const revisions = sql.join(mappings.map(({ from, revision }) => sql`WHEN ${from} THEN ${revision}`), sql` `)
+        statements.push(sql`UPDATE content_entries SET status = CASE status ${statuses} ELSE status END,
+          status_definition_revision = CASE status ${revisions} ELSE status_definition_revision END
+          WHERE type = ${key} AND status IN (${sources})`)
       }
     } else if (strategy.kind === 'flattenHierarchy') {
-      await db.execute(sql`UPDATE content_entries SET parent_id = NULL WHERE type = ${key} AND parent_id IS NOT NULL`)
+      statements.push(sql`UPDATE content_entries SET parent_id = NULL WHERE type = ${key} AND parent_id IS NOT NULL`)
     } else if (strategy.kind === 'detachTaxonomies') {
       for (const taxonomy of [...new Set(strategy.taxonomyKeys)].sort()) {
-        await db.execute(sql`DELETE FROM content_entry_terms WHERE entry_id IN (SELECT id FROM content_entries WHERE type = ${key}) AND term_id IN (SELECT id FROM content_terms WHERE taxonomy = ${taxonomy})`)
+        statements.push(sql`DELETE FROM content_entry_terms WHERE entry_id IN (SELECT id FROM content_entries WHERE type = ${key}) AND term_id IN (SELECT id FROM content_terms WHERE taxonomy = ${taxonomy})`)
       }
     } else if (strategy.kind === 'purgeFeatureData') {
       for (const feature of strategy.features) {
-        if (feature === 'excerpt') await db.execute(sql`UPDATE content_entries SET excerpt = '' WHERE type = ${key}`)
-        else if (feature === 'featuredImage') await db.execute(sql`UPDATE content_entries SET featured_media = NULL WHERE type = ${key}`)
-        else if (feature === 'pageAttributes') await db.execute(sql`UPDATE content_entries SET parent_id = NULL, menu_order = 0, template_key = NULL WHERE type = ${key}`)
-        else if (feature === 'postFormats') await db.execute(sql`UPDATE content_entries SET format = NULL WHERE type = ${key}`)
+        if (feature === 'excerpt') statements.push(sql`UPDATE content_entries SET excerpt = '' WHERE type = ${key}`)
+        else if (feature === 'featuredImage') statements.push(sql`UPDATE content_entries SET featured_media = NULL WHERE type = ${key}`)
+        else if (feature === 'pageAttributes') statements.push(sql`UPDATE content_entries SET parent_id = NULL, menu_order = 0, template_key = NULL WHERE type = ${key}`)
+        else if (feature === 'postFormats') statements.push(sql`UPDATE content_entries SET format = NULL WHERE type = ${key}`)
+        else throw new ContentDefinitionError('unsupported-capability', `purge requires a feature storage contribution for ${feature}`)
       }
     } else if (strategy.kind === 'reassignType') {
       const target = await resolveContentType(db, strategy.targetTypeKey, { codeTypes: opts.codeTypes })
       if (!target.active) throw new ContentDefinitionError('strategy-conflict', 'target type is inactive')
-      await db.execute(sql`UPDATE content_entries SET type = ${target.key}, type_definition_revision = ${target.revision} WHERE type = ${key}`)
+      statements.push(sql`UPDATE content_entries SET type = ${target.key}, type_definition_revision = ${target.revision} WHERE type = ${key}`)
     }
   }
+  return statements
 }
 
 interface ContentTypeChangePlan {
   result: ResolvedContentType | null
-  mutation?: { statements: readonly SQL[]; event: ContentDefinitionEvent; key: string; delete: boolean }
+  mutation?: { strategies: readonly SQL[]; statements: readonly SQL[]; event: ContentDefinitionEvent; key: string; delete: boolean }
 }
 
 type ContentTypeApplyOptions = {
@@ -498,6 +622,10 @@ async function planContentTypeChange(
   const { policyVersion } = await authorization.assert(db, principal, 'changeType', plan.key)
   if (policyVersion !== plan.policyVersion) throw new ContentDefinitionError('authorization-drift', 'authorization policy changed after preview')
   if (await strategyHash(input.strategies) !== plan.strategyHash) throw new ContentDefinitionError('stale-impact', 'strategies differ from preview')
+  if (!plan.request || typeof plan.request !== 'object' || !Object.hasOwn(plan.request, 'strategies') ||
+      Object.hasOwn(plan.request, 'codeReconciliation')) {
+    throw new ContentDefinitionError('stale-impact', 'impact token belongs to another definition action')
+  }
 
   const scope = principalScope(principal)
   const requestHash = await canonicalContentMigrationHash({ impactToken: input.impactToken, strategies: input.strategies })
@@ -515,10 +643,9 @@ async function planContentTypeChange(
   const { evidence } = await typeImpactEvidence(db, current, next)
   if (evidence.hash !== plan.corpusHash || evidence.version !== plan.corpusVersion) throw new ContentDefinitionError('stale-impact', 'affected corpus changed after preview')
 
+  typeStrategyCoverage(request, current, next, plan)
+  const strategyStatements = await planTypeStrategyWrites(db, plan.key, input.strategies, { ...opts, nextType: next })
   const backups = await verifyBackups(db, plan, input.strategies, opts.destructive)
-  if (input.strategies[0]?.kind === 'reject' && plan.incompatibilities.length > 0) {
-    throw new ContentDefinitionError('strategy-conflict', 'reject strategy cannot apply an incompatible change')
-  }
 
   const version = current.version + 1
   const revision = current.revision + 1
@@ -542,7 +669,7 @@ async function planContentTypeChange(
     impactToken: input.impactToken, authorizationPolicyVersion: policyVersion, corpusVersion: plan.corpusVersion,
     corpusHash: plan.corpusHash, affectedCounts: plan.affectedCounts, backupIds: backups,
   }
-  return { result, mutation: { statements, event, key: plan.key, delete: request.delete } }
+  return { result, mutation: { strategies: strategyStatements, statements, event, key: plan.key, delete: request.delete } }
 }
 
 export async function applyContentTypeChange(
@@ -555,7 +682,7 @@ export async function applyContentTypeChange(
 ): Promise<ResolvedContentType | null> {
   const { result, mutation } = await planContentTypeChange(db, principal, input, authorization, opts)
   if (mutation) {
-    await applyTypeStrategies(db, mutation.key, input.strategies, opts)
+    for (const statement of mutation.strategies) await db.execute(statement)
     if (mutation.delete) {
       const remaining = await db.execute<{ count: unknown }>(sql`SELECT COUNT(*) AS count FROM content_entries WHERE type = ${mutation.key}`)
       if (countValue(remaining[0]?.count ?? 0) > 0) {
@@ -1024,7 +1151,9 @@ export async function applyContentCodeReconciliation(
   }
 
   for (const { stored, strategies } of verifiedTypeImpacts) {
-    await applyTypeStrategies(db, stored.key, strategies, { codeTypes: next.types, codeStatuses: next.statuses })
+    for (const statement of await planTypeStrategyWrites(db, stored.key, strategies, { codeTypes: next.types, codeStatuses: next.statuses })) {
+      await db.execute(statement)
+    }
   }
 
   for (const { stored, strategy } of verifiedStatusImpacts) {

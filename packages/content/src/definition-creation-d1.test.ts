@@ -4,6 +4,7 @@ import { Miniflare } from 'miniflare'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   applyContentTypeChange,
+  canonicalContentMigrationHash,
   ContentDefinitionError,
   defineContentStatus,
   defineContentType,
@@ -17,6 +18,8 @@ import {
   resolveContentStatus,
   resolveContentType,
   type ContentDefinitionD1CreationDependencies,
+  type ContentBackupManifest,
+  type ContentBackupStore,
   type ContentStatusD1Dependencies,
   type ContentStatusDefinition,
   type ContentTypeD1Dependencies,
@@ -333,7 +336,7 @@ describe('native D1 compatible content type changes', () => {
     const previewInput = { key: 'book', expectedVersion: 1, delete: true, strategies: rejectStrategies }
     await expect(preparePreviewContentTypeChangeD1(db, admin, previewInput, typeChangeDeps, { codeTypes: [defineContentType(bookType())] }))
       .rejects.toMatchObject({ code: 'code-definition-owned' })
-    await expect(preparePreviewContentTypeChangeD1(db, admin, { ...previewInput, strategies: [{ kind: 'deactivate' }] }, typeChangeDeps))
+    await expect(preparePreviewContentTypeChangeD1(db, admin, { ...previewInput, strategies: [{ kind: 'reassignType', targetTypeKey: 'other-type' }] }, typeChangeDeps))
       .rejects.toMatchObject({ code: 'unsupported-capability' })
     const preview = await preparePreviewContentTypeChangeD1(db, admin, previewInput, typeChangeDeps)
     await db.batch(preview.items)
@@ -361,5 +364,166 @@ describe('native D1 compatible content type changes', () => {
     await expect(db.batch(replay.items)).rejects.toSatisfy(isD1BatchError)
     await expect(prepareApplyContentTypeChangeD1(db, admin, apply, typeChangeDeps))
       .rejects.toMatchObject({ code: 'stale-impact' })
+  })
+})
+
+describe('native type data migration', () => {
+  it('maps original statuses, flattens parents, detaches scoped terms, and retains dormant features', async () => {
+    const definition = { ...bookType(), statusKeys: ['draft', 'review', 'archive'], taxonomies: ['topic', 'category'] }
+    const db = await typeFixture(definition)
+    for (const key of ['draft', 'review', 'archive']) {
+      const created = await prepareCreateContentStatusD1(db, admin, {
+        operationId: `status:${key}`, definition: { ...status, key, label: key },
+      }, { ...deps, authorize: (reader, principal) => deps.authorize(reader, principal, 'createStatus', 'review') })
+      await db.batch(created.items)
+    }
+    await db.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,created_at,updated_at,parent_id,excerpt)
+      VALUES ('root','root','book','Root','','draft','private','admin','2026-01-01','2026-01-01',NULL,''),
+        ('child','child','book','Child','','review','private','admin','2026-01-01','2026-01-01','root','Retained excerpt'),
+        ('other','other','other-type','Other','','draft','private','admin','2026-01-01','2026-01-01',NULL,'')`)
+    await db.execute(sql`INSERT INTO content_terms VALUES ('topic-one','topic'), ('category-one','category')`)
+    await db.execute(sql`INSERT INTO content_entry_terms VALUES
+      ('child','topic-one'), ('child','category-one'), ('other','topic-one')`)
+    const strategies = [
+      { kind: 'mapStatus', mappings: { draft: 'review', review: 'archive' } },
+      { kind: 'flattenHierarchy' },
+      { kind: 'detachTaxonomies', taxonomyKeys: ['topic'] },
+      { kind: 'retainDormantFeatureData', features: ['excerpt'] },
+    ] as const
+    const preview = await preparePreviewContentTypeChangeD1(db, admin, {
+      key: 'book', expectedVersion: 1, strategies, patch: {
+        statusKeys: ['review', 'archive'], hierarchical: false, taxonomies: ['category'],
+        supports: definition.supports.filter(feature => feature !== 'excerpt'),
+      },
+    }, typeChangeDeps)
+    await db.batch(preview.items)
+    expect(preview.result.affectedCounts).toMatchObject({
+      entries: 2, 'status:draft': 1, hierarchy: 1, 'taxonomy:topic': 1, 'feature:excerpt': 1,
+    })
+    const input = { impactToken: preview.result.token, operationId: 'migrate-book', strategies }
+    const stale = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)
+    await db.execute(sql`INSERT INTO content_definition_versions
+      (definition_kind,definition_key,revision,canonical_hash,definition,origin,created_at)
+      SELECT definition_kind,definition_key,2,canonical_hash,definition,origin,created_at
+      FROM content_definition_versions WHERE definition_kind = 'status' AND definition_key = 'archive' AND revision = 1`)
+    await db.execute(sql`UPDATE content_status_definitions SET current_revision = 2 WHERE key = 'archive'`)
+    await expect(db.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE content_definition_versions SET definition = '{}'
+      WHERE definition_kind = 'status' AND definition_key = 'archive' AND revision = 2`)
+    await expect(prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps))
+      .rejects.toMatchObject({ code: 'strategy-conflict', detail: expect.stringContaining('immutable revision') })
+    await db.execute(sql`UPDATE content_definition_versions SET definition = (
+      SELECT definition FROM content_status_definitions WHERE key = 'archive'
+    ) WHERE definition_kind = 'status' AND definition_key = 'archive' AND revision = 2`)
+    const failure = await prepareApplyContentTypeChangeD1(db, admin, input, {
+      ...typeChangeDeps, prepareOutbox: prepare => prepare.prepare(sql`INSERT INTO outbox VALUES (NULL, NULL)`),
+    })
+    await expect(db.batch(failure.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT status, parent_id FROM content_entries WHERE id = 'child'`))
+      .toEqual([{ status: 'review', parent_id: 'root' }])
+    const ready = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)
+    await db.batch(ready.items)
+    expect(await db.execute(sql`SELECT id,status,status_definition_revision AS revision,parent_id,excerpt
+      FROM content_entries WHERE type = 'book' ORDER BY id`)).toEqual([
+      { id: 'child', status: 'archive', revision: 2, parent_id: null, excerpt: 'Retained excerpt' },
+      { id: 'root', status: 'review', revision: 1, parent_id: null, excerpt: '' },
+    ])
+    expect(await db.execute(sql`SELECT entry_id,term_id FROM content_entry_terms ORDER BY entry_id`)).toEqual([
+      { entry_id: 'child', term_id: 'category-one' }, { entry_id: 'other', term_id: 'topic-one' },
+    ])
+    const replay = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(ready.result)
+  })
+
+  it('requires complete narrowing coverage and supports deactivation with existing entries', async () => {
+    const db = await typeFixture()
+    await db.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,created_at,updated_at,parent_id,excerpt)
+      VALUES ('root','root','book','Root','','draft','private','admin','2026-01-01','2026-01-01',NULL,'Stored')`)
+    const flatten = [{ kind: 'flattenHierarchy' }] as const
+    const incompatible = await preparePreviewContentTypeChangeD1(db, admin, {
+      key: 'book', expectedVersion: 1, strategies: flatten,
+      patch: { supports: bookType().supports.filter(feature => feature !== 'excerpt') },
+    }, typeChangeDeps)
+    await db.batch(incompatible.items)
+    await expect(prepareApplyContentTypeChangeD1(db, admin, {
+      impactToken: incompatible.result.token, operationId: 'incomplete', strategies: flatten,
+    }, typeChangeDeps)).rejects.toMatchObject({ code: 'strategy-conflict', detail: expect.stringContaining('feature:excerpt') })
+
+    const deactivate = [{ kind: 'deactivate' }] as const
+    const impact = await preparePreviewContentTypeChangeD1(db, admin, {
+      key: 'book', expectedVersion: 1, deactivate: true, strategies: deactivate,
+    }, typeChangeDeps)
+    await db.batch(impact.items)
+    expect(impact.result.incompatibilities).toEqual(['deactivate-with-entries'])
+    const applied = await prepareApplyContentTypeChangeD1(db, admin, {
+      impactToken: impact.result.token, operationId: 'deactivate-book', strategies: deactivate,
+    }, typeChangeDeps)
+    await db.batch(applied.items)
+    expect(applied.result).toMatchObject({ active: false, revision: 2 })
+    expect(await db.execute(sql`SELECT excerpt FROM content_entries WHERE id = 'root'`)).toEqual([{ excerpt: 'Stored' }])
+  })
+
+  it('guards an exact immutable backup and leaves values untouched on a failed purge batch', async () => {
+    const db = await typeFixture()
+    await db.execute(sql`CREATE TABLE definition_backups (id TEXT PRIMARY KEY, payload TEXT NOT NULL)`)
+    await db.execute(sql`INSERT INTO content_entries
+      (id,slug,type,title,body,status,visibility,author,created_at,updated_at,excerpt)
+      VALUES ('root','root','book','Root','','draft','private','admin','2026-01-01','2026-01-01','Saved for recovery')`)
+    const backupId = 'excerpt-backup'
+    const strategies = [{ kind: 'purgeFeatureData', features: ['excerpt'], backupId }] as const
+    const preview = await preparePreviewContentTypeChangeD1(db, admin, {
+      key: 'book', expectedVersion: 1, strategies,
+      patch: { supports: bookType().supports.filter(feature => feature !== 'excerpt') },
+    }, typeChangeDeps)
+    await db.batch(preview.items)
+    const { corpusHash, corpusVersion } = preview.result
+    const manifest: ContentBackupManifest = {
+      id: backupId, corpusHash, corpusVersion, immutable: true, itemCounts: { 'feature:excerpt': 1 }, byteCount: 20,
+      scopeHash: await canonicalContentMigrationHash({ definitionKey: 'book', features: ['excerpt'], policyVersion: 'p1', corpusHash, corpusVersion }),
+    }
+    const record = async (value: ContentBackupManifest) => {
+      await db.execute(sql`INSERT INTO definition_backups (id,payload) VALUES (${backupId}, ${JSON.stringify(value)})
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`)
+    }
+    const backups: ContentBackupStore = {
+      async verify(reader, id) {
+        const [row] = await reader.execute<{ payload: string }>(sql`SELECT payload FROM definition_backups WHERE id = ${id}`)
+        return JSON.parse(row!.payload) as ContentBackupManifest
+      },
+      async read() { throw new Error('restore is a separate operation') },
+    }
+    const input = { impactToken: preview.result.token, operationId: 'purge-book', strategies }
+    await expect(prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)).rejects.toMatchObject({ code: 'backup-required' })
+    const opts = { destructive: { backups } }
+    for (const wrong of [
+      { ...manifest, corpusVersion: 'stale' }, { ...manifest, itemCounts: { 'feature:excerpt': 0 } },
+      { ...manifest, itemCounts: { 'feature:excerpt': 1, 'extra:scope': 1 } },
+    ]) {
+      await record(wrong)
+      await expect(prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps, opts))
+        .rejects.toMatchObject({ code: 'backup-mismatch' })
+    }
+    await record(manifest)
+    const stale = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps, opts)
+    await db.execute(sql`UPDATE definition_backups SET payload = payload || ' ' WHERE id = ${backupId}`)
+    await expect(db.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    const failed = await prepareApplyContentTypeChangeD1(db, admin, input, {
+      ...typeChangeDeps, prepareOutbox: prepare => prepare.prepare(sql`INSERT INTO outbox VALUES (NULL, NULL)`),
+    }, opts)
+    await expect(db.batch(failed.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT excerpt FROM content_entries WHERE id = 'root'`)).toEqual([{ excerpt: 'Saved for recovery' }])
+    expect(await resolveContentType(db, 'book')).toMatchObject({ revision: 1 })
+
+    const apply = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps, opts)
+    await db.batch(apply.items)
+    expect(await db.execute(sql`SELECT excerpt FROM content_entries WHERE id = 'root'`)).toEqual([{ excerpt: '' }])
+    expect(await db.execute(sql`SELECT json_extract(event, '$.backupIds[0]') AS "backupId"
+      FROM audit WHERE json_extract(event, '$.operationId') = 'purge-book'`)).toEqual([{ backupId }])
+    const replay = await prepareApplyContentTypeChangeD1(db, admin, input, typeChangeDeps)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(apply.result)
   })
 })
