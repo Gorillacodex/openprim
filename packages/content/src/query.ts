@@ -187,19 +187,52 @@ function assertKnownFilters(query: ContentListQuery, context: ContentQueryContex
   for (const key of query.statuses ?? []) if (!statuses.has(key)) fail(`unknown content status ${key}`, 'statuses')
 }
 
-function authorizedTypeStatusPredicate(context: ContentQueryContext): SQL {
+function authorizedTypeStatusPredicate(context: ContentQueryContext, dialect: Dialect): SQL {
   if (!context.principal || typeof context.principal.id !== 'string' || !context.principal.capabilities) fail('principal is required', 'principal')
+  const { principal } = context
   const statuses = statusMap(context)
+  const readable = context.types.filter(type => principal.capabilities.has(type.capabilities.read))
+  if (readable.length === 0 || statuses.size === 0) return sql`FALSE`
+  const scopes = readable.map(type => {
+    const visibility: ContentVisibility[] = ['public']
+    if (principal.member) visibility.push('members')
+    if (principal.capabilities.has(type.capabilities.readPrivate)) visibility.push('private')
+    return { type, visibility }
+  })
+  const live = isNull(contentEntries.deletedAt)
+
+  if (dialect === 'sqlite') {
+    // Bind registry data independently of its size. A type's omitted status list uses
+    // the shared registry, so unrestricted types never duplicate all resolved statuses.
+    const types = Object.fromEntries(scopes.map(({ type, visibility }) => [type.key, {
+      revision: type.revision, visibility, statuses: type.statusKeys ?? null,
+    }]))
+    const revisions = Object.fromEntries([...statuses.values()].map(status => [status.key, status.revision]))
+    return sql`${live}
+      AND (${contentEntries.status}, ${contentEntries.statusDefinitionRevision}) IN (
+        SELECT key, value FROM json_each(${JSON.stringify(revisions)})
+      )
+      AND EXISTS (
+        SELECT 1 FROM json_each(${JSON.stringify(types)}) AS authorized_type
+        WHERE authorized_type.key = ${contentEntries.type}
+          AND json_extract(authorized_type.value, '$.revision') = ${contentEntries.typeDefinitionRevision}
+          AND ${contentEntries.visibility} IN (
+            SELECT value FROM json_each(authorized_type.value, '$.visibility')
+          )
+          AND (
+            json_type(authorized_type.value, '$.statuses') = 'null'
+            OR ${contentEntries.status} IN (
+              SELECT value FROM json_each(authorized_type.value, '$.statuses')
+            )
+          )
+      )`
+  }
+
   const branches: SQL[] = []
-  for (const type of context.types) {
-    const readCapability = type.capabilities.read
-    if (!context.principal.capabilities.has(readCapability)) continue
-    const allowedVisibility: SQL[] = [eq(contentEntries.visibility, 'public')]
-    if (context.principal.member) allowedVisibility.push(eq(contentEntries.visibility, 'members'))
-    if (context.principal.capabilities.has(type.capabilities.readPrivate)) allowedVisibility.push(eq(contentEntries.visibility, 'private'))
+  const allStatusKeys = [...statuses.keys()]
+  for (const { type, visibility } of scopes) {
     const statusBranches: SQL[] = []
-    const allowedStatusKeys = type.statusKeys ?? [...statuses.keys()]
-    for (const key of allowedStatusKeys) {
+    for (const key of type.statusKeys ?? allStatusKeys) {
       const status = statuses.get(key)
       if (!status) continue
       statusBranches.push(and(eq(contentEntries.status, key), eq(contentEntries.statusDefinitionRevision, status.revision))!)
@@ -209,14 +242,11 @@ function authorizedTypeStatusPredicate(context: ContentQueryContext): SQL {
       eq(contentEntries.type, type.key),
       eq(contentEntries.typeDefinitionRevision, type.revision),
       or(...statusBranches)!,
-      or(...allowedVisibility)!,
-      isNull(contentEntries.deletedAt),
+      or(...visibility.map(value => eq(contentEntries.visibility, value)))!,
     )!)
   }
-  // Never return an unscoped predicate.
-  return branches.length === 0 ? sql`FALSE` : or(...branches)!
+  return branches.length === 0 ? sql`FALSE` : and(live, or(...branches))!
 }
-
 
 export function decodeContentListQuery(value: unknown): ContentListQuery {
   return normalizedQuery(value as ContentListQuery)
@@ -229,7 +259,7 @@ export function buildContentQueryPredicate(
 ): SQL {
   const query = normalizedQuery(queryInput)
   assertKnownFilters(query, context)
-  const conditions: SQL[] = [authorizedTypeStatusPredicate(context)]
+  const conditions: SQL[] = [authorizedTypeStatusPredicate(context, dialect)]
   if (query.types?.length) conditions.push(inArray(contentEntries.type, query.types))
   if (query.statuses?.length) conditions.push(inArray(contentEntries.status, query.statuses))
   if (query.authors?.length) conditions.push(inArray(contentEntries.author, query.authors))

@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { Miniflare } from 'miniflare'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createD1Client } from '@openprim/db/sqlite/d1'
-import { bookType, reader } from './lifecycle.test-helpers.js'
+import { bookType, lifecycleFixture, reader } from './lifecycle.test-helpers.js'
 import { contentModelForwardMigrationSql } from './migrations/content-model.js'
-import { prepareContentListD1, type ContentListQuery } from './query.js'
+import { buildContentQueryPredicate, listPage, prepareContentListD1, type ContentListQuery } from './query.js'
 import { defineContentType, resolveContentTypes } from './registry.js'
 import { defineContentStatus, resolveContentStatuses } from './status.js'
 
@@ -93,6 +94,82 @@ describe('D1 counted content pages', () => {
       statusCounts: { draft: 0 },
     })
   })
+
+  it('keeps exact type, status, revision and visibility authorization in a large native batch', async () => {
+    const [{ db, context }, postgres] = await Promise.all([fixture(), lifecycleFixture()])
+    try {
+      const book = context.types[0]!
+      const draft = context.statuses[0]!
+      const statuses = [
+        draft,
+        ...Array.from({ length: 64 }, (_, index) => ({ ...draft, key: `workflow_${index}`, revision: 2 })),
+      ]
+      const lastStatus = statuses.at(-1)!
+      const types = [
+        { ...book, statusKeys: undefined },
+        {
+          ...book, key: 'custom', revision: 4, statusKeys: [lastStatus.key],
+          capabilities: { ...book.capabilities, readPrivate: 'custom_private' },
+        },
+        { ...book, key: 'closed', statusKeys: [] },
+        { ...book, key: 'restricted', capabilities: { ...book.capabilities, read: 'restricted_read' } },
+        ...Array.from({ length: 12 }, (_, index) => ({ ...book, key: `kind_${index}`, statusKeys: undefined })),
+      ]
+      const principal = { ...reader, member: true, capabilities: new Set(['read', 'custom_private']) }
+      const largeContext = { principal, types, statuses }
+      const rows = [
+        { type: 'book', typeRevision: 1, status: lastStatus.key, statusRevision: 2, visibility: 'public' },
+        { type: 'custom', typeRevision: 4, status: lastStatus.key, statusRevision: 2, visibility: 'members' },
+        { type: 'custom', typeRevision: 4, status: lastStatus.key, statusRevision: 2, visibility: 'private' },
+        { type: 'custom', typeRevision: 4, status: 'draft', statusRevision: 1, visibility: 'public' },
+        { type: 'custom', typeRevision: 4, status: lastStatus.key, statusRevision: 1, visibility: 'public' },
+        { type: 'custom', typeRevision: 1, status: lastStatus.key, statusRevision: 2, visibility: 'public' },
+        { type: 'custom', typeRevision: 4, status: lastStatus.key, statusRevision: 2, visibility: 'public', deletedAt: fixed },
+        { type: 'closed', typeRevision: 1, status: 'draft', statusRevision: 1, visibility: 'public' },
+        { type: 'restricted', typeRevision: 1, status: 'draft', statusRevision: 1, visibility: 'public' },
+      ].map((row, index) => ({ ...row, id: crypto.randomUUID(), title: `Entry ${index}` }))
+      const request: ContentListQuery = { statuses: [lastStatus.key], orderBy: 'title', direction: 'asc' }
+      for (const row of rows) {
+        const insert = sql`INSERT INTO content_entries
+          (id, slug, type, title, body, status, visibility, author, created_at, updated_at,
+            type_definition_revision, status_definition_revision, deleted_at, last_edited_by)
+          VALUES (${row.id}, ${row.id}, ${row.type}, ${row.title}, '', ${row.status}, ${row.visibility}, 'writer',
+            ${fixed}, ${fixed}, ${row.typeRevision}, ${row.statusRevision}, ${row.deletedAt ?? null}, 'writer')`
+        await Promise.all([db.execute(insert), postgres.db.execute(insert)])
+      }
+
+      await postgres.db.execute(sql`INSERT INTO content_entries
+        (id, slug, type, title, body, status, visibility, author, created_at, updated_at,
+          type_definition_revision, status_definition_revision, last_edited_by)
+        VALUES (${visibleId}, 'visible', 'book', 'Z Visible', '', 'draft', 'public', 'writer', ${fixed}, ${fixed}, 1, 1, 'writer'),
+          (${hiddenId}, 'private', 'book', 'A Private', '', 'draft', 'private', 'writer', ${fixed}, ${fixed}, 1, 1, 'writer')`)
+      const prepared = prepareContentListD1(db, request, largeContext)
+      const native = prepared.decode(await db.batch(prepared.items))
+      const callback = await postgres.db.transaction(async tx => {
+        const page = await listPage(tx, request, largeContext)
+        const scope = buildContentQueryPredicate({}, largeContext)
+        const counts = await tx.execute<{ status: string; total: string }>(sql`
+          SELECT status, COUNT(*) AS total FROM content_entries WHERE ${scope} GROUP BY status`)
+        return { page, statusCounts: Object.fromEntries(counts.map(({ status, total }) => [status, Number(total)])) }
+      })
+      expect(native.page).toEqual(callback.page)
+      const nonemptyCounts = Object.fromEntries(Object.entries(native.statusCounts).filter(([, total]) => total > 0))
+      expect(nonemptyCounts).toEqual(callback.statusCounts)
+      const nativeScope = buildContentQueryPredicate({}, largeContext, 'sqlite')
+      expect(new SQLiteSyncDialect().sqlToQuery(nativeScope).params).toHaveLength(2)
+      expect(native.page.items.map(item => item.id)).toEqual(rows.slice(0, 3).map(row => row.id))
+      expect(native.page.totalItems).toBe(3)
+      expect(native.statusCounts[lastStatus.key]).toBe(3)
+
+      const unrestricted = prepareContentListD1(db, {}, largeContext)
+      const all = unrestricted.decode(await db.batch(unrestricted.items))
+      expect(all.page.totalItems).toBe(4)
+      expect(all.page.items.map(item => item.id)).not.toContain(hiddenId)
+      expect(all.statusCounts.draft).toBe(1)
+    } finally {
+      await postgres.stop()
+    }
+  }, 90_000)
 
   it('rejects a read beyond the D1 parameter cap before preparing any item', async () => {
     const { context } = await fixture()
