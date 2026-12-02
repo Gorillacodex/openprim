@@ -98,6 +98,12 @@ function toPrincipal(userId: string, sessionId: string, roles: string[]): Princi
   return { userId, sessionId, roles }
 }
 
+function hasD1Storage(db: object): boolean {
+  return !('transaction' in db) &&
+    'prepare' in db && typeof db.prepare === 'function' &&
+    'batch' in db && typeof db.batch === 'function'
+}
+
 export async function lookupUserSessionState<S extends Record<string, unknown>>(
   db: Querier<S>,
   userId: string,
@@ -321,7 +327,16 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         eq(users.roles, user.roles),
         ne(users.status, 'disabled'),
       )
-      const result = await config.db.execute(sql`
+      const result = hasD1Storage(config.db) ? await config.db.execute(sql`
+        insert into ${sessions} (
+          ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
+          ${column(sessions.expiresAt)}, ${column(sessions.status)}
+        )
+        select ${sessionId}, ${users.id}, ${refreshTokenHash}, ${expiresAt}, 'active'
+        from ${users}
+        where ${matches}
+        returning ${column(sessions.id)}
+      `) : await config.db.execute(sql`
         insert into ${sessions} (
           ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
           ${column(sessions.expiresAt)}, ${column(sessions.status)}
