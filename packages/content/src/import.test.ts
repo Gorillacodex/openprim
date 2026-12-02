@@ -456,6 +456,67 @@ describe('native content import',()=>{
     expect(reversed.state).toBe('reversed');expect((await pg.db.transaction((tx)=>tx.execute<{count:number}>(sql`SELECT COUNT(*)::int AS count FROM content_entries`)))[0]).toMatchObject({count:0});expect((await pg.db.transaction((tx)=>tx.execute<{count:number}>(sql`SELECT COUNT(*)::int AS count FROM content_type_definitions`)))[0]).toMatchObject({count:0});expect((await pg.db.transaction((tx)=>tx.execute<{count:number}>(sql`SELECT COUNT(*)::int AS count FROM content_definition_versions`)))[0]).toMatchObject({count:0})
   })
 
+  it('reuses the guarded current and immutable before-images for five installed statuses', async () => {
+    const { client } = await d1Fixture(true)
+    const base = await bundle()
+    const statusKeys = ['draft', 'pending', 'published', 'future', 'private']
+    const retainedSession = '11111111-1111-4111-8111-111111111112'
+    const statuses = await Promise.all(statusKeys.map(async key => {
+      const definition = normalizeContentStatusDefinition({ ...draftStatus(), key, label: key === 'draft' ? 'Draft' : key })
+      const canonicalHash = await canonicalContentMigrationHash(definition)
+      await client.execute(sql`INSERT INTO content_status_definitions
+        (key, origin, version, active, current_revision, canonical_hash, definition, host_session_id, created_at, updated_at)
+        VALUES (${key}, 'db', 1, 1, 1, ${canonicalHash}, ${JSON.stringify(definition)}, ${retainedSession}, ${fixed}, ${fixed})`)
+      await client.execute(sql`INSERT INTO content_definition_versions
+        (definition_kind, definition_key, revision, canonical_hash, definition, origin, host_session_id, created_at)
+        VALUES ('status', ${key}, 1, ${canonicalHash}, ${JSON.stringify(definition)}, 'db', ${retainedSession}, ${fixed})`)
+      return { key, origin: 'db', version: 1, revision: 1, active: true, canonicalHash, definition,
+        versions: [{ revision: 1, canonicalHash, definition, origin: 'db', createdAt: fixed }] }
+    }))
+    const source = JSON.parse(JSON.stringify({ ...base, statuses })) as ContentExportBundle
+    const plan = await d1Plan(client, source)
+    const start = await prepareStartContentImportD1(client, authorization, admin, source, {
+      plan, staging: { hostSessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa92', visibility: 'hiddenUntilPublish' },
+      operationId: 'reuse-statuses:start',
+    })
+    await client.batch(start.items)
+    const type = await prepareResumeContentImportD1(client, authorization, admin, source, start.result.id,
+      command(plan, start.result, 'reuse-statuses:type'))
+    await client.batch(type.items)
+    expect(type.result.nextSection).toBe('status')
+
+    let reads = 0
+    const input = command(plan, type.result, 'reuse-statuses:resume')
+    const prepared = await prepareResumeContentImportD1({
+      async execute(query) { reads++; return client.execute(query) },
+      prepare: client.prepare,
+    }, authorization, admin, source, type.result.id, input)
+    expect(reads).toBe(6)
+    expect(prepared.items).toHaveLength(10)
+    await client.execute(sql`UPDATE content_status_definitions SET updated_at = '2026-09-01T00:00:00.000Z' WHERE key = 'draft'`)
+    await expect(client.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await client.execute(sql`UPDATE content_status_definitions SET updated_at = ${fixed} WHERE key = 'draft'`)
+    await client.execute(sql`UPDATE content_status_definitions SET active = 0 WHERE key = 'draft'`)
+    await expect(client.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT version, next_section AS section FROM content_import_journal WHERE import_id = ${type.result.id}`))
+      .toEqual([{ version: 1, section: 'status' }])
+    await client.execute(sql`UPDATE content_status_definitions SET active = 1 WHERE key = 'draft'`)
+    await client.batch(prepared.items)
+    const [journal] = await client.execute<{ payload: string }>(sql`SELECT payload FROM content_import_journal WHERE import_id = ${type.result.id}`)
+    const retained = JSON.parse(journal!.payload).batches[1].beforeImage.mutations
+    expect(retained).toHaveLength(5)
+    expect(retained).toEqual(expect.arrayContaining(statusKeys.map(key => expect.objectContaining({
+      kind: 'status', destKey: key, action: 'preserve',
+      before: {
+        current: expect.objectContaining({ key, hostSessionId: retainedSession, createdAt: fixed, updatedAt: fixed }),
+        versions: [expect.objectContaining({ key, hostSessionId: retainedSession, createdAt: fixed, revision: 1 })],
+      },
+    }))))
+    const replay = await prepareResumeContentImportD1(client, authorization, admin, source, type.result.id, input)
+    expect(replay.result).toEqual(prepared.result)
+    await client.batch(replay.items)
+  })
+
   it('preserves inactive status registry state on publication',async()=>{
     const pg=await fixture(),base=await bundle(),manifest=JSON.parse(JSON.stringify({...base,statuses:base.statuses.map((raw)=>({...raw as Record<string,unknown>,active:false})),entries:[],revisions:[]})) as ContentExportBundle,journal=createDbContentImportJournal(),plan=await pg.db.transaction((tx)=>planContentImport(tx,authorization,admin,manifest,{scope:{tenantKey:'tenant-1',typeKeys:['book']},conflictPolicy:'mappedReplacement'}))
     expect(plan.conflicts).toEqual([])

@@ -201,16 +201,22 @@ function canonicalEntryRow(row:Record<string,unknown>):ContentSchemaValue{return
 function canonicalAssignmentRow(row:Record<string,unknown>):ContentSchemaValue{return schemaValue({entryId:String(row.entryId),termId:String(row.termId)})}
 function canonicalTermRow(row:Record<string,unknown>):ContentSchemaValue{return schemaValue({id:String(row.id),taxonomy:String(row.taxonomy),slug:String(row.slug),name:String(row.name),parentId:corpusNullableString(row.parentId),depth:corpusInteger(row.depth,'term.depth'),createdAt:corpusDate(row.createdAt,'term.createdAt'),hostSessionId:corpusNullableString(row.hostSessionId)})}
 function canonicalRevisionRow(row:Record<string,unknown>):ContentSchemaValue{return schemaValue({id:String(row.id),entryId:String(row.entryId),title:String(row.title),body:String(row.body),slug:String(row.slug),type:String(row.type),termIds:corpusJson(row.termIds,'revision.termIds'),snapshot:row.snapshot===null||row.snapshot===undefined?null:corpusJson(row.snapshot,'revision.snapshot'),editor:String(row.editor),createdAt:corpusDate(row.createdAt,'revision.createdAt'),hostSessionId:corpusNullableString(row.hostSessionId)})}
-async function readDestinationCorpus(tx:ContentDestinationCorpusReader,scope:ContentImportScope,extraTaxonomyKeys:readonly string[]=[]):Promise<ContentDestinationCorpusSnapshot>{
+const importCurrentDefinitionColumns = sql`key, origin, version, active, current_revision AS "currentRevision",
+  canonical_hash AS "canonicalHash", definition, shadowed_db_version AS "shadowedDbVersion",
+  host_session_id AS "hostSessionId", created_at AS "createdAt", updated_at AS "updatedAt"`
+const importDefinitionVersionColumns = sql`definition_kind AS kind, definition_key AS key, revision,
+  canonical_hash AS "canonicalHash", definition, origin, host_session_id AS "hostSessionId", created_at AS "createdAt"`
+
+async function readDestinationCorpusEvidence(tx:ContentDestinationCorpusReader,scope:ContentImportScope,extraTaxonomyKeys:readonly string[]=[]){
   const mappedTypeKeys=scope.typeKeys
-  const typeRows=[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,mappedTypeKeys,(chunk)=>sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion" FROM content_type_definitions WHERE key IN (${sqlList(chunk)}) ORDER BY key`))].sort((a,b)=>String(a.key).localeCompare(String(b.key)))
+  const typeRows=[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,mappedTypeKeys,(chunk)=>sql`SELECT ${importCurrentDefinitionColumns} FROM content_type_definitions WHERE key IN (${sqlList(chunk)}) ORDER BY key`))].sort((a,b)=>String(a.key).localeCompare(String(b.key)))
   const types=Object.freeze(typeRows.map(canonicalDefinitionRow))
-  const statusRows=await execRows<Record<string,unknown>>(tx,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion" FROM content_status_definitions ORDER BY key`)
+  const statusRows=await execRows<Record<string,unknown>>(tx,sql`SELECT ${importCurrentDefinitionColumns} FROM content_status_definitions ORDER BY key`)
   const statuses=Object.freeze(statusRows.map(canonicalDefinitionRow))
   const statusKeys=statusRows.map((row)=>String(row.key))
   const taxonomyKeys=[...new Set([...extraTaxonomyKeys,...typeRows.flatMap((row)=>{try{return normalizeContentTypeDefinition((typeof row.definition==='string'?JSON.parse(row.definition):row.definition) as ContentTypeDefinition).taxonomies}catch{return []}})])].sort()
   const definitionKeys=[...mappedTypeKeys.map((key)=>`type:${key}`),...statusKeys.map((key)=>`status:${key}`)]
-  const versionRows=definitionKeys.length?[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,definitionKeys,(chunk)=>sql`SELECT definition_kind AS kind,definition_key AS key,revision,canonical_hash AS "canonicalHash",definition,origin,created_at AS "createdAt" FROM content_definition_versions WHERE (definition_kind||':'||definition_key) IN (${sqlList(chunk)}) ORDER BY definition_kind,definition_key,revision`))].sort((a,b)=>`${a.kind}:${a.key}:${String(a.revision).padStart(20,'0')}`.localeCompare(`${b.kind}:${b.key}:${String(b.revision).padStart(20,'0')}`)):[]
+  const versionRows=definitionKeys.length?[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,definitionKeys,(chunk)=>sql`SELECT ${importDefinitionVersionColumns} FROM content_definition_versions WHERE (definition_kind||':'||definition_key) IN (${sqlList(chunk)}) ORDER BY definition_kind,definition_key,revision`))].sort((a,b)=>`${a.kind}:${a.key}:${String(a.revision).padStart(20,'0')}`.localeCompare(`${b.kind}:${b.key}:${String(b.revision).padStart(20,'0')}`)):[]
   const versions=Object.freeze(versionRows.map(canonicalDefinitionVersionRow))
   const entryRows=[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,mappedTypeKeys,(chunk)=>sql`SELECT id,slug,type,title,body,status,visibility,published_at AS "publishedAt",author,created_at AS "createdAt",updated_at AS "updatedAt",parent_id AS "parentId",menu_order AS "menuOrder",template_key AS "templateKey",excerpt,featured_media AS "featuredMedia",comment_status AS "commentStatus",ping_status AS "pingStatus",sticky,format,deleted_at AS "deletedAt",last_edited_by AS "lastEditedBy",type_definition_revision AS "typeDefinitionRevision",status_definition_revision AS "statusDefinitionRevision",host_session_id AS "hostSessionId" FROM content_entries WHERE type IN (${sqlList(chunk)}) ORDER BY id`))].sort((a,b)=>String(a.id).localeCompare(String(b.id)))
   const entries=Object.freeze(entryRows.map(canonicalEntryRow))
@@ -221,7 +227,12 @@ async function readDestinationCorpus(tx:ContentDestinationCorpusReader,scope:Con
   const terms=Object.freeze(termRows.map(canonicalTermRow))
   const revisionRows=entryIds.length?[...(await execRowsByD1BindChunks<Record<string,unknown>>(tx,entryIds,(chunk)=>sql`SELECT id,entry_id AS "entryId",title,body,slug,type,term_ids AS "termIds",snapshot,editor,created_at AS "createdAt",host_session_id AS "hostSessionId" FROM content_revisions WHERE entry_id IN (${sqlList(chunk)}) ORDER BY entry_id,id`))].sort((a,b)=>String(a.entryId).localeCompare(String(b.entryId))||String(a.id).localeCompare(String(b.id))):[]
   const revisions=Object.freeze(revisionRows.map(canonicalRevisionRow))
-  return Object.freeze({scope,mappedTypeKeys:Object.freeze([...mappedTypeKeys]),statusKeys:Object.freeze(statusKeys),taxonomyKeys:Object.freeze(taxonomyKeys),types,statuses,versions,entries,assignments,terms,revisions})
+  const snapshot: ContentDestinationCorpusSnapshot = Object.freeze({scope,mappedTypeKeys:Object.freeze([...mappedTypeKeys]),statusKeys:Object.freeze(statusKeys),taxonomyKeys:Object.freeze(taxonomyKeys),types,statuses,versions,entries,assignments,terms,revisions})
+  return { snapshot, typeRows, statusRows, versionRows }
+}
+
+async function readDestinationCorpus(tx:ContentDestinationCorpusReader,scope:ContentImportScope,extraTaxonomyKeys:readonly string[]=[]):Promise<ContentDestinationCorpusSnapshot>{
+  return (await readDestinationCorpusEvidence(tx, scope, extraTaxonomyKeys)).snapshot
 }
 async function hashDestinationCorpus(snapshot:ContentDestinationCorpusSnapshot):Promise<string>{return canonicalContentMigrationHash(snapshot)}
 async function destinationCorpusVersion(tx:ContentDestinationCorpusReader,scope:ContentImportScope):Promise<string>{return hashDestinationCorpus(await readDestinationCorpus(tx,scope))}
@@ -432,24 +443,74 @@ function sortEntriesParentFirst(entries:readonly EntryItem[]):readonly EntryItem
 function nextCoordinate(parsed:ParsedBundle,current:ContentImportSection,offset:number,batchSize:number):{section:ContentImportSection|null;offset:number}{const order:readonly ContentImportSection[]=['type','status','taxonomy','term','entry','revision'];const items=sectionItems(parsed,current);if(offset<items.length)return {section:current,offset};let index=order.indexOf(current)+1;while(index<order.length){const section=order[index]!;if(sectionItems(parsed,section).length>0)return {section,offset:0};index++}return {section:null,offset:0}}
 
 interface StagedBatch {section:ContentImportSection;offset:number;mutations:readonly ContentSchemaValue[]}
-async function currentDefinitionSnapshot(tx:ContentImportReadDb,kind:'type'|'status',keyValue:string):Promise<{current:ContentSchemaValue|null;versions:readonly ContentSchemaValue[]}>{
+type DefinitionBeforeImage = { current: ContentSchemaValue | null; versions: readonly ContentSchemaValue[] }
+type ReadDefinitionBeforeImage = (kind: 'type' | 'status', key: string) => DefinitionBeforeImage | undefined
+
+function capturedDefinitionBeforeImages(corpus: Awaited<ReturnType<typeof readDestinationCorpusEvidence>>): ReadDefinitionBeforeImage {
+  const types = new Map(corpus.typeRows.map(row => [String(row.key), row]))
+  const statuses = new Map(corpus.statusRows.map(row => [String(row.key), row]))
+  const coveredTypes = new Set(corpus.snapshot.mappedTypeKeys)
+  const versions = new Map<string, ContentSchemaValue[]>()
+  for (const row of corpus.versionRows) {
+    const identity = `${row.kind}:${row.key}`
+    const observed = schemaValue(row)
+    const history = versions.get(identity)
+    if (history) history.push(observed)
+    else versions.set(identity, [observed])
+  }
+  return (kind, key) => {
+    // An absent status may have immutable history outside the captured status set.
+    if (kind === 'type' ? !coveredTypes.has(key) : !statuses.has(key)) return undefined
+    const current = (kind === 'type' ? types : statuses).get(key)
+    return { current: current ? schemaValue(current) : null, versions: versions.get(`${kind}:${key}`) ?? [] }
+  }
+}
+
+function d1DefinitionBeforeImageStatement(kind: 'type' | 'status', mutations: readonly ContentSchemaValue[]): SQLWrapper {
+  const keys: string[] = []
+  const currents: ContentSchemaValue[] = []
+  const versions: ContentSchemaValue[] = []
+  for (const mutation of mutations) {
+    const row = plain(mutation, 'staged.definition')
+    const before = plain(row.before, 'staged.definition.before')
+    keys.push(String(row.destKey))
+    if (before.current !== null) currents.push(schemaValue(before.current))
+    for (const version of before.versions as readonly ContentSchemaValue[]) versions.push(version)
+  }
+  const keysJson = JSON.stringify([...new Set(keys)])
+  const table = sql.identifier(kind === 'type' ? 'content_type_definitions' : 'content_status_definitions')
+  const current = d1ExactJsonSet(currents, sql`SELECT json_object('key', key, 'origin', origin, 'version', version,
+    'active', active, 'currentRevision', current_revision, 'canonicalHash', canonical_hash, 'definition', definition,
+    'shadowedDbVersion', shadowed_db_version, 'hostSessionId', host_session_id, 'createdAt', created_at, 'updatedAt', updated_at)
+    FROM ${table} WHERE key IN (SELECT value FROM json_each(${keysJson}))`)
+  const history = d1ExactJsonSet(versions, sql`SELECT json_object('kind', definition_kind, 'key', definition_key,
+    'revision', revision, 'canonicalHash', canonical_hash, 'definition', definition, 'origin', origin,
+    'hostSessionId', host_session_id, 'createdAt', created_at) FROM content_definition_versions
+    WHERE definition_kind = ${kind} AND definition_key IN (SELECT value FROM json_each(${keysJson}))`)
+  const statement = sql`SELECT CASE WHEN ${current} AND ${history} THEN 1 ELSE json_extract('not-json','$') END AS ok`
+  const { params } = d1Dialect.sqlToQuery(statement)
+  if (params.some(value => !d1BindingFits(value))) fail('limit', 'definition before-image exceeds the D1 bound value limit', 'd1BindingBytes')
+  return statement
+}
+
+async function currentDefinitionSnapshot(tx:ContentImportReadDb,kind:'type'|'status',keyValue:string):Promise<DefinitionBeforeImage>{
   const currentRows=kind==='type'
-    ?await execRows<Record<string,unknown>>(tx,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId",created_at AS "createdAt",updated_at AS "updatedAt" FROM content_type_definitions WHERE key=${keyValue}`)
-    :await execRows<Record<string,unknown>>(tx,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId",created_at AS "createdAt",updated_at AS "updatedAt" FROM content_status_definitions WHERE key=${keyValue}`)
-  const versions=await execRows<Record<string,unknown>>(tx,sql`SELECT definition_kind AS kind,definition_key AS key,revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId",created_at AS "createdAt" FROM content_definition_versions WHERE definition_kind=${kind} AND definition_key=${keyValue} ORDER BY revision`)
+    ?await execRows<Record<string,unknown>>(tx,sql`SELECT ${importCurrentDefinitionColumns} FROM content_type_definitions WHERE key=${keyValue}`)
+    :await execRows<Record<string,unknown>>(tx,sql`SELECT ${importCurrentDefinitionColumns} FROM content_status_definitions WHERE key=${keyValue}`)
+  const versions=await execRows<Record<string,unknown>>(tx,sql`SELECT ${importDefinitionVersionColumns} FROM content_definition_versions WHERE definition_kind=${kind} AND definition_key=${keyValue} ORDER BY revision`)
   return {current:currentRows[0]?schemaValue(currentRows[0]):null,versions:Object.freeze(versions.map((row)=>schemaValue(row)))}
 }
 async function mappedTypeItem(item:TypeItem,mappings:ContentImportMappings):Promise<ContentSchemaValue>{const definition=mappedTypeDefinition(item,mappings),canonicalHash=await canonicalContentMigrationHash(definition),versions=[] as ContentSchemaValue[];for(const version of item.versions){const mapped=normalizeContentTypeDefinition({...version.definition,key:mappings[`type:${item.key}`]??item.key,statusKeys:version.definition.statusKeys?.map((key)=>mappings[`status:${key}`]??key),taxonomies:version.definition.taxonomies.map((key)=>mappings[`taxonomy:${key}`]??key)}),revision=mappedDefinitionRevision(mappings,'type',item.key,version.revision);versions.push(schemaValue({revision,canonicalHash:await canonicalContentMigrationHash(mapped),definition:mapped,origin:'import',createdAt:version.createdAt}))}return schemaValue({key:mappings[`type:${item.key}`]??item.key,origin:'import',version:item.version,revision:mappedDefinitionRevision(mappings,'type',item.key,item.revision),active:item.active,canonicalHash,definition,versions})}
 async function mappedStatusItem(item:StatusItem,mappings:ContentImportMappings):Promise<ContentSchemaValue>{const definition=mappedStatusDefinition(item,mappings),canonicalHash=await canonicalContentMigrationHash(definition),versions=[] as ContentSchemaValue[];for(const version of item.versions){const mapped=normalizeContentStatusDefinition({...version.definition,key:mappings[`status:${item.key}`]??item.key}),revision=mappedDefinitionRevision(mappings,'status',item.key,version.revision);versions.push(schemaValue({revision,canonicalHash:await canonicalContentMigrationHash(mapped),definition:mapped,origin:'import',createdAt:version.createdAt}))}return schemaValue({key:mappings[`status:${item.key}`]??item.key,origin:'import',version:item.version,revision:mappedDefinitionRevision(mappings,'status',item.key,item.revision),active:item.active,canonicalHash,definition,versions})}
 
 
-async function stageMutation(tx:ContentImportReadDb,session:ContentImportSession,section:ContentImportSection,raw:unknown):Promise<ContentSchemaValue>{
+async function stageMutation(tx:ContentImportReadDb,session:ContentImportSession,section:ContentImportSection,raw:unknown,definitionBeforeImage?:ReadDefinitionBeforeImage):Promise<ContentSchemaValue>{
   if(section==='type'){
-    const item=raw as TypeItem,destKey=session.mappings[`type:${item.key}`]??item.key,before=await currentDefinitionSnapshot(tx,'type',destKey),current=before.current===null?null:plain(before.current,'type.before.current'),mapped=plain(await mappedTypeItem(item,session.mappings),'type.after'),same=current!==null&&String(current.canonicalHash)===String(mapped.canonicalHash)&&boolValue(current.active)===boolValue(mapped.active),action:StagedAction=current===null?'create':session.conflictPolicy==='preserve'||same?'preserve':current.origin==='code'?'shadow':'replace',destinationVersion=current===null?1:action==='preserve'?Number(current.version):Number(current.version)+1
+    const item=raw as TypeItem,destKey=session.mappings[`type:${item.key}`]??item.key,before=definitionBeforeImage?.('type',destKey)??await currentDefinitionSnapshot(tx,'type',destKey),current=before.current===null?null:plain(before.current,'type.before.current'),mapped=plain(await mappedTypeItem(item,session.mappings),'type.after'),same=current!==null&&String(current.canonicalHash)===String(mapped.canonicalHash)&&boolValue(current.active)===boolValue(mapped.active),action:StagedAction=current===null?'create':session.conflictPolicy==='preserve'||same?'preserve':current.origin==='code'?'shadow':'replace',destinationVersion=current===null?1:action==='preserve'?Number(current.version):Number(current.version)+1
     return schemaValue({kind:'type',action,destKey,after:{...mapped,version:destinationVersion},before})
   }
   if(section==='status'){
-    const item=raw as StatusItem,destKey=session.mappings[`status:${item.key}`]??item.key,before=await currentDefinitionSnapshot(tx,'status',destKey),current=before.current===null?null:plain(before.current,'status.before.current'),mapped=plain(await mappedStatusItem(item,session.mappings),'status.after'),same=current!==null&&String(current.canonicalHash)===String(mapped.canonicalHash)&&boolValue(current.active)===boolValue(mapped.active),action:StagedAction=current===null?'create':session.conflictPolicy==='preserve'||same?'preserve':current.origin==='code'?'shadow':'replace',destinationVersion=current===null?1:action==='preserve'?Number(current.version):Number(current.version)+1
+    const item=raw as StatusItem,destKey=session.mappings[`status:${item.key}`]??item.key,before=definitionBeforeImage?.('status',destKey)??await currentDefinitionSnapshot(tx,'status',destKey),current=before.current===null?null:plain(before.current,'status.before.current'),mapped=plain(await mappedStatusItem(item,session.mappings),'status.after'),same=current!==null&&String(current.canonicalHash)===String(mapped.canonicalHash)&&boolValue(current.active)===boolValue(mapped.active),action:StagedAction=current===null?'create':session.conflictPolicy==='preserve'||same?'preserve':current.origin==='code'?'shadow':'replace',destinationVersion=current===null?1:action==='preserve'?Number(current.version):Number(current.version)+1
     return schemaValue({kind:'status',action,destKey,after:{...mapped,version:destinationVersion},before})
   }
   if(section==='taxonomy'){
@@ -519,23 +580,26 @@ export async function prepareResumeContentImportD1(
   const batches=Array.isArray(payload.batches)?payload.batches as {batch:number;beforeImage:ContentSchemaValue}[]:[]
   if(batches.length!==session.appliedBatches||batches.some((item,index)=>item.batch!==index))fail('integrity','import batch ledger is not contiguous')
   for(const item of batches)void stagedBatchFromValue(item.beforeImage)
-  const destinationSnapshot=await readDestinationCorpus(db,session.scope)
+  const corpus = await readDestinationCorpusEvidence(db, session.scope)
+  const destinationSnapshot = corpus.snapshot
   if(await hashDestinationCorpus(destinationSnapshot)!==session.destinationCorpusVersion)fail('stale-plan','destination corpus changed after planning')
   const section=session.nextSection;if(section===null)throw new ContentImportError('stale-journal','import is already staged');const offset=session.nextOffset,items=sectionItems(parsed,section),slice=items.slice(offset,offset+bundleLimits(bundle).batchSize),mutations:ContentSchemaValue[]=[]
-  for(const item of slice)mutations.push(await stageMutation(db,session,section,item))
+  const definitionBeforeImage = section === 'type' || section === 'status' ? capturedDefinitionBeforeImages(corpus) : undefined
+  for(const item of slice)mutations.push(await stageMutation(db,session,section,item,definitionBeforeImage))
   const staged:StagedBatch=Object.freeze({section,offset,mutations:Object.freeze(mutations)}),ordinal=session.appliedBatches,next=nextCoordinate(parsed,section,offset+slice.length,bundleLimits(bundle).batchSize)
   const result:ContentImportSession=Object.freeze({...session,state:next.section===null?'staged':'applying',appliedBatches:ordinal+1,journalVersion:String(Number(session.journalVersion)+1),nextSection:next.section,nextOffset:next.offset})
   const nextPayload=JSON.stringify(schemaValue({...payload,preflightDestinationCorpusSnapshot:destinationSnapshot,session:result,batches:[...batches,{batch:ordinal,beforeImage:schemaValue(staged)}]})),pendingPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope})),committedPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
   assertD1CorpusCountGuardBindBudget(destinationSnapshot)
   const corpusGuards = planD1CorpusGuards(destinationSnapshot)
-  assertD1StatementBudget('resume', corpusGuards.count + 8)
+  const definitionGuard = section === 'type' || section === 'status' ? d1DefinitionBeforeImageStatement(section, mutations) : undefined
+  assertD1StatementBudget('resume', corpusGuards.count + 8 + Number(definitionGuard !== undefined))
   const claim=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},'content:import:resume','pending',${pendingPayload},${now},${now})`),claimGuard=db.prepare(d1AssertPreviousChanges(1))
   const sectionPredicate=session.nextSection===null?sql`next_section IS NULL`:sql`next_section=${session.nextSection}`
   const cas=db.prepare(sql`UPDATE content_import_journal SET state=${result.state},version=version+1,next_section=${result.nextSection},next_offset=${result.nextOffset},payload=${nextPayload},updated_at=${now} WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state=${session.state} AND version=${Number(session.journalVersion)} AND ${sectionPredicate} AND next_offset=${session.nextOffset} AND payload=${JSON.stringify(schemaValue(payload))}`),casGuard=db.prepare(d1AssertPreviousChanges(1))
   const ledgerOperationId=`${sessionId}:batch:${ordinal}`,ledgerPayload=JSON.stringify(schemaValue({sessionId,planHash:session.planHash,manifestHash:session.manifestHash,batch:ordinal,staged}))
   const append=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${ledgerOperationId},'content:import:batch','committed',${ledgerPayload},${now},${now})`),appendGuard=db.prepare(d1AssertPreviousChanges(1))
   const complete=db.prepare(sql`UPDATE content_lifecycle_journal SET state='committed',payload=${committedPayload},updated_at=${now} WHERE operation_id=${operationId} AND kind='content:import:resume' AND state='pending' AND payload=${pendingPayload}`),completeGuard=db.prepare(d1AssertPreviousChanges(1))
-  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
+  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),...(definitionGuard ? [db.prepare(definitionGuard)] : []),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
 }
 
 type StagedAction='create'|'replace'|'preserve'|'shadow'|'noop'
