@@ -570,10 +570,10 @@ describe('native D1 Content backup restore', () => {
     await db.execute(sql`INSERT INTO content_entries
       (id,slug,type,title,body,status,visibility,author,created_at,updated_at,parent_id)
       SELECT value,value,'book',value,'','draft','private','admin','2026-01-01','2026-01-01',
-        CASE WHEN value = 'parent' THEN 'child' ELSE NULL END FROM json_each(${JSON.stringify(entryIds)})`)
+        CASE WHEN value IN ('parent','top') THEN 'child' ELSE NULL END FROM json_each(${JSON.stringify(entryIds)})`)
     const payload: ContentBackupPayload = {
       version: 1, typeDefinitions: [{ key: 'book', definition: original }],
-      entries: [{ id: 'child', parentId: 'parent' }, { id: 'parent', parentId: 'ancestor' }],
+      entries: [{ id: 'child', parentId: 'parent' }, { id: 'parent', parentId: 'ancestor' }, { id: 'top', parentId: null }],
     }
     const { manifest, destructive } = await restoreStore(db, payload)
     const preview = await preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive)
@@ -594,8 +594,8 @@ describe('native D1 Content backup restore', () => {
     await expect(db.batch(restore.items)).rejects.toSatisfy(isD1BatchError)
     await expect(preparePreviewContentBackupRestoreD1(db, admin, manifest, typeChangeDeps, destructive))
       .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('live ancestor') })
-    expect(await db.execute(sql`SELECT id, parent_id FROM content_entries WHERE id IN ('child','parent') ORDER BY id`))
-      .toEqual([{ id: 'child', parent_id: null }, { id: 'parent', parent_id: 'child' }])
+    expect(await db.execute(sql`SELECT id, parent_id FROM content_entries WHERE id IN ('child','parent','top') ORDER BY id`))
+      .toEqual([{ id: 'child', parent_id: null }, { id: 'parent', parent_id: 'child' }, { id: 'top', parent_id: 'child' }])
     await db.execute(sql`UPDATE content_entries SET deleted_at = NULL WHERE id = 'top'`)
     await db.batch(restore.items)
     expect(await db.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`)).toEqual([
