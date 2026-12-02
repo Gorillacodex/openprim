@@ -7,6 +7,8 @@ describe('Pagination', () => {
     render(<Pagination page={2} pageCount={5} onPageChange={() => {}} />)
     expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeTruthy()
     expect(screen.getByText('2 / 5').getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByRole('button', { name: 'First page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Last page' })).toBeNull()
   })
 
   it('emits the next/previous page on click', () => {
@@ -23,5 +25,24 @@ describe('Pagination', () => {
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
     rerender(<Pagination page={3} pageCount={3} onPageChange={() => {}} />)
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  it('supports opting into first and last controls and announces the new current page', () => {
+    const onPageChange = vi.fn()
+    const { rerender } = render(<Pagination page={2} pageCount={3} onPageChange={onPageChange} showBoundaryControls />)
+    const first = screen.getByRole('button', { name: 'First page' })
+    const last = screen.getByRole('button', { name: 'Last page' })
+    fireEvent.click(first)
+    fireEvent.click(last)
+    expect(onPageChange.mock.calls).toEqual([[1], [3]])
+
+    rerender(<Pagination page={1} pageCount={3} onPageChange={onPageChange} showBoundaryControls />)
+    expect(first).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    rerender(<Pagination page={3} pageCount={3} onPageChange={onPageChange} showBoundaryControls />)
+    expect(last).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Page 3 of 3')
+    expect(screen.getByText('3 / 3')).toHaveAttribute('aria-current', 'page')
   })
 })

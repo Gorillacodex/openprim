@@ -1,11 +1,14 @@
 import * as React from 'react'
 import { Button } from './Button'
 import { cn } from './cva'
+import { getPageRows, SelectionCheckbox, usePageSelection, type DataTableSelectionOptions } from './data-table/selection'
 import { ErrorState } from './ErrorState'
 import { Input } from './Input'
 import { Pagination } from './Pagination'
 import { Skeleton } from './Skeleton'
 import { Table } from './Table'
+
+export type { DataTableSelectionOptions } from './data-table/selection'
 
 export interface DataTableColumn<T> {
   id: string
@@ -37,6 +40,11 @@ export interface DataTableSearchOptions {
   onQueryChange?(query: string): void
   manual?: boolean
   label?: string
+  /** In manual mode, updates the request when the draft is submitted. */
+  onSubmit?(query: string): void
+  submitLabel?: string
+  /** Total server results to announce in manual mode, across all pages. */
+  resultCount?: number
 }
 
 export interface DataTableColumnResizingOptions {
@@ -50,6 +58,7 @@ interface DataTablePaginationBaseOptions {
   defaultPage?: number
   onPageChange?(page: number): void
   label?: string
+  showBoundaryControls?: boolean
 }
 
 export type DataTablePaginationOptions = DataTablePaginationBaseOptions &
@@ -58,36 +67,37 @@ export type DataTablePaginationOptions = DataTablePaginationBaseOptions &
     | { manual?: false; pageSize?: number; pageCount?: never }
   )
 
-export interface DataTableCapability {
-  readonly kind: 'sorting' | 'search' | 'resizing' | 'pagination'
+export type DataTableStaticCapability =
+  | { readonly kind: 'sorting'; readonly options: DataTableSortingOptions }
+  | { readonly kind: 'search'; readonly options: DataTableSearchOptions }
+  | { readonly kind: 'resizing'; readonly options: DataTableColumnResizingOptions }
+  | { readonly kind: 'pagination'; readonly options: DataTablePaginationOptions }
+
+export interface DataTableSelectionCapability<T> {
+  readonly kind: 'selection'
+  readonly options: DataTableSelectionOptions<T>
 }
 
-interface CapabilityImpl extends DataTableCapability {
-  readonly options:
-    | DataTableSortingOptions
-    | DataTableSearchOptions
-    | DataTableColumnResizingOptions
-    | DataTablePaginationOptions
+export type DataTableCapability<T = unknown> = DataTableStaticCapability | DataTableSelectionCapability<T>
+
+export function withSorting(options: DataTableSortingOptions = {}): DataTableStaticCapability {
+  return { kind: 'sorting', options }
 }
 
-export function withSorting(options: DataTableSortingOptions = {}): DataTableCapability {
-  const capability: CapabilityImpl = { kind: 'sorting', options }
-  return capability
+export function withSearch(options: DataTableSearchOptions = {}): DataTableStaticCapability {
+  return { kind: 'search', options }
 }
 
-export function withSearch(options: DataTableSearchOptions = {}): DataTableCapability {
-  const capability: CapabilityImpl = { kind: 'search', options }
-  return capability
+export function withColumnResizing(options: DataTableColumnResizingOptions = {}): DataTableStaticCapability {
+  return { kind: 'resizing', options }
 }
 
-export function withColumnResizing(options: DataTableColumnResizingOptions = {}): DataTableCapability {
-  const capability: CapabilityImpl = { kind: 'resizing', options }
-  return capability
+export function withPagination(options: DataTablePaginationOptions): DataTableStaticCapability {
+  return { kind: 'pagination', options }
 }
 
-export function withPagination(options: DataTablePaginationOptions): DataTableCapability {
-  const capability: CapabilityImpl = { kind: 'pagination', options }
-  return capability
+export function withSelection<T>(options: DataTableSelectionOptions<T>): DataTableSelectionCapability<T> {
+  return { kind: 'selection', options }
 }
 
 export interface DataTableProps<T> {
@@ -95,7 +105,7 @@ export interface DataTableProps<T> {
   columns: Array<DataTableColumn<T>>
   rows: readonly T[]
   getRowId(row: T): string
-  capabilities?: DataTableCapability[]
+  capabilities?: readonly DataTableCapability<T>[]
   loading?: boolean
   error?: string | null
   onRetry?(): void
@@ -123,13 +133,37 @@ function useControllableState<S>(
   return [value, set]
 }
 
-function pickCapability<O>(capabilities: DataTableCapability[] | undefined, kind: DataTableCapability['kind']): O | undefined {
-  if (!capabilities) return undefined
-  for (let i = capabilities.length - 1; i >= 0; i--) {
-    const capability = capabilities[i]
-    if (capability?.kind === kind && 'options' in capability) return (capability as CapabilityImpl).options as O
+interface DataTableOptions<T> {
+  sorting?: DataTableSortingOptions
+  search?: DataTableSearchOptions
+  resizing?: DataTableColumnResizingOptions
+  pagination?: DataTablePaginationOptions
+  selection?: DataTableSelectionOptions<T>
+}
+
+function resolveCapabilities<T>(capabilities: readonly DataTableCapability<T>[] = []): DataTableOptions<T> {
+  const options: DataTableOptions<T> = {}
+  for (const capability of capabilities) {
+    if (!capability?.options) continue
+    switch (capability.kind) {
+      case 'sorting':
+        options.sorting = capability.options
+        break
+      case 'search':
+        options.search = capability.options
+        break
+      case 'resizing':
+        options.resizing = capability.options
+        break
+      case 'pagination':
+        options.pagination = capability.options
+        break
+      case 'selection':
+        options.selection = capability.options
+        break
+    }
   }
-  return undefined
+  return options
 }
 
 function accessorValue<T>(row: T, column: DataTableColumn<T>): unknown {
@@ -227,10 +261,7 @@ export function DataTable<T>({
   className,
 }: DataTableProps<T>) {
   const searchId = React.useId()
-  const sorting = pickCapability<DataTableSortingOptions>(capabilities, 'sorting')
-  const search = pickCapability<DataTableSearchOptions>(capabilities, 'search')
-  const resizing = pickCapability<DataTableColumnResizingOptions>(capabilities, 'resizing')
-  const pagination = pickCapability<DataTablePaginationOptions>(capabilities, 'pagination')
+  const { sorting, search, resizing, pagination, selection } = resolveCapabilities(capabilities)
 
   const [sort, setSort] = useControllableState<DataTableSort | null>(
     sorting?.sort,
@@ -291,7 +322,18 @@ export function DataTable<T>({
     return sorted.slice((effectivePage - 1) * pagination.pageSize, effectivePage * pagination.pageSize)
   }, [sorted, effectivePage, clientPaginated, pagination?.pageSize])
 
-  const showPagination = pagination !== undefined && (pagination.manual === true || pageCount > 1)
+  const showPagination = pagination?.showBoundaryControls ? pageCount > 0 : pagination?.manual || pageCount > 1
+  const resultsReady = !loading && !error
+  const pageRows = React.useMemo(
+    () => resultsReady ? getPageRows(rows, paginated, getRowId, selection) : [],
+    [resultsReady, rows, paginated, getRowId, selection],
+  )
+  const enabledIds = React.useMemo(() => new Set(pageRows.filter((item) => !item.disabled).map((item) => item.id)), [pageRows])
+  const { selectedIds, setSelection, setRowSelected } = usePageSelection(selection, enabledIds, resultsReady)
+  const headerChecked = selectedIds.size === 0 ? false : selectedIds.size === enabledIds.size ? true : 'mixed'
+  const submitSearch = search?.manual ? search.onSubmit : undefined
+  const serverResultCount = search?.manual ? search.resultCount : undefined
+  const announceAsyncSearch = submitSearch !== undefined || serverResultCount !== undefined
 
   function resetToFirstPage() {
     if (clientPaginated) setPage(1)
@@ -318,26 +360,46 @@ export function DataTable<T>({
     return typeof column.header === 'string' ? column.header : column.id
   }
 
+  const searchField = search ? (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={searchId} className="text-sm font-semibold text-fg">
+        {search.label ?? 'Search'}
+      </label>
+      <Input
+        id={searchId}
+        type="search"
+        size="sm"
+        value={query}
+        disabled={search.manual && loading}
+        onChange={(event) => updateQuery(event.currentTarget.value)}
+      />
+    </div>
+  ) : null
+
+  let searchAnnouncement = `${serverResultCount ?? sorted.length} results`
+  if (error) searchAnnouncement = announceAsyncSearch ? error : ''
+  else if (loading) searchAnnouncement = announceAsyncSearch ? 'Loading results…' : ''
+
   return (
-    <div className={cn('flex flex-col gap-3', className)} aria-busy={loading || undefined}>
-      {search ? (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={searchId} className="text-sm font-semibold text-fg">
-            {search.label ?? 'Search'}
-          </label>
-          <Input
-            id={searchId}
-            type="search"
-            size="sm"
-            value={query}
-            onChange={(event) => updateQuery(event.currentTarget.value)}
-          />
-        </div>
-      ) : null}
+    <div className={cn('flex min-w-0 flex-col gap-3', className)} aria-busy={(loading && !announceAsyncSearch) || undefined}>
+      {submitSearch ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!loading) submitSearch(query)
+          }}
+        >
+          {searchField}
+          <Button type="submit" tone="surface" radius="sm" size="sm" disabled={loading}>
+            {search?.submitLabel ?? 'Search'}
+          </Button>
+        </form>
+      ) : searchField}
 
       {search ? (
         <p role="status" aria-live="polite" className="sr-only">
-          {loading || error ? '' : `${sorted.length} results`}
+          {searchAnnouncement}
         </p>
       ) : null}
 
@@ -355,17 +417,18 @@ export function DataTable<T>({
           }
         />
       ) : loading ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
+        <div className="flex flex-col gap-2" aria-busy={announceAsyncSearch || undefined}>
           <Skeleton variant="block" />
           <Skeleton variant="block" />
         </div>
       ) : paginated.length === 0 ? (
         <div className="text-sm text-fg-muted">{emptyState}</div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="min-w-0 overflow-x-auto">
           <Table caption={caption} className={anyWidth ? 'table-fixed' : undefined}>
             {anyWidth ? (
               <colgroup>
+                {selection ? <col className="w-[var(--openprim-touch-min)]" /> : null}
                 {columns.map((column) => {
                   const width = widths[column.id] ?? column.width
                   return <col key={column.id} style={width !== undefined ? { width: `${width}px` } : undefined} />
@@ -374,6 +437,16 @@ export function DataTable<T>({
             ) : null}
             <Table.Head>
               <Table.Row>
+                {selection ? (
+                  <Table.Th scope="col">
+                    <SelectionCheckbox
+                      label={selection.selectAllLabel ?? 'Select all rows on this page'}
+                      checked={headerChecked}
+                      disabled={enabledIds.size === 0}
+                      onCheckedChange={(checked) => setSelection(checked ? new Set(enabledIds) : new Set())}
+                    />
+                  </Table.Th>
+                ) : null}
                 {columns.map((column) => {
                   const sortEnabled = sorting !== undefined && column.sortable === true
                   const isSorted = sort?.columnId === column.id
@@ -402,8 +475,18 @@ export function DataTable<T>({
               </Table.Row>
             </Table.Head>
             <Table.Body>
-              {paginated.map((row) => (
-                <Table.Row key={getRowId(row)}>
+              {pageRows.map(({ row, id, disabled }) => (
+                <Table.Row key={id}>
+                  {selection ? (
+                    <Table.Td>
+                      <SelectionCheckbox
+                        label={selection.getRowLabel(row)}
+                        checked={selectedIds.has(id)}
+                        disabled={disabled}
+                        onCheckedChange={(checked) => setRowSelected(id, checked)}
+                      />
+                    </Table.Td>
+                  ) : null}
                   {columns.map((column) => (
                     <Table.Td key={column.id}>{column.cell ? column.cell(row) : defaultCell(row, column)}</Table.Td>
                   ))}
@@ -419,6 +502,7 @@ export function DataTable<T>({
           page={effectivePage}
           pageCount={pageCount}
           onPageChange={setPage}
+          showBoundaryControls={pagination?.showBoundaryControls}
           label={pagination?.label ?? `${caption} pagination`}
         />
       ) : null}
