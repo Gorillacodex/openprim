@@ -2,6 +2,7 @@ import { and, eq, gt, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import { AuthError } from '../index.js'
+import { hasD1Storage, revokeD1RefreshReplay } from './d1-session-storage.js'
 import { authUsers, userSessions } from './schema.js'
 import { signSession, ACCESS_TOKEN_TTL_SECS } from './session.js'
 
@@ -148,6 +149,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       .limit(1)
 
     if (reuseRow) {
+      if (hasD1Storage(db)) return revokeD1RefreshReplay(db, tables, reuseRow)
       return db.transaction(async (tx): Promise<RotateRefreshResult> => {
         // A nested transaction inherits the caller's isolation. The session query needs a fresh snapshot after locking.
         const [settings] = await tx.execute<{ isolation: string }>(sql`
