@@ -1,0 +1,128 @@
+import { createD1Client, isD1BatchError, type D1Client } from '@openprim/db/sqlite/d1'
+import { sql, type SQLWrapper } from 'drizzle-orm'
+import { Miniflare } from 'miniflare'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  defineFieldBlock,
+  prepareCreateFieldBlockD1,
+  prepareCreateFieldGroupD1,
+  resolveFieldBlocks,
+  type D1FieldBlockCreateInput,
+  type FieldBlockDefinition,
+  type FieldGroup,
+  type FieldsContext,
+} from './index.js'
+import { fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
+import { fieldsRuntimeMigrationSql } from './revisions.js'
+
+const group: FieldGroup = {
+  key: 'profile', title: 'Profile', active: true,
+  location: [[{ parameter: 'entityType', operator: 'eq', value: 'content' }]],
+  fields: [{ key: 'headline', name: 'headline', label: 'Headline', type: 'text', settings: {} }],
+}
+const hero: FieldBlockDefinition = { key: 'hero', title: 'Hero', fieldGroupKeys: [group.key] }
+const section: FieldBlockDefinition = {
+  key: 'section', title: 'Section', fieldGroupKeys: [group.key], supports: { innerBlocks: true },
+  template: [{ kind: 'inline', id: 'template-hero', type: hero.key, blockDefinitionRevision: 1,
+    fieldGroups: [{ groupKey: group.key, definitionRevision: 1, values: { headline: 'Example' } }] }],
+}
+const context: FieldsContext = {
+  principal: { id: 'editor', capabilities: new Set(['fields.manage']) },
+  authorization: { assert: () => undefined, assertDefinitionMigration: () => ({ policyVersion: 'policy-1' }) },
+}
+const input = (operationId: string): D1FieldBlockCreateInput => ({
+  operationId,
+  prepareAuthority: db => [db.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM authority WHERE active = 1)
+    THEN 1 ELSE json_extract('authority changed', '$') END`)],
+})
+
+let worker: Miniflare | undefined
+afterEach(async () => { await worker?.dispose(); worker = undefined })
+
+async function fixture() {
+  worker = new Miniflare({ modules: true, d1Databases: ['DB'],
+    script: 'export default { fetch() { return new Response(null); } }' })
+  const db = createD1Client(await worker.getD1Database('DB'))
+  const baseline = [
+    `CREATE TABLE field_values (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+      group_id TEXT NOT NULL, field_key TEXT NOT NULL, ordinal INTEGER NOT NULL, value_text TEXT, value_num REAL,
+      value_bool INTEGER, value_date TEXT, ref_type TEXT, ref_id TEXT, ref_meta TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    'CREATE TABLE field_groups (id TEXT PRIMARY KEY, key TEXT NOT NULL, definition TEXT, created_at TEXT, updated_at TEXT)',
+    'CREATE TABLE authority (active INTEGER NOT NULL)',
+    'INSERT INTO authority VALUES (1)',
+  ]
+  for (const statement of [...baseline, ...fieldsRecursiveEavForwardMigrationSql('d1'), ...fieldsRuntimeMigrationSql('d1')]) {
+    await db.execute(sql.raw(statement))
+  }
+  const setup = await prepareCreateFieldGroupD1(db, group, context, {
+    operationId: 'group-create', prepareAuthority: db => [db.prepare(sql`SELECT 1`)],
+  })
+  await db.batch(setup.items)
+  return db
+}
+
+async function seedHero(db: D1Client) {
+  const initial = await prepareCreateFieldBlockD1(db, hero, context, input('hero-create'))
+  await db.batch(initial.items)
+  return initial.result
+}
+
+describe('native Block definition creation', () => {
+  it('validates pinned templates and commits one definition, immutable revision, and scoped receipt', async () => {
+    const db = await fixture()
+    await seedHero(db)
+    const creation = await prepareCreateFieldBlockD1(db, section, context, input('section-create'))
+    expect((await resolveFieldBlocks(db)).blocks.has(section.key)).toBe(false)
+    await db.batch(creation.items)
+    expect(creation.result).toMatchObject({ key: 'section', origin: 'db', active: true, version: 1 })
+    const registry = await resolveFieldBlocks(db)
+    expect(registry.blocks.get(section.key)).toEqual(creation.result)
+    expect(await registry.definitions.resolve(section.key, 1)).toMatchObject({ revision: 1, definition: section })
+    const replay = await prepareCreateFieldBlockD1(db, section, context, input('section-create'))
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(creation.result)
+    await expect(prepareCreateFieldBlockD1(db, { ...section, title: 'Changed' }, context, input('section-create')))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+    const another = { ...context, principal: { ...context.principal!, id: 'another-editor' } }
+    await expect(prepareCreateFieldBlockD1(db, section, another, input('section-create')))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+  })
+
+  it('guards field-group, pinned revision and authority drift and rolls back a late failure', async () => {
+    const db = await fixture()
+    await seedHero(db)
+    const creation = await prepareCreateFieldBlockD1(db, section, context, input('section-create'))
+    const raced = await prepareCreateFieldBlockD1(db, section, context, input('raced-create'))
+    const fail = db.prepare(sql`SELECT json_extract('late failure', '$')`)
+    await expect(db.batch([...creation.items, fail])).rejects.toSatisfy(isD1BatchError)
+    expect((await resolveFieldBlocks(db)).blocks.has(section.key)).toBe(false)
+    expect(await db.execute(sql`SELECT operation_id FROM fields_operation_receipts WHERE operation_id = 'section-create'`)).toEqual([])
+
+    await db.execute(sql`UPDATE field_group_definitions SET active = 0 WHERE key = ${group.key}`)
+    await expect(db.batch(creation.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE field_group_definitions SET active = 1 WHERE key = ${group.key}`)
+    await db.execute(sql`UPDATE field_block_definition_versions SET definition = definition || ' ' WHERE block_key = ${hero.key}`)
+    await expect(db.batch(creation.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE field_block_definition_versions SET definition = trim(definition) WHERE block_key = ${hero.key}`)
+    await db.execute(sql`UPDATE authority SET active = 0`)
+    await expect(db.batch(creation.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE authority SET active = 1`)
+    await db.batch(creation.items)
+    await expect(db.batch(raced.items)).rejects.toSatisfy(isD1BatchError)
+  })
+
+  it('authorizes before store reads and rejects code ownership, missing groups and invalid templates', async () => {
+    const db = await fixture()
+    const read = vi.fn()
+    const observed = { execute<Row extends Record<string, unknown>>(query: SQLWrapper) { read(query); return db.execute<Row>(query) }, prepare: db.prepare }
+    const denied: FieldsContext = { ...context, authorization: { ...context.authorization!, assert: () => { throw new Error('denied') } } }
+    await expect(prepareCreateFieldBlockD1(observed, hero, denied, input('denied-create'))).rejects.toMatchObject({ code: 'access-denied' })
+    await expect(prepareCreateFieldBlockD1(observed, hero, context, { ...input('code-create'), codeBlocks: [defineFieldBlock(hero)] }))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('owned by code') })
+    expect(read).not.toHaveBeenCalled()
+    await expect(prepareCreateFieldBlockD1(db, { ...hero, fieldGroupKeys: ['missing'] }, context, input('bad-group')))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('missing or inactive field group') })
+    await expect(prepareCreateFieldBlockD1(db, section, context, input('bad-template')))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('template references missing') })
+  })
+})
