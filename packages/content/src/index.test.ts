@@ -50,6 +50,8 @@ describe('@openprim/content public barrel', () => {
       'applyContentTypeChange',
       'previewContentStatusChange',
       'applyContentStatusChange',
+      'preparePreviewContentStatusChangeD1',
+      'prepareApplyContentStatusChangeD1',
       'previewContentCodeReconciliation',
       'applyContentCodeReconciliation',
       'restoreContentBackup',

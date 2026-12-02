@@ -7,6 +7,8 @@ import {
   ContentDefinitionError,
   __contentRegistryInternals,
   defineContentType,
+  definitionReceiptInsert,
+  definitionVersionInsert,
   normalizeContentTypeDefinition,
   principalScope,
   readDefinitionReceipt,
@@ -291,11 +293,15 @@ async function storeImpact(db: ContentDefinitionExecutor, plan: StoredImpactPlan
   const operationId = `impact:${token}`
   const existing = await db.execute<{ payload: unknown }>(sql`SELECT payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`)
   if (existing.length === 0) {
-    const now = new Date().toISOString()
-    await db.execute(sql`INSERT INTO content_lifecycle_journal (id, operation_id, kind, definition_kind, definition_key, definition_revision, state, payload, created_at, updated_at)
-      VALUES (${crypto.randomUUID()}, ${operationId}, 'definition-impact', ${plan.definitionKind}, ${plan.key}, ${plan.expectedVersion}, 'prepared', ${JSON.stringify(plan)}, ${now}, ${now})`)
+    await db.execute(definitionImpactInsert(plan, operationId))
   }
   return token
+}
+
+function definitionImpactInsert(plan: StoredImpactPlan, operationId: string): SQL {
+  const now = new Date().toISOString()
+  return sql`INSERT INTO content_lifecycle_journal (id, operation_id, kind, definition_kind, definition_key, definition_revision, state, payload, created_at, updated_at)
+    VALUES (${crypto.randomUUID()}, ${operationId}, 'definition-impact', ${plan.definitionKind}, ${plan.key}, ${plan.expectedVersion}, 'prepared', ${JSON.stringify(plan)}, ${now}, ${now})`
 }
 
 async function readImpact(db: ContentDefinitionExecutor, token: string): Promise<StoredImpactPlan> {
@@ -490,13 +496,28 @@ export async function applyContentTypeChange(
   return result
 }
 
-export async function previewContentStatusChange(
+export interface ContentStatusPreviewInput {
+  key: string
+  expectedVersion: number
+  patch?: ContentStatusPatch
+  deactivate?: boolean
+  delete?: boolean
+  strategy: ContentStatusChangeStrategy
+}
+
+export interface ContentStatusApplyInput {
+  impactToken: string
+  operationId: string
+  strategy: ContentStatusChangeStrategy
+}
+
+async function planStatusImpact(
   db: ContentDefinitionExecutor,
   principal: ContentPrincipal,
-  input: { key: string; expectedVersion: number; patch?: ContentStatusPatch; deactivate?: boolean; delete?: boolean; strategy: ContentStatusChangeStrategy },
+  input: ContentStatusPreviewInput,
   authorization: ContentDefinitionAuthorization,
-  opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
-): Promise<ContentDefinitionImpact> {
+  opts: { codeStatuses?: readonly CodeContentStatus[] },
+): Promise<StoredImpactPlan> {
   const { policyVersion } = await authorization.assert(db, principal, 'changeStatus', input.key)
   const current = await resolveContentStatus(db, input.key, opts)
   if (current.origin === 'code') throw new ContentDefinitionError('code-definition-owned', 'code statuses can only change through reconciliation')
@@ -506,24 +527,43 @@ export async function previewContentStatusChange(
   const evidence = await corpusEvidence(rows as unknown as readonly Record<string, unknown>[])
   const counts = Object.freeze({ entries: rows.length })
   const incompatibilities = Object.freeze(rows.length > 0 && (input.delete || input.deactivate || input.patch !== undefined) ? ['status-in-use'] : [])
-  const plan: StoredImpactPlan = {
+  return {
     definitionKind: 'status', key: input.key, expectedVersion: input.expectedVersion, policyVersion,
     corpusVersion: evidence.version, corpusHash: evidence.hash, affectedCounts: counts, incompatibilities,
     request: asSchemaValue({ patch: input.patch ?? null, deactivate: Boolean(input.deactivate), delete: Boolean(input.delete), strategy: input.strategy }),
     strategyHash: await strategyHash(input.strategy),
   }
-  const token = await storeImpact(db, plan)
-  return Object.freeze({ token, definitionKey: input.key, expectedVersion: input.expectedVersion, authorizationPolicyVersion: policyVersion, corpusVersion: evidence.version, corpusHash: evidence.hash, affectedCounts: counts, incompatibilities })
 }
 
-export async function applyContentStatusChange(
+function statusImpactResult(plan: StoredImpactPlan, token: string): ContentDefinitionImpact {
+  const { key, expectedVersion, policyVersion, corpusVersion, corpusHash, affectedCounts, incompatibilities } = plan
+  return Object.freeze({ token, definitionKey: key, expectedVersion, authorizationPolicyVersion: policyVersion,
+    corpusVersion, corpusHash, affectedCounts, incompatibilities })
+}
+
+export async function previewContentStatusChange(
   db: ContentDefinitionExecutor,
   principal: ContentPrincipal,
-  input: { impactToken: string; operationId: string; strategy: ContentStatusChangeStrategy },
+  input: ContentStatusPreviewInput,
   authorization: ContentDefinitionAuthorization,
-  effects: ContentDefinitionEffects,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
-): Promise<ResolvedContentStatus | null> {
+): Promise<ContentDefinitionImpact> {
+  const plan = await planStatusImpact(db, principal, input, authorization, opts)
+  return statusImpactResult(plan, await storeImpact(db, plan))
+}
+
+interface ContentStatusChangePlan {
+  result: ResolvedContentStatus | null
+  mutation?: { statements: readonly SQL[]; event: ContentDefinitionEvent }
+}
+
+async function planContentStatusChange(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: ContentStatusApplyInput,
+  authorization: ContentDefinitionAuthorization,
+  opts: { codeStatuses?: readonly CodeContentStatus[] },
+): Promise<ContentStatusChangePlan> {
   await authorization.assert(db, principal, 'changeStatus')
   const plan = await readImpact(db, input.impactToken)
   if (plan.definitionKind !== 'status') throw new ContentDefinitionError('stale-impact', 'impact token belongs to another definition kind')
@@ -532,10 +572,10 @@ export async function applyContentStatusChange(
   if (await strategyHash(input.strategy) !== plan.strategyHash) throw new ContentDefinitionError('stale-impact', 'strategy differs from preview')
   const scope = principalScope(principal)
   const requestHash = await canonicalContentMigrationHash({ impactToken: input.impactToken, strategy: input.strategy })
-  const replay = await readDefinitionReceipt(db, input.operationId)
+  const replay = await readDefinitionReceipt(db, input.operationId, 'definition:change:status')
   if (replay) {
     if (replay.requestHash !== requestHash || replay.principalScope !== scope) throw new ContentDefinitionError('operation-conflict', 'operation id was already used for different bytes or scope')
-    return replay.result === null ? null : Object.freeze(replay.result as unknown as ResolvedContentStatus)
+    return { result: replay.result === null ? null : Object.freeze(replay.result as unknown as ResolvedContentStatus) }
   }
   const current = await resolveContentStatus(db, plan.key, opts)
   if (current.origin === 'code') throw new ContentDefinitionError('code-definition-owned', 'code status became effective after preview')
@@ -545,40 +585,60 @@ export async function applyContentStatusChange(
   if (evidence.hash !== plan.corpusHash) throw new ContentDefinitionError('stale-impact', 'status corpus changed after preview')
   const request = plan.request as unknown as { patch: ContentStatusPatch | null; deactivate: boolean; delete: boolean; strategy: ContentStatusChangeStrategy }
 
+  const statements: SQL[] = []
   if (rows.length > 0) {
     if (input.strategy.kind === 'reject') throw new ContentDefinitionError('strategy-conflict', 'status is still referenced')
     const target = await resolveContentStatus(db, input.strategy.targetStatusKey, opts)
     if (!target.active || target.key === current.key) throw new ContentDefinitionError('strategy-conflict', 'status mapping target must be another active status')
-    await db.execute(sql`UPDATE content_entries SET status = ${target.key}, status_definition_revision = ${target.revision} WHERE status = ${current.key}`)
+    statements.push(sql`UPDATE content_entries SET status = ${target.key}, status_definition_revision = ${target.revision} WHERE status = ${current.key}`)
   }
 
   const next = normalizeContentStatusDefinition({ ...current, ...(request.patch ?? {}), key: current.key })
   const version = current.version + 1
   const revision = current.revision + 1
   const canonicalHash = await canonicalContentMigrationHash(next)
-  await writeDefinitionVersion(db, { kind: 'status', key: current.key, revision, canonicalHash, definition: next as unknown as ContentSchemaValue, origin: 'db' })
+  statements.push(definitionVersionInsert({ kind: 'status', key: current.key, revision, canonicalHash, definition: next as unknown as ContentSchemaValue, origin: 'db' }))
   let result: ResolvedContentStatus | null
   if (request.delete) {
-    await db.execute(sql`DELETE FROM content_status_definitions WHERE key = ${current.key} AND version = ${current.version}`)
+    statements.push(sql`DELETE FROM content_status_definitions WHERE key = ${current.key} AND version = ${current.version}`)
     result = null
   } else {
     const active = request.deactivate ? false : current.active
     const persisted = { ...next, active }
     const now = new Date().toISOString()
-    await db.execute(sql`UPDATE content_status_definitions SET version = ${version}, current_revision = ${revision}, active = ${active}, canonical_hash = ${canonicalHash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${current.key} AND version = ${current.version}`)
+    statements.push(sql`UPDATE content_status_definitions SET version = ${version}, current_revision = ${revision}, active = ${active}, canonical_hash = ${canonicalHash}, definition = ${JSON.stringify(next)}, updated_at = ${now} WHERE key = ${current.key} AND version = ${current.version}`)
     result = Object.freeze({ ...persisted, origin: 'db', version, revision, canonicalHash })
   }
-  await writeDefinitionReceipt(db, { operationId: input.operationId, kind: 'definition:change:status', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } })
+  statements.push(definitionReceiptInsert({ operationId: input.operationId, kind: 'definition:change:status', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } }))
   const event: ContentDefinitionEvent = {
     id: crypto.randomUUID(), version: 1, kind: 'dbDefinitionChanged', operationId: input.operationId, principalId: principal.id,
     definitionKind: 'status', definitionKey: current.key, action: request.delete ? 'delete' : request.deactivate ? 'deactivate' : 'update',
     strategyHash: plan.strategyHash, impactToken: input.impactToken, authorizationPolicyVersion: policyVersion,
     corpusVersion: plan.corpusVersion, corpusHash: plan.corpusHash, affectedCounts: plan.affectedCounts, backupIds: [],
   }
-  await effects.audit.record(db, event)
-  await effects.outbox.enqueue(db, event)
+  return { result, mutation: { statements, event } }
+}
+
+export async function applyContentStatusChange(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: ContentStatusApplyInput,
+  authorization: ContentDefinitionAuthorization,
+  effects: ContentDefinitionEffects,
+  opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
+): Promise<ResolvedContentStatus | null> {
+  const { result, mutation } = await planContentStatusChange(db, principal, input, authorization, opts)
+  if (mutation) {
+    for (const statement of mutation.statements) await db.execute(statement)
+    await effects.audit.record(db, mutation.event)
+    await effects.outbox.enqueue(db, mutation.event)
+  }
   return result
 }
+
+export const __contentStatusChangeInternals = Object.freeze({
+  planStatusImpact, statusImpactResult, definitionImpactInsert, planContentStatusChange,
+})
 
 export interface CodeContentRegistrySnapshot {
   version: string

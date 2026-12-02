@@ -157,6 +157,7 @@ export type ContentDefinitionErrorCode =
   | 'backup-mismatch'
   | 'strategy-conflict'
   | 'authorization-drift'
+  | 'unsupported-capability'
 
 export class ContentDefinitionError extends Error {
   override readonly name = 'ContentDefinitionError'
@@ -423,11 +424,15 @@ export function principalScope(principal: ContentPrincipal): string {
   return `${principal.tenantId ?? ''}:${principal.id}`
 }
 
-export async function readDefinitionReceipt(db: ContentDefinitionExecutor, operationId: string): Promise<DefinitionReceiptPayload | undefined> {
-  const rows = await db.execute<{ payload: unknown }>(sql`SELECT payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`)
-  const raw = rows[0]?.payload
-  if (raw === undefined) return undefined
-  return parseDefinitionReceipt(raw)
+export async function readDefinitionReceipt(db: ContentDefinitionExecutor, operationId: string, expectedKind?: string): Promise<DefinitionReceiptPayload | undefined> {
+  const rows = await db.execute<{ payload: unknown; kind?: string; state?: string }>(sql`SELECT payload${expectedKind ? sql`, kind, state` : sql.empty()}
+    FROM content_lifecycle_journal WHERE operation_id = ${operationId}`)
+  const receipt = rows[0]
+  if (!receipt || receipt.payload === undefined) return undefined
+  if (expectedKind && (receipt.kind !== expectedKind || receipt.state !== 'committed')) {
+    throw new ContentDefinitionError('operation-conflict', 'operation id was already used for a different definition action')
+  }
+  return parseDefinitionReceipt(receipt.payload)
 }
 
 function parseDefinitionReceipt(raw: unknown): DefinitionReceiptPayload {
@@ -445,7 +450,7 @@ export async function writeDefinitionReceipt(
   await db.execute(definitionReceiptInsert(input))
 }
 
-function definitionReceiptInsert(
+export function definitionReceiptInsert(
   input: { operationId: string; kind: string; payload: DefinitionReceiptPayload },
 ): SQL {
   const now = new Date().toISOString()
@@ -460,7 +465,7 @@ export async function writeDefinitionVersion(
   await db.execute(definitionVersionInsert(input))
 }
 
-function definitionVersionInsert(
+export function definitionVersionInsert(
   input: { kind: 'type' | 'status'; key: string; revision: number; canonicalHash: string; definition: ContentSchemaValue; origin: 'code' | 'db' | 'import' },
 ): SQL {
   const now = new Date().toISOString()

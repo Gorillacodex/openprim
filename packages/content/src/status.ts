@@ -121,7 +121,13 @@ export async function resolveContentStatuses(
   db: ContentDefinitionExecutor,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
 ): Promise<ResolvedContentStatus[]> {
-  const rows = await statusRows(db)
+  return resolveStatusRows(await statusRows(db), opts)
+}
+
+async function resolveStatusRows(
+  rows: readonly StatusRow[],
+  opts: { codeStatuses?: readonly CodeContentStatus[] },
+): Promise<ResolvedContentStatus[]> {
   const code = new Map((opts.codeStatuses ?? []).map((definition) => [definition.key, defineContentStatus(definition)]))
   const dbRows = new Map(rows.map((row) => [row.key, row]))
   const resolved: ResolvedContentStatus[] = []
@@ -163,8 +169,10 @@ export async function resolveContentStatus(
   key: string,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
 ): Promise<ResolvedContentStatus> {
-  const status = (await resolveContentStatuses(db, opts)).find((item) => item.key === key)
-  if (!status) throw new ContentDefinitionError('definition-not-found', 'content status is not registered')
+  const [status] = await resolveStatusRows(await statusRows(db, key), {
+    codeStatuses: opts.codeStatuses?.filter(definition => definition.key === key),
+  })
+  if (!status || status.key !== key) throw new ContentDefinitionError('definition-not-found', 'content status is not registered')
   return status
 }
 

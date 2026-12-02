@@ -6,11 +6,14 @@ import {
   ContentDefinitionError,
   defineContentStatus,
   defineContentType,
+  prepareApplyContentStatusChangeD1,
   prepareCreateContentStatusD1,
   prepareCreateContentTypeD1,
+  preparePreviewContentStatusChangeD1,
   resolveContentStatus,
   resolveContentType,
   type ContentDefinitionD1CreationDependencies,
+  type ContentStatusD1Dependencies,
   type ContentStatusDefinition,
 } from './index.js'
 import { admin, bookType } from './lifecycle.test-helpers.js'
@@ -148,5 +151,92 @@ describe('native D1 definition creation', () => {
     await db.execute(sql`DELETE FROM authority`)
     await expect(db.batch(freshReplay.items)).rejects.toSatisfy(isD1BatchError)
     expect(await db.execute(sql`SELECT id FROM audit`)).toHaveLength(1)
+  })
+})
+
+const changeDeps: ContentStatusD1Dependencies = {
+  ...deps,
+  authorize(db, principal) {
+    return deps.authorize(db, principal, 'createStatus', 'review')
+  },
+}
+
+async function statusFixture() {
+  const db = await fixture()
+  const create = await prepareCreateContentStatusD1(db, admin, { operationId: 'status-review', definition: status }, deps)
+  await db.batch(create.items)
+  return db
+}
+
+const rejectStrategy = { kind: 'reject' } as const
+
+describe('native D1 status preview and change', () => {
+  it('guards preview authority and persists one exact impact before committing a status edit and replay', async () => {
+    const db = await statusFixture()
+    const input = { key: 'review', expectedVersion: 1, patch: { label: 'Needs review' }, strategy: rejectStrategy }
+    const stale = await preparePreviewContentStatusChangeD1(db, admin, input, changeDeps)
+    await db.execute(sql`UPDATE authority SET policy = 'p2'`)
+    await expect(db.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT id FROM content_lifecycle_journal WHERE kind = 'definition-impact'`)).toEqual([])
+
+    const preview = await preparePreviewContentStatusChangeD1(db, admin, input, changeDeps)
+    await db.batch(preview.items)
+    const replay = await preparePreviewContentStatusChangeD1(db, admin, input, changeDeps)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(preview.result)
+    await expect(preparePreviewContentStatusChangeD1(db, admin, input, changeDeps, { codeStatuses: [defineContentStatus(status)] }))
+      .rejects.toMatchObject({ code: 'code-definition-owned' })
+
+    const applyInput = { impactToken: preview.result.token, operationId: 'status-change', strategy: rejectStrategy }
+    const apply = await prepareApplyContentStatusChangeD1(db, admin, applyInput, changeDeps)
+    await db.batch(apply.items)
+    expect(apply.result).toMatchObject({ key: 'review', label: 'Needs review', revision: 2, version: 2 })
+    expect(await resolveContentStatus(db, 'review')).toEqual(apply.result)
+    const appliedReplay = await prepareApplyContentStatusChangeD1(db, admin, applyInput, changeDeps)
+    await db.batch(appliedReplay.items)
+    expect(appliedReplay.result).toEqual(apply.result)
+    const changedEvents = sql`WHERE json_extract(event, '$.kind') = 'dbDefinitionChanged'`
+    expect(await db.execute(sql`SELECT id FROM audit ${changedEvents}`)).toHaveLength(1)
+    expect(await db.execute(sql`SELECT id FROM outbox ${changedEvents}`)).toHaveLength(1)
+    await db.execute(sql`UPDATE content_lifecycle_journal SET payload = payload || ' ' WHERE operation_id = 'status-change'`)
+    await expect(db.batch(appliedReplay.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepareApplyContentStatusChangeD1(db, { ...admin, tenantId: 'different' }, applyInput, changeDeps))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+  })
+
+  it('guards exact referenced entries and mapping target and rolls all effects back on failure', async () => {
+    const db = await statusFixture()
+    const draft = defineContentStatus({ ...status, key: 'draft', label: 'Draft' })
+    const opts = { codeStatuses: [draft] }
+    await db.execute(sql`INSERT INTO content_entries (id, slug, type, title, body, status, visibility, author, created_at, updated_at)
+      VALUES ('one', 'one', 'book', 'One', '', 'review', 'private', 'admin', '2026-01-01', '2026-01-01')`)
+    const strategy = { kind: 'map', targetStatusKey: 'draft' } as const
+    const input = { key: 'review', expectedVersion: 1, deactivate: true, strategy }
+    const preview = await preparePreviewContentStatusChangeD1(db, admin, input, changeDeps, opts)
+    await db.batch(preview.items)
+    expect(preview.result.affectedCounts).toEqual({ entries: 1 })
+    const applyInput = { impactToken: preview.result.token, operationId: 'map-review', strategy }
+    const stale = await prepareApplyContentStatusChangeD1(db, admin, applyInput, changeDeps, opts)
+    await db.execute(sql`UPDATE content_entries SET updated_at = '2026-01-02' WHERE id = 'one'`)
+    await expect(db.batch(stale.items)).rejects.toSatisfy(isD1BatchError)
+    await expect(prepareApplyContentStatusChangeD1(db, admin, applyInput, changeDeps, opts)).rejects.toMatchObject({ code: 'stale-impact' })
+    await db.execute(sql`UPDATE content_entries SET updated_at = '2026-01-01' WHERE id = 'one'`)
+
+    const reject = await preparePreviewContentStatusChangeD1(db, admin, { ...input, strategy: rejectStrategy }, changeDeps, opts)
+    await db.batch(reject.items)
+    await expect(prepareApplyContentStatusChangeD1(db, admin, { ...applyInput, impactToken: reject.result.token, strategy: rejectStrategy }, changeDeps, opts))
+      .rejects.toMatchObject({ code: 'strategy-conflict' })
+
+    const failure = await prepareApplyContentStatusChangeD1(db, admin, applyInput, {
+      ...changeDeps, prepareOutbox: prepare => prepare.prepare(sql`INSERT INTO outbox VALUES (NULL, NULL)`),
+    }, opts)
+    await expect(db.batch(failure.items)).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT status FROM content_entries WHERE id = 'one'`)).toEqual([{ status: 'review' }])
+    expect(await resolveContentStatus(db, 'review')).toMatchObject({ active: true, revision: 1 })
+    const applied = await prepareApplyContentStatusChangeD1(db, admin, applyInput, changeDeps, opts)
+    await db.batch(applied.items)
+    expect(applied.result).toMatchObject({ active: false, revision: 2 })
+    expect(await db.execute(sql`SELECT status, status_definition_revision AS revision FROM content_entries WHERE id = 'one'`))
+      .toEqual([{ status: 'draft', revision: 1 }])
   })
 })
