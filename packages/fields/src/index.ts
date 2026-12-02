@@ -289,6 +289,7 @@ export {
   fieldsRuntimeMigrationSql,
   captureFieldsRevision,
   prepareCaptureFieldsRevisionD1,
+  prepareRestoreFieldsRevisionD1,
   isFieldsLifecycleError,
   createFieldsAutosave,
   getFieldsRevision,
@@ -302,6 +303,8 @@ export {
   type FieldsRevisionPage,
   type FieldsRevisionDiff,
   type FieldsRevisionMutation,
+  type D1FieldsRestoreMutation,
+  type D1FieldsRestoreResult,
   type FieldsAutosaveMutation,
   type FieldsAutosaveRetentionPolicy,
 } from './revisions.js'
