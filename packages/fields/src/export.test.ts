@@ -9,7 +9,7 @@ import { canonicalFieldGroupHash, type FieldGroup } from './schema.js'
 import { createFieldTypeRegistry, type FieldsAction, type FieldsAuthorization, type FieldsContext, type FieldsPrincipal } from './types.js'
 import type { EntityRef } from './model.js'
 import { encodeFieldValueNodes, type FieldValueMap } from './values.js'
-import { exportFields, exportFieldsD1 } from './index.js'
+import { exportFields, exportFieldsD1, exportOptionsPageBackup } from './index.js'
 import type { FieldsReader } from './options.js'
 import { parseFieldsImport, type FieldsImportLimits } from './import.js'
 
@@ -35,8 +35,66 @@ function context():FieldsContext{
   return Object.freeze({principal,authorization})
 }
 const fixed = '2026-08-22T00:00:00.000Z'
+async function backupFixture(dialect: 'd1' | 'postgres'): Promise<FieldsReader> {
+  if (dialect === 'postgres') return (await fixture()).db
+  const worker = new Miniflare({ modules: true, d1Databases: ['DB'],
+    script: "export default { fetch() { return new Response('ok') } }" })
+  teardown = () => worker.dispose()
+  const binding = await worker.getD1Database('DB')
+  await binding.exec('CREATE TABLE field_values (id TEXT PRIMARY KEY); CREATE TABLE field_groups (id TEXT PRIMARY KEY);')
+  const db = createD1Client(binding as never)
+  for (const statement of [...fieldsRecursiveEavForwardMigrationSql('d1'), ...fieldsRuntimeMigrationSql('d1')]) {
+    await db.execute(sql.raw(statement))
+  }
+  return db
+}
 async function insertGroup(db:FieldsReader,definition:FieldGroup,key=definition.key,hostSessionId:string|null=null){const hash=await canonicalFieldGroupHash(definition),now=fixed;await db.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,host_session_id,created_at,updated_at) VALUES (${key},'db',1,true,1,${hash},${JSON.stringify({...definition,key})},${hostSessionId},${now},${now})`);await db.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,host_session_id,created_at) VALUES (${key},1,${hash},${JSON.stringify({...definition,key})},'db',${hostSessionId},${now})`)}
 async function insertNodes(db:Awaited<ReturnType<typeof makePgHarness>>['db']){const ids=new Map<string,string>(),rows=encodeFieldValueNodes(group,{title:'Visible title',secret:{configured:true}},{entityType:'content',entityId:'entry-1',definitionRevision:1,nodeIdForPath:(path)=>{let id=ids.get(path);if(!id){id=crypto.randomUUID();ids.set(path,id)}return id}});for(const row of rows)await db.execute(sql`INSERT INTO field_value_nodes (node_id,entity_type,entity_id,group_key,definition_revision,field_key,path,parent_node_id,row_id,layout_key,node_kind,ordinal,is_null,value_text,value_number,value_boolean,value_date_time,value_ref,value_json,created_at,updated_at) VALUES (${row.nodeId},${row.entityType},${row.entityId},${row.groupKey},${row.definitionRevision},${row.fieldKey},${row.path},${row.parentNodeId},${row.rowId},${row.layoutKey},${row.nodeKind},${row.ordinal},${row.isNull},${row.valueText},${row.valueNumber},${row.valueBoolean},${row.valueDateTime},${row.valueRef},${row.valueJson},NOW(),NOW())`)}
+
+describe('complete Options Page backup projection', () => {
+  it.each(['d1', 'postgres'] as const)('preserves visible values, revisions and autosaves and refuses redacted backups on %s', async dialect => {
+    const db = await backupFixture(dialect)
+    const page = { key: 'site', title: 'Site', readCapability: 'read', writeCapability: 'write', manageCapability: 'fields.manage' }
+    await insertGroup(db, group)
+    await db.execute(sql`INSERT INTO field_options_definitions (key, origin, canonical_hash, definition, created_at, updated_at)
+      VALUES (${page.key}, 'db', ${'0'.repeat(64)}, ${JSON.stringify(page)}, ${fixed}, ${fixed})`)
+    const ref = { entityType: 'options', entityId: 'site' }
+    const [node] = encodeFieldValueNodes(group, { title: 'Current value' }, { ...ref, definitionRevision: 1, nodeIdForPath: () => crypto.randomUUID() })
+    if (!node) throw new Error('backup node fixture is missing')
+    await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+      field_key, path, node_kind, ordinal, is_null, value_text, created_at, updated_at)
+      VALUES (${node.nodeId}, ${ref.entityType}, ${ref.entityId}, ${node.groupKey}, ${node.definitionRevision}, ${node.fieldKey},
+        ${node.path}, ${node.nodeKind}, ${node.ordinal}, ${node.isNull}, ${node.valueText}, ${fixed}, ${fixed})`)
+    const values = { profile: { title: 'Saved value' } }
+    const source = 'a'.repeat(64)
+    const revisionId = '10000000-0000-4000-8000-000000000001'
+    const autosaveId = '10000000-0000-4000-8000-000000000002'
+    const hiddenId = '10000000-0000-4000-8000-000000000003'
+    await db.execute(sql`INSERT INTO field_revisions (id, entity_type, entity_id, parent_revision_id, parent_autosave_id, kind,
+      retention_class, definition_versions, "values", created_at, created_by, source_version, host_session_id) VALUES
+      (${revisionId}, 'options', 'site', 'parent-first', NULL, 'revision', NULL, '{"profile":1}', ${JSON.stringify(values)}, ${fixed}, 'exporter', ${source}, NULL),
+      (${autosaveId}, 'options', 'site', 'parent-second', 'draft-parent', 'autosave', 'draft', '{"profile":1}', ${JSON.stringify(values)}, ${fixed}, 'exporter', ${source}, NULL),
+      (${hiddenId}, 'options', 'site', 'parent-hidden', NULL, 'revision', NULL, '{}', '{}', ${fixed}, 'exporter', ${source}, 'unpublished')`)
+
+    const backup = await exportOptionsPageBackup(db, page.key, context())
+    expect(backup).toEqual({ version: 1, optionsDefinitions: [{ key: 'site', definition: page, active: true }],
+      values: [{ ref, groupKey: 'profile', definitionRevision: 1, values: { title: 'Current value' } }],
+      revisions: [
+        { id: revisionId, ref, parentRevisionId: 'parent-first', kind: 'revision', definitionVersions: { profile: 1 }, values,
+          createdAt: fixed, createdBy: 'exporter', sourceVersion: source },
+        { id: autosaveId, ref, parentRevisionId: 'parent-second', parentAutosaveId: 'draft-parent', kind: 'autosave', retentionClass: 'draft',
+          definitionVersions: { profile: 1 }, values, createdAt: fixed, createdBy: 'exporter', sourceVersion: source },
+      ],
+    })
+    const denied: FieldsContext = { ...context(), authorization: {
+      assert: () => { throw new Error('denied') }, assertDefinitionMigration: () => ({ policyVersion: 'policy-1' }),
+    } }
+    await expect(exportOptionsPageBackup({ execute: () => { throw new Error('premature lookup') } }, page.key, denied))
+      .rejects.toMatchObject({ code: 'access-denied' })
+    await db.execute(sql`UPDATE field_revisions SET "values" = '{"profile":{"secret":{"configured":true}}}' WHERE id = ${autosaveId}`)
+    await expect(exportOptionsPageBackup(db, page.key, context())).rejects.toMatchObject({ code: 'backup-invalid' })
+  })
+})
 
 describe('native fields export',()=>{
   it('exports published definitions and values, omits sensitive/inaccessible data, and round-trips through the import parser',async()=>{

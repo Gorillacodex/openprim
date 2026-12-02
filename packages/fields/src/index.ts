@@ -414,6 +414,7 @@ export {
 export {
   exportFields,
   exportFieldsD1,
+  exportOptionsPageBackup,
   fieldsExportManifestHash,
   type FieldsExportSelection,
 } from './export.js'
