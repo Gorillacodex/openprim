@@ -35,11 +35,11 @@ function date(value: string | Date): Date {
   return parsed
 }
 
-async function row(tx: ContentDefinitionExecutor, id: string): Promise<HierarchyRow | undefined> {
+async function row(tx: ContentDefinitionExecutor, id: string, lock = false): Promise<HierarchyRow | undefined> {
   const rows = await tx.execute<HierarchyRow>(sql`SELECT id, type, status, visibility, author,
     parent_id AS "parentId", updated_at AS "updatedAt", deleted_at AS "deletedAt",
     type_definition_revision AS "typeDefinitionRevision", status_definition_revision AS "statusDefinitionRevision"
-    FROM content_entries WHERE id = ${id}`)
+    FROM content_entries WHERE id = ${id} ${lock ? sql`FOR SHARE` : sql.empty()}`)
   return rows[0]
 }
 
@@ -50,7 +50,7 @@ export async function validateContentParent(
   assertActiveContentTransaction(tx as ContentTransaction)
   if (input.parentId === null) return
   if (!input.type.hierarchical) throw new ContentHierarchyError('invalid-parent', 'flat content types cannot have parents')
-  const parent = await row(tx, input.parentId)
+  const parent = await row(tx, input.parentId, true)
   if (!parent || parent.deletedAt !== null || parent.type !== input.type.key) {
     throw new ContentHierarchyError('invalid-parent', 'parent is unavailable or belongs to another type')
   }
@@ -62,7 +62,7 @@ export async function validateContentParent(
     if (seen.has(current.id)) throw new ContentHierarchyError('cycle', 'existing hierarchy contains a cycle')
     seen.add(current.id)
     if (current.parentId === null) break
-    current = await row(tx, current.parentId)
+    current = await row(tx, current.parentId, true)
     if (!current) throw new ContentHierarchyError('invalid-parent', 'ancestor chain is incomplete')
     if (current.type !== input.type.key || current.deletedAt !== null) {
       throw new ContentHierarchyError('invalid-parent', 'ancestor chain leaves the active type hierarchy')

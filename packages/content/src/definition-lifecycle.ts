@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
 import { CONTENT_HIERARCHY_MAX_DEPTH } from './hierarchy.js'
-import type { ContentSchemaValue } from './schema.js'
+import { assertActiveContentTransaction, type ContentSchemaValue, type ContentTransaction } from './schema.js'
 import type { ContentPrincipal } from './authz.js'
 export type { ContentPrincipal } from './authz.js'
 import {
@@ -1334,6 +1334,7 @@ type RestoreEvidenceOptions = {
   codeTypes?: readonly CodeContentType[]
   codeStatuses?: readonly CodeContentStatus[]
   compactEntries?: boolean
+  lockParentRows?: boolean
 }
 
 type RestoreEntryRow = Record<string, unknown> & { id: string; type: string }
@@ -1367,15 +1368,18 @@ type RestoreAncestor = Record<string, unknown> & {
 async function readRestoreAncestors(
   db: ContentDefinitionExecutor,
   roots: SQL,
+  lockRows = false,
 ): Promise<readonly RestoreAncestor[]> {
   return db.execute<RestoreAncestor>(sql`
-    WITH RECURSIVE ancestors(id, type, parent_id, deleted_at) AS (
-      SELECT id, type, parent_id, deleted_at FROM content_entries WHERE id IN (${roots})
+    WITH RECURSIVE ancestors(id) AS (
+      SELECT id FROM content_entries WHERE id IN (${roots})
       UNION
-      SELECT entry.id, entry.type, entry.parent_id, entry.deleted_at
-      FROM content_entries entry JOIN ancestors ON ancestors.parent_id = entry.id
+      SELECT entry.parent_id FROM content_entries entry JOIN ancestors ON ancestors.id = entry.id
+      WHERE entry.parent_id IS NOT NULL
     )
-    SELECT id, type, parent_id AS "parentId", deleted_at AS "deletedAt" FROM ancestors ORDER BY id`)
+    SELECT entry.id, entry.type, entry.parent_id AS "parentId", entry.deleted_at AS "deletedAt"
+    FROM content_entries entry JOIN ancestors ON ancestors.id = entry.id
+    ORDER BY entry.id ${lockRows ? sql`FOR NO KEY UPDATE OF entry` : sql.empty()}`)
 }
 
 async function captureRestoreAncestry(
@@ -1386,11 +1390,16 @@ async function captureRestoreAncestry(
 ): Promise<readonly ContentSchemaValue[]> {
   const parentEdits = new Map((payload.entries ?? []).filter(entry => own(entry, 'parentId'))
     .map(entry => [entry.id, entry.parentId ?? null]))
-  const roots = [...new Set([...parentEdits.values()].filter((id): id is string => id !== null))]
-  if (roots.length === 0) return []
+  const parentIds = [...parentEdits.values()].filter((id): id is string => id !== null)
+  if (parentIds.length === 0) return []
+  if (opts.lockParentRows) assertActiveContentTransaction(db as ContentTransaction)
+  const roots = [...new Set(opts.lockParentRows ? [...parentEdits.keys(), ...parentIds] : parentIds)].sort()
 
   const ancestors = new Map<string, RestoreAncestor>()
-  if (opts.compactEntries) {
+  if (opts.lockParentRows) {
+    const ids = sql`SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(roots)}::jsonb)`
+    for (const row of await readRestoreAncestors(db, ids, true)) ancestors.set(row.id, row)
+  } else if (opts.compactEntries) {
     for (const row of await readRestoreAncestors(db, sql`SELECT value FROM json_each(${JSON.stringify(roots)})`)) {
       ancestors.set(row.id, row)
     }
@@ -1399,6 +1408,16 @@ async function captureRestoreAncestry(
     for (let offset = 0; offset < roots.length; offset += bindLimit) {
       const ids = sql.join(roots.slice(offset, offset + bindLimit).map(id => sql`${id}`), sql`, `)
       for (const row of await readRestoreAncestors(db, ids)) ancestors.set(row.id, row)
+    }
+  }
+
+  if (opts.lockParentRows) {
+    for (const id of parentEdits.keys()) {
+      const observed = entryRows.get(id)!
+      const locked = ancestors.get(id)
+      if (!locked || locked.type !== observed.type || locked.parentId !== observed.parentId) {
+        throw new ContentDefinitionError('stale-impact', 'a restore destination changed while locking its hierarchy')
+      }
     }
   }
 
@@ -1742,7 +1761,7 @@ export async function restoreContentBackup(
   effects: ContentDefinitionEffects,
   deps: ContentDestructiveDependencies,
 ): Promise<ContentBackupRestoreResult> {
-  const { result, mutation } = await planRestoreContentBackup(db, principal, input, authorization, deps, {})
+  const { result, mutation } = await planRestoreContentBackup(db, principal, input, authorization, deps, { lockParentRows: true })
   if (mutation) {
     for (const write of mutation.writes) {
       const rows = await db.execute(write.statement)

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createD1Client } from '@openprim/db/sqlite/d1'
 import { startPg } from './pg-harness.js'
 import { canonicalContentMigrationHash, contentModelForwardMigrationSql } from './migrations/content-model.js'
+import { validateContentParent } from './hierarchy.js'
 import { contentSchema } from './schema.js'
 import {
   applyContentCodeReconciliation,
@@ -94,6 +95,17 @@ async function pgFixture(): Promise<Fixture> {
   return { name: 'postgres', db, close: () => pg.stop() }
 }
 
+async function waitForRestoreWriteBarrier(db: ContentDefinitionExecutor, key: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [row] = await db.execute<{ waiting: boolean }>(sql`SELECT EXISTS (
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${key} AND NOT granted
+    ) AS waiting`)
+    if (row?.waiting) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error('restore did not reach its guarded PostgreSQL write')
+}
+
 async function exercisePostgresRestoreAncestry() {
   const pg = await startPg()
   try {
@@ -129,8 +141,49 @@ async function exercisePostgresRestoreAncestry() {
     await expect(pg.db.transaction(db => contentBackupDestinationHash(db, payload)))
       .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('live ancestor') })
     await pg.db.execute(sql`UPDATE content_entries SET type = 'book' WHERE id = ${ancestor}`)
-    const restored = await pg.db.transaction(db => restoreContentBackup(db, principal, input, authorization(), fx, { backups }))
+    const barrierKey = 719813
+    await pg.db.execute(sql.raw(`CREATE FUNCTION pause_restore_parent_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(${barrierKey});
+        RETURN NEW;
+      END
+    $$`))
+    await pg.db.execute(sql`CREATE TRIGGER restore_parent_write BEFORE UPDATE OF parent_id ON content_entries
+      FOR EACH ROW WHEN (NEW.slug = 'child-book') EXECUTE FUNCTION pause_restore_parent_write()`)
+    await pg.db.execute(sql.raw(`CREATE FUNCTION try_restore_ancestor_edit(target_id uuid, new_parent uuid)
+      RETURNS boolean LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE content_entries SET parent_id = new_parent WHERE id = target_id;
+        RETURN TRUE;
+      EXCEPTION WHEN lock_not_available THEN
+        RETURN FALSE;
+      END
+    $$`))
+
+    const type = await pg.db.transaction(db => resolveContentType(db, 'book'))
+    const pending: { restore?: ReturnType<typeof restoreContentBackup> } = {}
+    try {
+      await expect(pg.dbB.transaction(async writer => {
+        await writer.execute(sql`SELECT pg_advisory_xact_lock(${barrierKey})`)
+        pending.restore = pg.db.transaction(async db => {
+          await db.execute(sql`SET LOCAL deadlock_timeout = '5s'`)
+          return restoreContentBackup(db, principal, input, authorization(), fx, { backups })
+        })
+        void pending.restore.catch(() => {})
+        await waitForRestoreWriteBarrier(writer, barrierKey)
+        await writer.execute(sql`SET LOCAL lock_timeout = '500ms'`)
+        expect(await writer.execute(sql`SELECT try_restore_ancestor_edit(${ancestor}, ${child}) AS applied`))
+          .toEqual([{ applied: false }])
+        return validateContentParent(writer, { entryId: ancestor, type, parentId: child })
+      })).rejects.toMatchObject({ cause: { code: '55P03' } })
+    } finally {
+      await pending.restore?.catch(() => {})
+    }
+    if (!pending.restore) throw new Error('PostgreSQL restore did not start')
+    const restored = await pending.restore
     expect(restored.restoredCounts).toEqual({ entries: 2 })
+    await expect(pg.dbB.transaction(writer => validateContentParent(writer, { entryId: ancestor, type, parentId: child })))
+      .rejects.toMatchObject({ code: 'cycle' })
     expect(await pg.db.transaction(db => db.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`))).toEqual([
       { id: parent, parent_id: ancestor }, { id: child, parent_id: parent }, { id: ancestor, parent_id: null },
     ])
