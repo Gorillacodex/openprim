@@ -466,7 +466,7 @@ function capturedDefinitionBeforeImages(corpus: Awaited<ReturnType<typeof readDe
   }
 }
 
-function d1DefinitionBeforeImageStatement(kind: 'type' | 'status', mutations: readonly ContentSchemaValue[]): SQLWrapper {
+function d1DefinitionBeforeImagePredicate(kind: 'type' | 'status', mutations: readonly ContentSchemaValue[]): SQLWrapper {
   const keys: string[] = []
   const currents: ContentSchemaValue[] = []
   const versions: ContentSchemaValue[] = []
@@ -487,10 +487,10 @@ function d1DefinitionBeforeImageStatement(kind: 'type' | 'status', mutations: re
     'revision', revision, 'canonicalHash', canonical_hash, 'definition', definition, 'origin', origin,
     'hostSessionId', host_session_id, 'createdAt', created_at) FROM content_definition_versions
     WHERE definition_kind = ${kind} AND definition_key IN (SELECT value FROM json_each(${keysJson}))`)
-  const statement = sql`SELECT CASE WHEN ${current} AND ${history} THEN 1 ELSE json_extract('not-json','$') END AS ok`
-  const { params } = d1Dialect.sqlToQuery(statement)
+  const predicate = sql`${current} AND ${history}`
+  const { params } = d1Dialect.sqlToQuery(predicate)
   if (params.some(value => !d1BindingFits(value))) fail('limit', 'definition before-image exceeds the D1 bound value limit', 'd1BindingBytes')
-  return statement
+  return predicate
 }
 
 async function currentDefinitionSnapshot(tx:ContentImportReadDb,kind:'type'|'status',keyValue:string):Promise<DefinitionBeforeImage>{
@@ -590,16 +590,18 @@ export async function prepareResumeContentImportD1(
   const result:ContentImportSession=Object.freeze({...session,state:next.section===null?'staged':'applying',appliedBatches:ordinal+1,journalVersion:String(Number(session.journalVersion)+1),nextSection:next.section,nextOffset:next.offset})
   const nextPayload=JSON.stringify(schemaValue({...payload,preflightDestinationCorpusSnapshot:destinationSnapshot,session:result,batches:[...batches,{batch:ordinal,beforeImage:schemaValue(staged)}]})),pendingPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope})),committedPayload=JSON.stringify(schemaValue({kind:'resume',commandHash,principalScope:scope,session:result})),now=new Date().toISOString()
   assertD1CorpusCountGuardBindBudget(destinationSnapshot)
-  const corpusGuards = planD1CorpusGuards(destinationSnapshot)
-  const definitionGuard = section === 'type' || section === 'status' ? d1DefinitionBeforeImageStatement(section, mutations) : undefined
-  assertD1StatementBudget('resume', corpusGuards.count + 8 + Number(definitionGuard !== undefined))
+  const definitionBeforeImageGuard = section === 'type' || section === 'status'
+    ? d1DefinitionBeforeImagePredicate(section, mutations)
+    : undefined
+  const corpusGuards = planD1CorpusGuards(destinationSnapshot, definitionBeforeImageGuard)
+  assertD1StatementBudget('resume', corpusGuards.count + 8)
   const claim=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${operationId},'content:import:resume','pending',${pendingPayload},${now},${now})`),claimGuard=db.prepare(d1AssertPreviousChanges(1))
   const sectionPredicate=session.nextSection===null?sql`next_section IS NULL`:sql`next_section=${session.nextSection}`
   const cas=db.prepare(sql`UPDATE content_import_journal SET state=${result.state},version=version+1,next_section=${result.nextSection},next_offset=${result.nextOffset},payload=${nextPayload},updated_at=${now} WHERE import_id=${sessionId} AND host_session_id=${session.staging.hostSessionId} AND plan_hash=${session.planHash} AND manifest_hash=${session.manifestHash} AND state=${session.state} AND version=${Number(session.journalVersion)} AND ${sectionPredicate} AND next_offset=${session.nextOffset} AND payload=${JSON.stringify(schemaValue(payload))}`),casGuard=db.prepare(d1AssertPreviousChanges(1))
   const ledgerOperationId=`${sessionId}:batch:${ordinal}`,ledgerPayload=JSON.stringify(schemaValue({sessionId,planHash:session.planHash,manifestHash:session.manifestHash,batch:ordinal,staged}))
   const append=db.prepare(sql`INSERT INTO content_lifecycle_journal (id,operation_id,kind,state,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},${ledgerOperationId},'content:import:batch','committed',${ledgerPayload},${now},${now})`),appendGuard=db.prepare(d1AssertPreviousChanges(1))
   const complete=db.prepare(sql`UPDATE content_lifecycle_journal SET state='committed',payload=${committedPayload},updated_at=${now} WHERE operation_id=${operationId} AND kind='content:import:resume' AND state='pending' AND payload=${pendingPayload}`),completeGuard=db.prepare(d1AssertPreviousChanges(1))
-  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),...(definitionGuard ? [db.prepare(definitionGuard)] : []),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
+  return Object.freeze({items:Object.freeze([...corpusGuards.prepare(db),claim,claimGuard,cas,casGuard,append,appendGuard,complete,completeGuard]) as unknown as unknown as readonly [D1BatchItem,...D1BatchItem[]],result})
 }
 
 type StagedAction='create'|'replace'|'preserve'|'shadow'|'noop'
@@ -1033,14 +1035,32 @@ function d1BindingFits(value: unknown): boolean {
   return typeof value !== 'string' || d1Encoder.encode(value).byteLength <= CONTENT_IMPORT_D1_VALUE_BYTES
 }
 
-function planD1CorpusGuards(snapshot: ContentDestinationCorpusSnapshot): {
+function d1CorpusAssertion(predicate: SQLWrapper): SQLWrapper {
+  return sql`SELECT CASE WHEN ${predicate} THEN 1 ELSE json_extract('not-json','$') END AS ok`
+}
+
+function d1GuardBindingsFit(statement: SQLWrapper): boolean {
+  const { params } = d1Dialect.sqlToQuery(statement)
+  return params.length <= CONTENT_IMPORT_D1_BIND_BUDGET && params.every(d1BindingFits)
+}
+
+function planD1CorpusGuards(
+  snapshot: ContentDestinationCorpusSnapshot,
+  definitionBeforeImage?: SQLWrapper,
+): {
   count: number
   prepare(db: ContentImportD1PreparationDb): readonly D1BatchItem[]
 } {
-  const compact = sql`SELECT CASE WHEN ${d1CompactCorpusPredicate(snapshot)} THEN 1 ELSE json_extract('not-json','$') END AS ok`
-  const { params } = d1Dialect.sqlToQuery(compact)
-  if (params.length <= CONTENT_IMPORT_D1_BIND_BUDGET && params.every(d1BindingFits)) {
-    return { count: 1, prepare: db => [db.prepare(compact)] }
+  const semantic = d1CompactCorpusPredicate(snapshot)
+  const assertions = definitionBeforeImage ? [d1CorpusAssertion(definitionBeforeImage)] : []
+  if (definitionBeforeImage) {
+    const combined = d1CorpusAssertion(sql`${semantic} AND ${definitionBeforeImage}`)
+    if (d1GuardBindingsFit(combined)) return { count: 1, prepare: db => [db.prepare(combined)] }
+  }
+
+  const compact = d1CorpusAssertion(semantic)
+  if (d1GuardBindingsFit(compact)) {
+    return { count: 1 + assertions.length, prepare: db => [db.prepare(compact), ...assertions.map(statement => db.prepare(statement))] }
   }
 
   assertD1CorpusCountGuardBindBudget(snapshot)
@@ -1054,7 +1074,10 @@ function planD1CorpusGuards(snapshot: ContentDestinationCorpusSnapshot): {
       }
     }
   }
-  return { count: exactCorpusGuardCount(snapshot), prepare: db => d1ExactCorpusGuards(db, snapshot) }
+  return {
+    count: exactCorpusGuardCount(snapshot) + assertions.length,
+    prepare: db => [...d1ExactCorpusGuards(db, snapshot), ...assertions.map(statement => db.prepare(statement))],
+  }
 }
 
 function d1ExactCorpusGuards(db:ContentImportD1PreparationDb,snapshot:ContentDestinationCorpusSnapshot):readonly D1BatchItem[]{

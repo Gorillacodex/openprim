@@ -220,8 +220,8 @@ describe('native content import',()=>{
     await pg.db.execute(sql`UPDATE content_import_journal SET payload=${JSON.stringify({...payload,plan})} WHERE import_id=${session.id}`)
     const db={execute:<Row extends Record<string,unknown>>(query:SQLWrapper)=>pg.db.execute<Row>(query),prepare:<Row=unknown>(query:SQLWrapper)=>{prepared.push(query);return Object.freeze({}) as D1BatchItem<Row>}} as unknown as D1Client<ContentSchema>
     const contribution=await prepareResumeContentImportD1(db,authorization,admin,manifest,session.id,command(plan,session,'d1:resume:1'))
-    // Eight ledger operations plus the corpus and raw definition guards.
-    expect(contribution.items).toHaveLength(10);expect(prepared).toHaveLength(10);expect(contribution.result).toMatchObject({id:session.id,state:'applying',journalVersion:'1',appliedBatches:1,nextSection:'status',nextOffset:0})
+    // Eight ledger operations plus the combined corpus and raw definition assertion.
+    expect(contribution.items).toHaveLength(9);expect(prepared).toHaveLength(9);expect(contribution.result).toMatchObject({id:session.id,state:'applying',journalVersion:'1',appliedBatches:1,nextSection:'status',nextOffset:0})
     expect(firstRow<{version:number;state:string;count:number}>(await pg.db.execute(sql`SELECT version,state,(SELECT COUNT(*) FROM content_lifecycle_journal)::int AS count FROM content_import_journal WHERE import_id=${session.id}`))).toMatchObject({version:0,state:'validated',count:1})
     await expect(prepareResumeContentImportD1(db,authorization,admin,manifest,session.id,{...command(plan,session,'d1:resume:stale'),expectedOffset:1})).rejects.toMatchObject({code:'stale-journal'})
     expect(firstRow<{version:number;state:string}>(await pg.db.execute(sql`SELECT version,state FROM content_import_journal WHERE import_id=${session.id}`))).toMatchObject({version:0,state:'validated'})
@@ -571,7 +571,7 @@ describe('native content import',()=>{
       prepare: client.prepare,
     }, authorization, admin, source, type.result.id, input)
     expect(reads).toBe(6)
-    expect(prepared.items).toHaveLength(10)
+    expect(prepared.items).toHaveLength(9)
     await client.execute(sql`UPDATE content_status_definitions SET updated_at = '2026-09-01T00:00:00.000Z' WHERE key = 'draft'`)
     await expect(client.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
     await client.execute(sql`UPDATE content_status_definitions SET updated_at = ${fixed} WHERE key = 'draft'`)
