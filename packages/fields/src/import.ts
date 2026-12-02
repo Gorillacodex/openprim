@@ -161,6 +161,8 @@ const SECTIONS: readonly FieldsImportSection[] = Object.freeze(['definitions','o
 const MAX_IMPORT_SCOPE_ENTITY_TYPES = 24
 /** Leave 100 of D1's 1,000 batch statements for host-owned effects and sibling contributions. */
 const MAX_D1_IMPORT_CONTRIBUTION_ITEMS = 900
+const MAX_D1_IMPORT_VALUE_BYTES = 1_000_000
+const d1ImportEncoder = new TextEncoder()
 const DEFAULT_IMPORT_LIMITS: FieldsImportLimits = Object.freeze({ maxBytes: 8*1024*1024, maxDefinitions: 2000, maxEntities: 10000, maxRevisions: 20000, maxBlockNodes: 20000, maxDepth: 24 })
 function boundedD1Contribution<Result>(items:readonly [D1BatchItem,...D1BatchItem[]],result:Result):D1PreparedContribution<Result>{if(items.length>MAX_D1_IMPORT_CONTRIBUTION_ITEMS)fail('limit',`D1 import contribution exceeds ${MAX_D1_IMPORT_CONTRIBUTION_ITEMS} statements`,'contribution.items');return Object.freeze({items,result})}
 
@@ -423,19 +425,126 @@ function canonicalDocumentRow(row:Record<string,unknown>):FieldStorageValue{retu
 function canonicalRevisionRow(row:Record<string,unknown>):FieldStorageValue{return snapshotStorage({id:String(row.id),entityType:String(row.entityType),entityId:String(row.entityId),parentRevisionId:String(row.parentRevisionId),parentAutosaveId:corpusNullableString(row.parentAutosaveId),kind:String(row.kind),retentionClass:corpusNullableString(row.retentionClass),definitionVersions:corpusJson(row.definitionVersions,'revision.definitionVersions'),values:corpusJson(row.values,'revision.values'),blockDocument:row.blockDocument===null||row.blockDocument===undefined?null:corpusJson(row.blockDocument,'revision.blockDocument'),createdAt:corpusDate(row.createdAt,'revision.createdAt'),createdBy:String(row.createdBy),sourceVersion:String(row.sourceVersion),hostSessionId:corpusNullableString(row.hostSessionId)},'revision')}
 function canonicalCurrentDefinitionRow(row:Record<string,unknown>,field:string):FieldStorageValue{return snapshotStorage({key:String(row.key),origin:String(row.origin),version:corpusInteger(row.version,`${field}.version`),active:corpusNullableBoolean(row.active,`${field}.active`)??false,currentRevision:corpusInteger(row.currentRevision,`${field}.currentRevision`),canonicalHash:String(row.canonicalHash),definition:corpusJson(row.definition,`${field}.definition`),shadowedDbVersion:row.shadowedDbVersion===null||row.shadowedDbVersion===undefined?null:corpusInteger(row.shadowedDbVersion,`${field}.shadowedDbVersion`),hostSessionId:corpusNullableString(row.hostSessionId)},field)}
 function canonicalDefinitionVersionRow(row:Record<string,unknown>,keyField:'groupKey'|'optionsKey'|'blockKey',field:string):FieldStorageValue{return snapshotStorage({[keyField]:String(row[keyField]),revision:corpusInteger(row.revision,`${field}.revision`),canonicalHash:String(row.canonicalHash),definition:corpusJson(row.definition,`${field}.definition`),origin:String(row.origin),hostSessionId:corpusNullableString(row.hostSessionId)},field)}
-async function readValueCorpus(db:FieldsReader,scope:FieldsImportScope):Promise<FieldsValueCorpusSnapshot>{
-  const types=scope.entityTypes
-  const typeSql=sql.join(types.map((type)=>sql`${type}`),sql`, `)
-  const nodeRows=await execRows<Record<string,unknown>>(db,sql`SELECT entity_type AS "entityType",entity_id AS "entityId",group_key AS "groupKey",definition_revision AS "definitionRevision",field_key AS "fieldKey",path,node_kind AS "nodeKind",ordinal,is_null AS "isNull",value_text AS "valueText",value_number AS "valueNumber",value_boolean AS "valueBoolean",value_date_time AS "valueDateTime",value_ref AS "valueRef",value_json AS "valueJson",host_session_id AS "hostSessionId" FROM field_value_nodes WHERE entity_type IN (${typeSql}) OR entity_type='options' ORDER BY entity_type,entity_id,group_key,path`)
-  const documentRows=await execRows<Record<string,unknown>>(db,sql`SELECT entity_type AS "entityType",entity_id AS "entityId",version,document,definition_versions AS "definitionVersions",host_session_id AS "hostSessionId" FROM field_block_documents WHERE entity_type IN (${typeSql}) ORDER BY entity_type,entity_id`)
-  const revisionRows=await execRows<Record<string,unknown>>(db,sql`SELECT id,entity_type AS "entityType",entity_id AS "entityId",parent_revision_id AS "parentRevisionId",parent_autosave_id AS "parentAutosaveId",kind,retention_class AS "retentionClass",definition_versions AS "definitionVersions","values" AS "values",block_document AS "blockDocument",created_at AS "createdAt",created_by AS "createdBy",source_version AS "sourceVersion",host_session_id AS "hostSessionId" FROM field_revisions WHERE entity_type IN (${typeSql}) ORDER BY entity_type,entity_id,created_at,id`)
-  const groupRows=await execRows<Record<string,unknown>>(db,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId" FROM field_group_definitions ORDER BY key`)
-  const groupVersionRows=await execRows<Record<string,unknown>>(db,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId" FROM field_definition_versions ORDER BY group_key,revision`)
-  const optionRows=await execRows<Record<string,unknown>>(db,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId" FROM field_options_definitions ORDER BY key`)
-  const optionVersionRows=await execRows<Record<string,unknown>>(db,sql`SELECT options_key AS "optionsKey",revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId" FROM field_options_definition_versions ORDER BY options_key,revision`)
-  const blockRows=await execRows<Record<string,unknown>>(db,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId" FROM field_block_definitions ORDER BY key`)
-  const blockVersionRows=await execRows<Record<string,unknown>>(db,sql`SELECT block_key AS "blockKey",revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId" FROM field_block_definition_versions ORDER BY block_key,revision`)
-  return Object.freeze({scope,nodes:Object.freeze(nodeRows.map(canonicalNodeRow)),documents:Object.freeze(documentRows.map(canonicalDocumentRow)),revisions:Object.freeze(revisionRows.map(canonicalRevisionRow)),groups:Object.freeze(groupRows.map((row)=>canonicalCurrentDefinitionRow(row,'group'))),groupVersions:Object.freeze(groupVersionRows.map((row)=>canonicalDefinitionVersionRow(row,'groupKey','groupVersion'))),options:Object.freeze(optionRows.map((row)=>canonicalCurrentDefinitionRow(row,'options'))),optionVersions:Object.freeze(optionVersionRows.map((row)=>canonicalDefinitionVersionRow(row,'optionsKey','optionVersion'))),blocks:Object.freeze(blockRows.map((row)=>canonicalCurrentDefinitionRow(row,'block'))),blockVersions:Object.freeze(blockVersionRows.map((row)=>canonicalDefinitionVersionRow(row,'blockKey','blockVersion')))})
+type ValueCorpusPart = Exclude<keyof FieldsValueCorpusSnapshot, 'scope'>
+type CorpusRow = Record<string, unknown>
+type ValueCorpusRows = Record<ValueCorpusPart, readonly CorpusRow[]>
+type ValueCorpusSelection = {
+  columns: Readonly<Record<string, string>>
+  source: SQLWrapper
+  order: SQLWrapper
+}
+
+function valueCorpusSelections(scope: FieldsImportScope): Record<ValueCorpusPart, ValueCorpusSelection> {
+  const types = sql.join(scope.entityTypes.map(type => sql`${type}`), sql`, `)
+  const entityScope = sql`entity_type IN (${types})`
+  const definition = {
+    key: 'key', origin: 'origin', version: 'version', active: 'active', currentRevision: 'current_revision',
+    canonicalHash: 'canonical_hash', definition: 'definition', shadowedDbVersion: 'shadowed_db_version',
+    hostSessionId: 'host_session_id',
+  }
+  const version = {
+    revision: 'revision', canonicalHash: 'canonical_hash', definition: 'definition',
+    origin: 'origin', hostSessionId: 'host_session_id',
+  }
+  return {
+    nodes: {
+      columns: {
+        entityType: 'entity_type', entityId: 'entity_id', groupKey: 'group_key',
+        definitionRevision: 'definition_revision', fieldKey: 'field_key', path: 'path', nodeKind: 'node_kind',
+        ordinal: 'ordinal', isNull: 'is_null', valueText: 'value_text', valueNumber: 'value_number',
+        valueBoolean: 'value_boolean', valueDateTime: 'value_date_time', valueRef: 'value_ref',
+        valueJson: 'value_json', hostSessionId: 'host_session_id',
+      },
+      source: sql`FROM field_value_nodes WHERE ${entityScope} OR entity_type = 'options'`,
+      order: sql`entity_type, entity_id, group_key, path`,
+    },
+    documents: {
+      columns: { entityType: 'entity_type', entityId: 'entity_id', version: 'version',
+        document: 'document', definitionVersions: 'definition_versions', hostSessionId: 'host_session_id' },
+      source: sql`FROM field_block_documents WHERE ${entityScope}`,
+      order: sql`entity_type, entity_id`,
+    },
+    revisions: {
+      columns: {
+        id: 'id', entityType: 'entity_type', entityId: 'entity_id', parentRevisionId: 'parent_revision_id',
+        parentAutosaveId: 'parent_autosave_id', kind: 'kind', retentionClass: 'retention_class',
+        definitionVersions: 'definition_versions', values: 'values', blockDocument: 'block_document',
+        createdAt: 'created_at', createdBy: 'created_by', sourceVersion: 'source_version', hostSessionId: 'host_session_id',
+      },
+      source: sql`FROM field_revisions WHERE ${entityScope}`,
+      order: sql`entity_type, entity_id, created_at, id`,
+    },
+    groups: { columns: { ...definition, createdAt: 'created_at', updatedAt: 'updated_at' },
+      source: sql`FROM field_group_definitions`, order: sql`key` },
+    groupVersions: { columns: { groupKey: 'group_key', ...version, createdAt: 'created_at' },
+      source: sql`FROM field_definition_versions`, order: sql`group_key, revision` },
+    options: { columns: definition, source: sql`FROM field_options_definitions`, order: sql`key` },
+    optionVersions: { columns: { optionsKey: 'options_key', ...version },
+      source: sql`FROM field_options_definition_versions`, order: sql`options_key, revision` },
+    blocks: { columns: definition, source: sql`FROM field_block_definitions`, order: sql`key` },
+    blockVersions: { columns: { blockKey: 'block_key', ...version },
+      source: sql`FROM field_block_definition_versions`, order: sql`block_key, revision` },
+  }
+}
+
+async function readValueCorpusRows(db: FieldsReader, scope: FieldsImportScope, compact: boolean): Promise<ValueCorpusRows> {
+  const selections = valueCorpusSelections(scope)
+  const sections = Object.entries(selections) as [ValueCorpusPart, ValueCorpusSelection][]
+  const rows = Object.fromEntries(sections.map(([part]) => [part, []])) as unknown as Record<ValueCorpusPart, CorpusRow[]>
+  if (!compact) {
+    for (const [part, { columns, source, order }] of sections) {
+      const projection = sql.join(Object.entries(columns).map(([alias, column]) => sql`${sql.identifier(column)} AS ${sql.identifier(alias)}`), sql`, `)
+      rows[part] = [...await execRows<CorpusRow>(db, sql`SELECT ${projection} ${source} ORDER BY ${order}`)]
+    }
+    return rows
+  }
+  const statements = sections.map(([part, { columns, source, order }]) => {
+    // Preserve a slot for every nullable column in the positional projection.
+    const projection = sql.join(Object.values(columns).map(column => sql`json_array(${sql.identifier(column)})`), sql`, `)
+    return sql`SELECT ${part} AS part, row_number() OVER (ORDER BY ${order}) AS position,
+      CAST(json_array(${projection}) AS TEXT) AS payload ${source}`
+  })
+  const partitions: SQLWrapper[] = []
+  const reads: SQLWrapper[] = []
+  // D1 limits compound SELECT width. Keep each union in its own materialized query.
+  for (let offset = 0; offset < statements.length; offset += 3) {
+    const name = sql.identifier(`corpus_${offset}`)
+    partitions.push(sql`${name} AS MATERIALIZED (${sql.join(statements.slice(offset, offset + 3), sql` UNION ALL `)})`)
+    reads.push(sql`SELECT part, position, payload FROM ${name}`)
+  }
+  const observed = await execRows<{ part: ValueCorpusPart; payload: unknown }>(db,
+    sql`WITH ${sql.join(partitions, sql`, `)} ${sql.join(reads, sql` UNION ALL `)} ORDER BY part, position`)
+  for (const { part, payload } of observed) {
+    if (!Object.hasOwn(selections, part)) fail('integrity', 'D1 Fields corpus projection has an unknown section')
+    const keys = Object.keys(selections[part].columns)
+    const values: unknown = typeof payload === 'string' ? JSON.parse(payload) : payload
+    if (!Array.isArray(values) || values.length !== keys.length) fail('integrity', 'D1 Fields corpus projection is malformed')
+    rows[part].push(Object.fromEntries(keys.map((key, index) => {
+      const cell: unknown = values[index]
+      if (!Array.isArray(cell) || cell.length > 1) fail('integrity', 'D1 Fields corpus cell is malformed')
+      return [key, cell[0] ?? null]
+    })))
+  }
+  return rows
+}
+
+function canonicalValueCorpus(scope: FieldsImportScope, rows: ValueCorpusRows): FieldsValueCorpusSnapshot {
+  return Object.freeze({
+    scope,
+    nodes: Object.freeze(rows.nodes.map(canonicalNodeRow)),
+    documents: Object.freeze(rows.documents.map(canonicalDocumentRow)),
+    revisions: Object.freeze(rows.revisions.map(canonicalRevisionRow)),
+    groups: Object.freeze(rows.groups.map(row => canonicalCurrentDefinitionRow(row, 'group'))),
+    groupVersions: Object.freeze(rows.groupVersions.map(row => canonicalDefinitionVersionRow(row, 'groupKey', 'groupVersion'))),
+    options: Object.freeze(rows.options.map(row => canonicalCurrentDefinitionRow(row, 'options'))),
+    optionVersions: Object.freeze(rows.optionVersions.map(row => canonicalDefinitionVersionRow(row, 'optionsKey', 'optionVersion'))),
+    blocks: Object.freeze(rows.blocks.map(row => canonicalCurrentDefinitionRow(row, 'block'))),
+    blockVersions: Object.freeze(rows.blockVersions.map(row => canonicalDefinitionVersionRow(row, 'blockKey', 'blockVersion'))),
+  })
+}
+
+async function readValueCorpus(db: FieldsReader, scope: FieldsImportScope, compact = false): Promise<FieldsValueCorpusSnapshot> {
+  return canonicalValueCorpus(scope, await readValueCorpusRows(db, scope, compact))
 }
 async function hashValueCorpus(snapshot:FieldsValueCorpusSnapshot):Promise<string>{return fieldsRequestHash(snapshot)}
 async function valueCorpusVersion(db:FieldsReader,scope:FieldsImportScope):Promise<string>{return hashValueCorpus(await readValueCorpus(db,scope))}
@@ -580,9 +689,21 @@ export async function startFieldsImport(tx:FieldsTransaction,plan:FieldsImportPl
 function d1JsonValueEqual(left:SQLWrapper,right:SQLWrapper):SQLWrapper{
   return sql`(NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(${left}) EXCEPT SELECT fullkey,type,atom FROM json_tree(${right})) AND NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(${right}) EXCEPT SELECT fullkey,type,atom FROM json_tree(${left})))`
 }
-function d1ExactJsonSet(expected: readonly FieldStorageValue[], current: SQLWrapper): SQLWrapper {
-  const bytes=JSON.stringify(expected)
-  return sql`(WITH expected_rows(value) AS (SELECT value FROM json_each(${bytes})), actual_rows(value) AS (${current}) SELECT NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE ${d1JsonValueEqual(sql`expected.value`,sql`actual.value`)})) AND NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE ${d1JsonValueEqual(sql`actual.value`,sql`expected.value`)})))`
+function boundedD1ImportJson(value: unknown, field: string): string {
+  const bytes = JSON.stringify(value)
+  if (d1ImportEncoder.encode(bytes).byteLength > MAX_D1_IMPORT_VALUE_BYTES) {
+    fail('limit', 'Fields evidence exceeds the D1 bound value limit', field)
+  }
+  return bytes
+}
+function d1ExactJsonSet(expected: readonly FieldStorageValue[], current: SQLWrapper, field = 'valueCorpus'): SQLWrapper {
+  const bytes = boundedD1ImportJson(expected, field)
+  return sql`(WITH expected_rows(value) AS (SELECT value FROM json_each(${bytes})), actual_rows(value) AS (${current})
+    SELECT (SELECT COUNT(*) FROM expected_rows) = (SELECT COUNT(*) FROM actual_rows)
+      AND NOT EXISTS (SELECT 1 FROM expected_rows expected WHERE NOT EXISTS
+        (SELECT 1 FROM actual_rows actual WHERE ${d1JsonValueEqual(sql`expected.value`,sql`actual.value`)}))
+      AND NOT EXISTS (SELECT 1 FROM actual_rows actual WHERE NOT EXISTS
+        (SELECT 1 FROM expected_rows expected WHERE ${d1JsonValueEqual(sql`actual.value`,sql`expected.value`)})))`
 }
 function d1ValueCorpusPredicate(snapshot:FieldsValueCorpusSnapshot):SQLWrapper{
   const types=sql.join(snapshot.scope.entityTypes.map((type)=>sql`${type}`),sql`, `)
@@ -725,16 +846,25 @@ async function nodeBeforeImage(tx:FieldsReader,refValue:EntityRef,groups:readonl
   return snapshotStorage(rows,'before.nodes')
 }
 
-async function prepareDefinitionStagedItem(tx:FieldsReader,plan:FieldsImportPlan,item:{kind:string;data:unknown;key:string}):Promise<StagedItem|null>{
+type GroupBeforeImages = {
+  groups: ReadonlyMap<string, CorpusRow>
+  versions: ReadonlyMap<string, CorpusRow>
+}
+
+async function prepareDefinitionStagedItem(tx:FieldsReader,plan:FieldsImportPlan,item:{kind:string;data:unknown;key:string},groupEvidence?:GroupBeforeImages):Promise<StagedItem|null>{
   if(item.kind==='groupVersion'){
     const data=item.data as FieldDefinitionVersionExport,destRevision=mappedRevision(plan,'grouprev',data.groupKey,data.revision)
-    const beforeRows=await execRows<Record<string,unknown>>(tx,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId",created_at AS "createdAt" FROM field_definition_versions WHERE group_key=${data.groupKey} AND revision=${destRevision} LIMIT 1`),before=beforeRows[0]??null
+    const before = groupEvidence
+      ? groupEvidence.versions.get(`${data.groupKey}@${destRevision}`) ?? null
+      : (await execRows<CorpusRow>(tx,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",definition,origin,host_session_id AS "hostSessionId",created_at AS "createdAt" FROM field_definition_versions WHERE group_key=${data.groupKey} AND revision=${destRevision} LIMIT 1`))[0] ?? null
     if(before&&String(before.canonicalHash)!==data.canonicalHash)fail('stale-plan',`destination definition revision ${data.groupKey}@${destRevision} changed`)
     return Object.freeze({kind:item.kind,action:before?'skip':'apply',after:snapshotStorage({...data,revision:destRevision},'staged.groupVersion'),before:before?snapshotStorage(before):null})
   }
   if(item.kind==='groupCurrent'){
     const data=item.data as FieldGroup,sourceRevision=await currentGroupSourceRevision(plan,data),destRevision=mappedRevision(plan,'grouprev',data.key,sourceRevision)
-    const beforeRows=await execRows<Record<string,unknown>>(tx,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId",created_at AS "createdAt",updated_at AS "updatedAt" FROM field_group_definitions WHERE key=${data.key} LIMIT 1`),before=beforeRows[0]??null
+    const before = groupEvidence
+      ? groupEvidence.groups.get(data.key) ?? null
+      : (await execRows<CorpusRow>(tx,sql`SELECT key,origin,version,active,current_revision AS "currentRevision",canonical_hash AS "canonicalHash",definition,shadowed_db_version AS "shadowedDbVersion",host_session_id AS "hostSessionId",created_at AS "createdAt",updated_at AS "updatedAt" FROM field_group_definitions WHERE key=${data.key} LIMIT 1`))[0] ?? null
     const action:StagedItem['action']=codeCollision(plan,'group',data.key)?'shadow':plan.policy==='preserveDestination'&&before?'skip':'apply'
     return Object.freeze({kind:item.kind,action,after:snapshotStorage({definition:data,currentRevision:destRevision},'staged.groupCurrent'),before:before?snapshotStorage(before):null})
   }
@@ -782,8 +912,8 @@ async function prepareDataStagedItem(tx:FieldsReader,plan:FieldsImportPlan,item:
   const action:StagedItem['action']=plan.policy==='preserveDestination'&&beforeRows.length?'skip':'apply'
   return Object.freeze({kind:'blockDocument',action,after:snapshotStorage(data,'staged.blockDocument'),before:beforeRows.length?snapshotStorage(beforeRows[0]):null})
 }
-async function prepareStagedItem(tx:FieldsReader,plan:FieldsImportPlan,section:FieldsImportSection,item:{kind:string;data:unknown;key:string}):Promise<StagedItem>{
-  const definition=await prepareDefinitionStagedItem(tx,plan,item)
+async function prepareStagedItem(tx:FieldsReader,plan:FieldsImportPlan,section:FieldsImportSection,item:{kind:string;data:unknown;key:string},groupEvidence?:GroupBeforeImages):Promise<StagedItem>{
+  const definition=await prepareDefinitionStagedItem(tx,plan,item,groupEvidence)
   if(definition)return definition
   if(!['entities','revisions','options','blockDocuments'].includes(section))fail('integrity',`unsupported staged section ${section}`)
   return prepareDataStagedItem(tx,plan,item)
@@ -873,7 +1003,7 @@ async function readVerifiedStagingPrefix(db:FieldsReader,journal:FieldsImportJou
 }
 type D1StagingIdentity = FieldStorageValue
 function d1StagingPrefixPredicate(journal:FieldsImportJournal,identities:readonly D1StagingIdentity[]):SQLWrapper{
-  return d1ExactJsonSet(identities,sql`SELECT json_object('canonicalHash',canonical_hash,'ordinal',ordinal,'payload',json(payload),'section',section) FROM fields_import_staging WHERE host_session_id=${journal.staging.hostSessionId}`)
+  return d1ExactJsonSet(identities,sql`SELECT json_object('canonicalHash',canonical_hash,'ordinal',ordinal,'payload',json(payload),'section',section) FROM fields_import_staging WHERE host_session_id=${journal.staging.hostSessionId}`,'staging.prefix')
 }
 function retainedStagingBytesPredicate(journal:FieldsImportJournal,rows:readonly StagingRow[]):SQLWrapper{
   const identities=Object.freeze(rows.map((row)=>Object.freeze({section:String(row.section),ordinal:Number(row.ordinal),canonicalHash:String(row.canonicalHash),payload:retainedPayloadBytes(row.payload)})))
@@ -931,6 +1061,26 @@ export async function prepareStagedFieldsImportGuardD1(
   return Object.freeze({items:d1Items(guard),result:current.journal})
 }
 
+function stageInsertChunks(rows: readonly { ordinal: number; payload: FieldStorageValue; canonicalHash: string }[]): readonly { json: string; count: number }[] {
+  const chunks: { json: string; count: number }[] = []
+  let records: string[] = []
+  let bytes = 2
+  for (const row of rows) {
+    const serialized = JSON.stringify([row.ordinal, row.canonicalHash, JSON.stringify(row.payload)])
+    const size = d1ImportEncoder.encode(serialized).byteLength
+    if (size + 2 > MAX_D1_IMPORT_VALUE_BYTES) fail('limit', 'a Fields staging row exceeds the D1 bound value limit', 'staging.payload')
+    if (bytes + size + Number(records.length > 0) > MAX_D1_IMPORT_VALUE_BYTES) {
+      chunks.push({ json: `[${records.join(',')}]`, count: records.length })
+      records = []
+      bytes = 2
+    }
+    bytes += size + Number(records.length > 0)
+    records.push(serialized)
+  }
+  if (records.length > 0) chunks.push({ json: `[${records.join(',')}]`, count: records.length })
+  return chunks
+}
+
 /** D1 resume-import plan. The host appends its effects and commits the combined batch. */
 export async function prepareResumeFieldsImportD1(
   db:FieldsImportD1PreparationDb,
@@ -974,16 +1124,31 @@ export async function prepareResumeFieldsImportD1(
   if(end>=items.length){nextSection=firstSection(plan,sectionIndex+1);nextOffset=0}
   const nextState:FieldsImportJournal['state']=nextSection?'applying':'staged',nextVersion=expectedVersion+1
   const result:FieldsImportJournal=Object.freeze({...current.journal,version:String(nextVersion),state:nextState,nextSection,nextOffset})
-  const corpus=await readValueCorpus(db,plan.scope)
+  const corpusRows = await readValueCorpusRows(db, plan.scope, true)
+  const corpus = canonicalValueCorpus(plan.scope, corpusRows)
   if(await hashValueCorpus(corpus)!==plan.valueCorpusVersion)fail('stale-plan','destination value corpus changed since plan')
+  const groupEvidence: GroupBeforeImages | undefined = section === 'definitions' ? {
+    groups: new Map(corpusRows.groups.map(row => [String(row.key), row])),
+    versions: new Map(corpusRows.groupVersions.map(row => [`${row.groupKey}@${row.revision}`, row])),
+  } : undefined
   const prefix=await readVerifiedStagingPrefix(db,current.journal,plan),prepared=[] as {ordinal:number;payload:FieldStorageValue;canonicalHash:string}[]
-  for(let index=0;index<batch.length;index++){const ordinal=offset+index,raw=await prepareStagedItem(db,plan,section,batch[index]!),item=await normalizeStagedForPublish(db,plan,raw,registry,codeRegistry,context),payload=snapshotStorage(item,'staged.item');prepared.push({ordinal,payload,canonicalHash:await fieldsRequestHash(payload)})}
+  for(let index=0;index<batch.length;index++){const ordinal=offset+index,raw=await prepareStagedItem(db,plan,section,batch[index]!,groupEvidence),item=await normalizeStagedForPublish(db,plan,raw,registry,codeRegistry,context),payload=snapshotStorage(item,'staged.item');prepared.push({ordinal,payload,canonicalHash:await fieldsRequestHash(payload)})}
+  const nextPrefix = [...prefix.map(identity => plain(identity, 'staging.identity')),
+    ...prepared.map(item => ({ ...item, section }))]
+  boundedD1ImportJson(nextPrefix.map(row => ({ ...row, payload: JSON.stringify(row.payload) })), 'staging.prefix')
+  const chunks = stageInsertChunks(prepared)
   const now=new Date().toISOString(),sectionPredicate=command.expectedSection===null?sql`next_section IS NULL`:sql`next_section=${command.expectedSection}`,payloadBytes=retainedPayloadBytes(current.row.payload)
   const pending=db.prepare(sql`INSERT INTO fields_operation_receipts (operation_id,kind,principal_scope,request_hash,result,created_at) SELECT ${command.operationId},'fields:import-resume',${principal},${requestHash},${JSON.stringify({pending:true})},${now} WHERE ${d1ValueCorpusPredicate(corpus)} AND ${d1StagingPrefixPredicate(current.journal,prefix)}`)
   const pendingGuard=db.prepare(d1AssertPreviousChanges(1))
   const journal=db.prepare(sql`UPDATE fields_import_journal SET version=version+1,state=${nextState},next_section=${nextSection},next_offset=${nextOffset},updated_at=${now} WHERE import_id=${importId} AND host_session_id=${current.journal.staging.hostSessionId} AND version=${expectedVersion} AND state=${current.journal.state} AND ${sectionPredicate} AND next_offset=${command.expectedOffset} AND plan_hash=${plan.planId} AND manifest_hash=${plan.manifestHash} AND payload=${payloadBytes}`)
   const journalGuard=db.prepare(d1AssertPreviousChanges(1)),stagingItems:D1BatchItem[]=[]
-  for(const item of prepared){stagingItems.push(db.prepare(sql`INSERT INTO fields_import_staging (host_session_id,section,ordinal,canonical_hash,payload,created_at) VALUES (${current.journal.staging.hostSessionId},${section},${item.ordinal},${item.canonicalHash},${JSON.stringify(item.payload)},${now})`),db.prepare(d1AssertPreviousChanges(1)))}
+  for (const { json, count } of chunks) {
+    stagingItems.push(db.prepare(sql`INSERT INTO fields_import_staging
+      (host_session_id, section, ordinal, canonical_hash, payload, created_at)
+      SELECT ${current.journal.staging.hostSessionId}, ${section}, json_extract(value, '$[0]'),
+        json_extract(value, '$[1]'), json_extract(value, '$[2]'), ${now} FROM json_each(${json})`),
+    db.prepare(d1AssertPreviousChanges(count)))
+  }
   const complete=db.prepare(sql`UPDATE fields_operation_receipts SET result=${JSON.stringify(result)} WHERE operation_id=${command.operationId} AND kind='fields:import-resume' AND principal_scope=${principal} AND request_hash=${requestHash} AND json(result)=json(${JSON.stringify({pending:true})})`)
   const completeGuard=db.prepare(d1AssertPreviousChanges(1))
   return boundedD1Contribution(d1Items(pending,pendingGuard,journal,journalGuard,...stagingItems,complete,completeGuard),result)
@@ -1440,7 +1605,7 @@ export async function preparePublishFieldsImportD1(db:FieldsImportD1PreparationD
   const current=await readJournal(db,importId);if(!current)fail('access-denied','import session is unavailable');const plan=current.payload.plan
   await assertPlanIdentity(plan);if(!sameScope(scopeInput,plan.scope)||command.expectedPlanId!==plan.planId||command.expectedManifestHash!==plan.manifestHash)fail('operation-conflict','publish command identity differs from import plan');if(scopePolicy!==plan.authorizationPolicyVersion)fail('access-denied','import session is unavailable');if(current.journal.state!=='staged'||current.journal.nextSection!==null||current.journal.nextOffset!==0)fail('stale-journal','import is not staged for publication');const policy=await authorizePlan(context,plan);if(policy!==plan.authorizationPolicyVersion)fail('access-denied','import session is unavailable');await assertRuntimeBindings(db,plan,registry,codeRegistry,false)
   const expectedVersion=commandVersion(command.expectedJournalVersion,'command.expectedJournalVersion');if(expectedVersion===null||command.expectedOffset!==0||command.expectedSection!==null||current.journal.version!==command.expectedJournalVersion)fail('stale-journal','import journal coordinate changed')
-  const corpus=await readValueCorpus(db,plan.scope);if(await hashValueCorpus(corpus)!==plan.valueCorpusVersion)fail('stale-plan','destination value corpus changed since plan');const stagingRows=await execRows<StagingRow>(db,sql`SELECT section,ordinal,canonical_hash AS "canonicalHash",payload FROM fields_import_staging WHERE host_session_id=${current.journal.staging.hostSessionId} ORDER BY section,ordinal`),stagedRaw=await readVerifiedStaging(db,current.journal,plan,stagingRows),staged=[] as {section:FieldsImportSection;ordinal:number;item:StagedItem}[];for(const row of stagedRaw)staged.push({...row,item:await normalizeStagedForPublish(db,plan,row.item,registry,codeRegistry,context,true)});const predicted=await predictFieldsCorpusFromSnapshot(corpus,current.journal,plan,staged),nextVersion=expectedVersion+1,result:FieldsImportJournal=Object.freeze({...current.journal,version:String(nextVersion),state:'published',nextSection:null,nextOffset:0}),payload:PersistedImportPayload=Object.freeze({plan,publishedValueCorpusVersion:predicted}),retainedJournalPayloadBytes=retainedPayloadBytes(current.row.payload),now=new Date().toISOString(),stagingIdentities=await readVerifiedStagingPrefix(db,current.journal,plan,stagingRows)
+  const corpus=await readValueCorpus(db,plan.scope,true);if(await hashValueCorpus(corpus)!==plan.valueCorpusVersion)fail('stale-plan','destination value corpus changed since plan');const stagingRows=await execRows<StagingRow>(db,sql`SELECT section,ordinal,canonical_hash AS "canonicalHash",payload FROM fields_import_staging WHERE host_session_id=${current.journal.staging.hostSessionId} ORDER BY section,ordinal`),stagedRaw=await readVerifiedStaging(db,current.journal,plan,stagingRows),staged=[] as {section:FieldsImportSection;ordinal:number;item:StagedItem}[];for(const row of stagedRaw)staged.push({...row,item:await normalizeStagedForPublish(db,plan,row.item,registry,codeRegistry,context,true)});const predicted=await predictFieldsCorpusFromSnapshot(corpus,current.journal,plan,staged),nextVersion=expectedVersion+1,result:FieldsImportJournal=Object.freeze({...current.journal,version:String(nextVersion),state:'published',nextSection:null,nextOffset:0}),payload:PersistedImportPayload=Object.freeze({plan,publishedValueCorpusVersion:predicted}),retainedJournalPayloadBytes=retainedPayloadBytes(current.row.payload),now=new Date().toISOString(),stagingIdentities=await readVerifiedStagingPrefix(db,current.journal,plan,stagingRows)
   const resultBytes=JSON.stringify(result),payloadBytes=JSON.stringify(payload),journal=db.prepare(sql`UPDATE fields_import_journal SET version=version+1,state='published',next_section=NULL,next_offset=0,payload=${payloadBytes},high_water_mark=${predicted},updated_at=${now} WHERE import_id=${importId} AND host_session_id=${current.journal.staging.hostSessionId} AND version=${expectedVersion} AND state='staged' AND next_section IS NULL AND next_offset=0 AND plan_hash=${plan.planId} AND manifest_hash=${plan.manifestHash} AND payload=${retainedJournalPayloadBytes} AND ${d1ValueCorpusPredicate(corpus)} AND ${d1StagingPrefixPredicate(current.journal,stagingIdentities)} AND ${d1StagedNodeBeforePredicate(staged)}`),mutations=await preparePublishedStagedItems(db,plan,current.journal,staged,authorized.principal.id),committed=db.prepare(sql`INSERT INTO fields_operation_receipts (operation_id,kind,principal_scope,request_hash,result,created_at) VALUES (${command.operationId},'fields:import-publish',${principal},${requestHash},CASE WHEN EXISTS (SELECT 1 FROM fields_import_journal WHERE import_id=${importId} AND host_session_id=${current.journal.staging.hostSessionId} AND version=${nextVersion} AND state='published' AND next_section IS NULL AND next_offset=0 AND plan_hash=${plan.planId} AND manifest_hash=${plan.manifestHash} AND payload=${payloadBytes} AND high_water_mark=${predicted}) THEN ${resultBytes} ELSE json_extract('not-json','$') END,${now})`)
   return boundedD1Contribution(d1Items(journal,...mutations,committed),result)
 }

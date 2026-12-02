@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Miniflare } from 'miniflare'
 import { sql, type SQLWrapper } from 'drizzle-orm'
-import { createD1Client, type D1Client } from '@openprim/db/sqlite/d1'
+import { createD1Client, isD1BatchError, type D1Client } from '@openprim/db/sqlite/d1'
 import { makePgHarness } from './pg-harness.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
 import { fieldsRuntimeMigrationSql } from './revisions.js'
@@ -274,6 +274,113 @@ describe('fields staged import',()=>{
     expect(await db.execute(sql`SELECT path,node_id FROM field_value_nodes ORDER BY path`)).toEqual(before)
   })
 
+  it('rejects a staged prefix that could exceed the D1 rollback evidence bound', async () => {
+    const d1 = await d1Fixture()
+    const registry = createFieldTypeRegistry()
+    const code = await emptyCodeRegistry()
+    const auth = context()
+    const source = await manifest()
+    const definition: FieldGroup = { ...group, fields: [
+      { key: 'title', name: 'title', label: 'Title', type: 'text', settings: { maxLength: 800_000 } },
+    ] }
+    const content = 'x'.repeat(600_000)
+    const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify({
+      ...source,
+      definitions: { ...source.definitions, groups: [definition],
+        versions: [{ ...source.definitions.versions[0]!, definition, canonicalHash: await canonicalFieldGroupHash(definition) }] },
+      entities: ['first', 'second'].map(entityId => ({
+        sourceRef: { entityType: 'content', entityId }, values: { profile: { title: content } }, definitionVersions: { profile: 1 },
+      })),
+    })), { ...limits, maxBytes: 2_000_000 }, registry)
+    const plan = await planFieldsImportD1(d1, { tenantKey: 'tenant-1', entityTypes: ['content'] },
+      parsed, 'replaceMapped', remappers, registry, code, auth)
+    const sessionId = crypto.randomUUID()
+    const started = await prepareStartFieldsImportD1(d1, plan, { hostSessionId: sessionId, visibility: 'hiddenUntilPublish' },
+      command('bounded:start', plan), registry, code, auth)
+    await d1.batch(started.items)
+    const definitions = await prepareResumeFieldsImportD1(d1, sessionId, 2,
+      command('bounded:definitions', plan, started.result), registry, code, auth)
+    await d1.batch(definitions.items)
+    let preparations = 0
+    await expect(prepareResumeFieldsImportD1({
+      execute: d1.execute,
+      prepare: <Row>(statement: SQLWrapper) => { preparations++; return d1.prepare<Row>(statement) },
+    }, sessionId, 2, command('bounded:entities', plan, definitions.result), registry, code, auth))
+      .rejects.toMatchObject({ code: 'limit', field: 'staging.prefix' })
+    expect(preparations).toBe(0)
+    expect(await d1.execute(sql`SELECT version, next_section AS section, next_offset AS offset
+      FROM fields_import_journal WHERE import_id = ${sessionId}`)).toEqual([{ version: 1, section: 'entities', offset: 0 }])
+  })
+
+  it('stages the seven-row linked D1 definition section with one corpus read and checked insert', async () => {
+    const d1 = await d1Fixture()
+    const registry = createFieldTypeRegistry()
+    const code = await emptyCodeRegistry()
+    const auth = context()
+    const scope = { tenantKey: 'tenant-1', entityTypes: ['content'] }
+    const date = '2026-08-22T00:00:00.000Z'
+    const old = { ...group, title: 'Original profile' }
+    const groups = [group, { ...group, key: 'details' }, { ...group, key: 'links' }]
+    const versions = await Promise.all([...groups, old].map(async (definition, index) => ({
+      groupKey: definition.key, revision: index === 0 ? 2 : 1,
+      canonicalHash: await canonicalFieldGroupHash(definition), definition, createdAt: date, origin: 'db' as const,
+    })))
+    const source = await manifest()
+    const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify({
+      ...source, definitions: { ...source.definitions, groups, versions },
+      entities: [{ ...source.entities![0]!, definitionVersions: { profile: 2 } }],
+    })), limits, registry)
+    const retained = versions[3]!
+    await d1.execute(sql`INSERT INTO field_group_definitions
+      (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at)
+      VALUES ('profile','db',1,1,1,${retained.canonicalHash},${JSON.stringify(old)},${date},${date})`)
+    await d1.execute(sql`INSERT INTO field_definition_versions
+      (group_key,revision,canonical_hash,definition,origin,created_at)
+      VALUES ('profile',1,${retained.canonicalHash},${JSON.stringify(old)},'db',${date}),
+        ('profile',2,${versions[0]!.canonicalHash},${JSON.stringify(group)},'db',${date})`)
+    const plan = await planFieldsImportD1(d1, scope, parsed, 'preserveDestination', remappers, registry, code, auth)
+    const sessionId = crypto.randomUUID()
+    const started = await prepareStartFieldsImportD1(d1, plan, { hostSessionId: sessionId, visibility: 'hiddenUntilPublish' },
+      command('linked:start', plan), registry, code, auth)
+    await d1.batch(started.items)
+    const input = command('linked:resume:definitions', plan, started.result)
+    let reads = 0
+    const contribution = await prepareResumeFieldsImportD1({
+      execute: async <Row extends Record<string, unknown>>(statement: SQLWrapper) => {
+        reads++
+        return d1.execute<Row>(statement)
+      },
+      prepare: d1.prepare,
+    }, sessionId, 100, input, registry, code, auth)
+    expect(reads).toBe(4)
+    expect(contribution.items).toHaveLength(8)
+    expect(contribution.result.nextSection).toBe('entities')
+
+    await d1.execute(sql`UPDATE field_group_definitions SET active = 0 WHERE key = 'profile'`)
+    await expect(d1.batch(contribution.items)).rejects.toSatisfy(isD1BatchError)
+    await d1.execute(sql`UPDATE field_group_definitions SET active = 1 WHERE key = 'profile'`)
+    await d1.execute(sql`CREATE TRIGGER omit_staged_definition BEFORE INSERT ON fields_import_staging
+      WHEN NEW.ordinal = 4 BEGIN SELECT RAISE(IGNORE); END`)
+    await expect(d1.batch(contribution.items)).rejects.toSatisfy(isD1BatchError)
+    const rolledBack = await d1.execute(sql`SELECT version, state,
+      (SELECT COUNT(*) FROM fields_import_staging WHERE host_session_id = ${sessionId}) AS staged,
+      (SELECT COUNT(*) FROM fields_operation_receipts WHERE operation_id = ${input.operationId}) AS receipts
+      FROM fields_import_journal WHERE import_id = ${sessionId}`)
+    expect(rolledBack).toEqual([{ version: 0, state: 'planned', staged: 0, receipts: 0 }])
+    await d1.execute(sql`DROP TRIGGER omit_staged_definition`)
+    await d1.batch(contribution.items)
+    const rows = await d1.execute<{ ordinal: number; payload: string }>(sql`SELECT ordinal, payload
+      FROM fields_import_staging WHERE host_session_id = ${sessionId} ORDER BY ordinal`)
+    expect(rows.map(row => row.ordinal)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(rows.map(row => JSON.parse(row.payload))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'groupCurrent', before: expect.objectContaining({ key: 'profile', createdAt: date, updatedAt: date }) }),
+      expect.objectContaining({ kind: 'groupVersion', before: expect.objectContaining({ groupKey: 'profile', revision: 1, createdAt: date }) }),
+    ]))
+    const replay = await prepareResumeFieldsImportD1(d1, sessionId, 100, input, registry, code, auth)
+    await d1.batch(replay.items)
+    expect(replay.result).toEqual(contribution.result)
+  })
+
   it('pins the authorized parent-revision mapping in the portable plan', async () => {
     const { db } = await fixture()
     const registry = createFieldTypeRegistry()
@@ -333,14 +440,16 @@ describe('fields staged import',()=>{
     expect(execute).not.toHaveBeenCalled();expect(prepare).not.toHaveBeenCalled()
   })
 
-  it('accepts exactly 900 D1 resume statements and rejects the 901st',async()=>{
+  it('prepares one bounded projection for a large D1 staging section',async()=>{
     const {db}=await fixture(),registry=createFieldTypeRegistry(),code=await emptyCodeRegistry(),base=await manifest(),entity=base.entities![0]!,large={...base,entities:Object.freeze(Array.from({length:448},(_,index)=>Object.freeze({...entity,sourceRef:Object.freeze({entityType:'content',entityId:`entry-${index}`})})))} as FieldsExportManifest,parsed=await parseFieldsImport(new TextEncoder().encode(JSON.stringify(large)),{...limits,maxEntities:600},registry),scope=Object.freeze({tenantKey:'tenant-1',entityTypes:Object.freeze(['content'])}),plan=await planFieldsImport(db,scope,parsed,'replaceMapped',remappers,registry,code,context()),staging=Object.freeze({hostSessionId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbc0',visibility:'hiddenUntilPublish' as const})
     let journal=await db.transaction((tx)=>startFieldsImport(tx,plan,staging,command('d1:resume-budget:start',plan),registry,code,context()))
     let advance=0
     while(journal.nextSection!=='entities'){journal=await db.transaction((tx)=>resumeFieldsImport(tx,journal.importId,500,command(`d1:resume-budget:advance:${advance++}`,plan,journal),registry,code,context()))}
     const accepted=await prepareResumeFieldsImportD1(preparedD1(db),journal.importId,447,command('d1:resume-budget:447',plan,journal),registry,code,context())
-    expect(accepted.items).toHaveLength(900)
-    await expect(prepareResumeFieldsImportD1(preparedD1(db),journal.importId,448,command('d1:resume-budget:448',plan,journal),registry,code,context())).rejects.toMatchObject({code:'limit',field:'contribution.items'})
+    expect(accepted.items).toHaveLength(8)
+    const complete = await prepareResumeFieldsImportD1(preparedD1(db),journal.importId,448,command('d1:resume-budget:448',plan,journal),registry,code,context())
+    expect(complete.items).toHaveLength(8)
+    expect(complete.result.state).toBe('staged')
   },30_000)
 
   it('prepares an atomic D1 start without interpreting an uncommitted result or writing partial state',async()=>{
