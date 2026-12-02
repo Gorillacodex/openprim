@@ -41,6 +41,20 @@ describe('canonical content query',()=>{
       expect(page).toMatchObject({page:1,pageSize:2,totalItems:2,totalPages:1})
       expect(page.items.map((item)=>item.id)).toEqual([priv.id,pub.id])
 
+      const termId = crypto.randomUUID()
+      await fx.db.transaction(async (tx) => {
+        await tx.execute(sql`INSERT INTO content_terms (id, taxonomy, slug, name, depth, created_at)
+          VALUES (${termId}, 'topic', 'parity', 'Parity', 0, NOW())`)
+        await tx.execute(sql`INSERT INTO content_entry_terms (entry_id, term_id) VALUES (${pub.id}, ${termId}), (${priv.id}, ${termId})`)
+      })
+      for (const operator of ['and', 'or'] as const) {
+        const filtered = await fx.db.transaction((tx) => listPage(tx, {
+          taxonomy: [{ taxonomy: 'topic', termIds: [termId], operator }],
+        }, readerCtx))
+        expect(filtered.totalItems).toBe(1)
+        expect(filtered.items).toMatchObject([{ id: pub.id, terms: [{ id: termId }] }])
+      }
+
       await fx.db.transaction((tx)=>tx.execute(sql`UPDATE content_entries SET status_definition_revision = 999 WHERE id = ${pub.id}`))
       expect(await fx.db.transaction((tx)=>count(tx,{},readerCtx))).toBe(0)
       expect(await fx.db.transaction((tx)=>count(tx,{includeIds:[mem.id]},memberCtx))).toBe(1)

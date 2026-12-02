@@ -3,7 +3,6 @@ import {
   asc,
   desc,
   eq,
-  exists,
   gte,
   inArray,
   isNull,
@@ -13,6 +12,9 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
+import type { Dialect } from '@openprim/db'
+import type { D1BatchItem, D1BatchResult, D1Client } from '@openprim/db/sqlite/d1'
 import type { ContentPrincipal } from './authz.js'
 import type { ContentEntry, ContentMediaRef, ContentVisibility, TermRef } from './model.js'
 import type { ContentCapabilityAdapters } from './lifecycle.js'
@@ -24,6 +26,8 @@ const MAX_PAGE_SIZE = 200
 const MAX_ARRAY_FILTER = 500
 const MAX_TAXONOMY_FILTERS = 32
 const MAX_SEARCH_LENGTH = 2_000
+const D1_BIND_LIMIT = 100
+const sqliteDialect = new SQLiteSyncDialect()
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export type ContentListOrder = 'title' | 'author' | 'createdAt' | 'updatedAt' | 'publishedAt' | 'menuOrder'
@@ -113,12 +117,18 @@ function normalizedQuery(query: ContentListQuery): Required<Pick<ContentListQuer
   if (!['title','author','createdAt','updatedAt','publishedAt','menuOrder'].includes(orderBy)) fail('has an unsupported value', 'orderBy')
   const direction = query.direction ?? 'desc'
   if (direction !== 'asc' && direction !== 'desc') fail('must be asc or desc', 'direction')
-  const search = query.search === undefined ? undefined : query.search.trim()
+  if (query.search !== undefined && typeof query.search !== 'string') fail('must be a string', 'search')
+  const search = query.search?.trim()
   if (search !== undefined && (search.length === 0 || search.length > MAX_SEARCH_LENGTH)) fail(`must contain 1..${MAX_SEARCH_LENGTH} characters`, 'search')
   const visibility = normalizedStrings(query.visibility, 'visibility') as ContentVisibility[] | undefined
   if (visibility?.some((item) => !['public','private','members'].includes(item))) fail('contains an invalid visibility', 'visibility')
   const parentId = query.parentId
-  if (parentId !== undefined && parentId !== null && !UUID_RE.test(parentId)) fail('must be null or a UUID', 'parentId')
+  if (parentId !== undefined && parentId !== null && (typeof parentId !== 'string' || !UUID_RE.test(parentId))) {
+    fail('must be null or a UUID', 'parentId')
+  }
+  if (query.date !== undefined && (typeof query.date !== 'object' || query.date === null || Array.isArray(query.date))) {
+    fail('must be an object', 'date')
+  }
   const date = query.date === undefined ? undefined : {
     after: validDate(query.date.after, 'date.after'),
     before: validDate(query.date.before, 'date.before'),
@@ -212,7 +222,11 @@ export function decodeContentListQuery(value: unknown): ContentListQuery {
   return normalizedQuery(value as ContentListQuery)
 }
 
-export function buildContentQueryPredicate(queryInput: ContentListQuery, context: ContentQueryContext): SQL {
+export function buildContentQueryPredicate(
+  queryInput: ContentListQuery,
+  context: ContentQueryContext,
+  dialect: Dialect = 'postgres',
+): SQL {
   const query = normalizedQuery(queryInput)
   assertKnownFilters(query, context)
   const conditions: SQL[] = [authorizedTypeStatusPredicate(context)]
@@ -225,17 +239,26 @@ export function buildContentQueryPredicate(queryInput: ContentListQuery, context
   if (query.excludeIds?.length) conditions.push(notInArray(contentEntries.id, query.excludeIds))
   if (query.date) {
     const column = query.date.field === 'createdAt' ? contentEntries.createdAt : query.date.field === 'updatedAt' ? contentEntries.updatedAt : contentEntries.publishedAt
-    if (query.date.after) conditions.push(gte(column, query.date.after))
-    if (query.date.before) conditions.push(lte(column, query.date.before))
+    if (query.date.after) {
+      conditions.push(dialect === 'sqlite'
+        ? sql`julianday(${column}) >= julianday(${query.date.after.toISOString()})`
+        : gte(column, query.date.after))
+    }
+    if (query.date.before) {
+      conditions.push(dialect === 'sqlite'
+        ? sql`julianday(${column}) <= julianday(${query.date.before.toISOString()})`
+        : lte(column, query.date.before))
+    }
   }
   for (const filter of query.taxonomy ?? []) {
     if (filter.operator === 'or') {
-      conditions.push(exists(sql`SELECT 1 FROM content_entry_terms cet JOIN content_terms ct ON ct.id = cet.term_id
-        WHERE cet.entry_id = ${contentEntries.id} AND ct.taxonomy = ${filter.taxonomy} AND ct.id IN (${sql.join(filter.termIds.map((id) => sql`${id}::uuid`), sql`, `)})`))
+      conditions.push(sql`EXISTS (SELECT 1 FROM content_entry_terms cet JOIN content_terms ct ON ct.id = cet.term_id
+        WHERE cet.entry_id = ${contentEntries.id} AND ct.taxonomy = ${filter.taxonomy}
+          AND ct.id IN (${sql.join(filter.termIds.map((id) => sql`${id}`), sql`, `)}))`)
     } else {
       for (const termId of filter.termIds) {
-        conditions.push(exists(sql`SELECT 1 FROM content_entry_terms cet JOIN content_terms ct ON ct.id = cet.term_id
-          WHERE cet.entry_id = ${contentEntries.id} AND ct.taxonomy = ${filter.taxonomy} AND ct.id = ${termId}::uuid`))
+        conditions.push(sql`EXISTS (SELECT 1 FROM content_entry_terms cet JOIN content_terms ct ON ct.id = cet.term_id
+          WHERE cet.entry_id = ${contentEntries.id} AND ct.taxonomy = ${filter.taxonomy} AND ct.id = ${termId})`)
       }
     }
   }
@@ -267,20 +290,27 @@ const ENTRY_SELECT = sql.raw(`id, slug, type, title, body, status, visibility,
   sticky, format, deleted_at AS "deletedAt", last_edited_by AS "lastEditedBy",
   type_definition_revision AS "typeDefinitionRevision", status_definition_revision AS "statusDefinitionRevision",
   EXISTS (SELECT 1 FROM content_password_credentials c WHERE c.entry_id = content_entries.id) AS "passwordProtected"`)
-async function termsByEntries(tx: ContentTransaction, ids: readonly string[]): Promise<Map<string, TermRef[]>> {
+
+type QueryTermRow = {
+  entryId: string; id: string; taxonomy: string; slug: string; name: string; parentId: string | null; depth: number | string
+}
+
+function termsQuery(matchingIds: SQL): SQL {
+  return sql`SELECT et.entry_id AS "entryId", t.id, t.taxonomy, t.slug, t.name, t.parent_id AS "parentId", t.depth
+    FROM content_entry_terms et JOIN content_terms t ON t.id = et.term_id
+    WHERE et.entry_id IN (${matchingIds})
+    ORDER BY et.entry_id, t.depth, t.name, t.id`
+}
+
+function termsByEntries(ids: readonly string[], rows: readonly QueryTermRow[]): Map<string, TermRef[]> {
   const map = new Map<string, TermRef[]>()
   for (const id of ids) map.set(id, [])
-  if (ids.length === 0) return map
-  const rows = await tx.execute<{ entryId:string; id:string; taxonomy:string; slug:string; name:string; parentId:string|null; depth:number|string }>(sql`
-    SELECT et.entry_id AS "entryId", t.id, t.taxonomy, t.slug, t.name, t.parent_id AS "parentId", t.depth
-    FROM content_entry_terms et JOIN content_terms t ON t.id = et.term_id
-    WHERE et.entry_id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
-    ORDER BY et.entry_id, t.depth, t.name, t.id`)
   for (const row of rows) map.get(row.entryId)?.push(Object.freeze({id:row.id,taxonomy:row.taxonomy,slug:row.slug,name:row.name,parentId:row.parentId,depth:Number(row.depth)}))
   return map
 }
-async function projectRows(tx: ContentTransaction, rows: readonly QueryRow[]): Promise<ContentEntry[]> {
-  const terms = await termsByEntries(tx, rows.map((row) => row.id))
+
+function projectRows(rows: readonly QueryRow[], termRows: readonly QueryTermRow[]): ContentEntry[] {
+  const terms = termsByEntries(rows.map((row) => row.id), termRows)
   return rows.map((row) => Object.freeze({
     id:row.id,slug:row.slug,type:row.type,title:row.title,body:row.body,status:row.status,visibility:row.visibility,
     publishedAt:row.publishedAt===null?null:date(row.publishedAt,'publishedAt'),author:row.author,terms:terms.get(row.id) ?? [],
@@ -291,7 +321,7 @@ async function projectRows(tx: ContentTransaction, rows: readonly QueryRow[]): P
     typeDefinitionRevision:Number(row.typeDefinitionRevision),statusDefinitionRevision:Number(row.statusDefinitionRevision),
   }))
 }
-function orderExpression(query: ReturnType<typeof normalizedQuery>): SQL[] {
+function orderExpression(query: ReturnType<typeof normalizedQuery>, dialect: Dialect = 'postgres'): SQL[] {
   const column = query.orderBy === 'title' ? contentEntries.title
     : query.orderBy === 'author' ? contentEntries.author
     : query.orderBy === 'createdAt' ? contentEntries.createdAt
@@ -299,7 +329,96 @@ function orderExpression(query: ReturnType<typeof normalizedQuery>): SQL[] {
     : query.orderBy === 'menuOrder' ? contentEntries.menuOrder
     : contentEntries.updatedAt
   const direction = query.direction === 'asc' ? asc : desc
-  return [direction(column), asc(contentEntries.id)]
+  const order = direction(column)
+  const nulls = query.direction === 'asc' ? sql`NULLS LAST` : sql`NULLS FIRST`
+  return [dialect === 'sqlite' ? sql`${order} ${nulls}` : order, asc(contentEntries.id)]
+}
+
+type CountRow = { total: number | string }
+type StatusCountRow = { status: string; total: number | string }
+
+type ContentD1ListItems = readonly [
+  D1BatchItem<CountRow>,
+  D1BatchItem<QueryRow>,
+  D1BatchItem<QueryTermRow>,
+  D1BatchItem<StatusCountRow>,
+]
+
+export interface ContentD1ListSnapshot {
+  readonly page: ContentPage
+  readonly statusCounts: Readonly<Record<string, number>>
+}
+
+export interface PreparedContentListD1 {
+  readonly items: ContentD1ListItems
+  decode(result: D1BatchResult<ContentD1ListItems>): ContentD1ListSnapshot
+}
+
+function readCount(value: unknown): number {
+  const count = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new ContentQueryError('integrity', 'prepared read returned an invalid row count')
+  }
+  return count
+}
+
+/** Prepare all reads for one native D1 batch using the canonical content scope. */
+export function prepareContentListD1(
+  db: Pick<D1Client, 'prepare'>,
+  queryInput: ContentListQuery,
+  context: ContentQueryContext,
+): PreparedContentListD1 {
+  const query = normalizedQuery(queryInput)
+  if (query.search !== undefined) {
+    throw new ContentQueryError('capability-unavailable', 'this D1 read plan requires a SQL search capability', 'search')
+  }
+  const predicate = buildContentQueryPredicate(query, context, 'sqlite')
+  const statusScope = buildContentQueryPredicate({ ...query, statuses: undefined }, context, 'sqlite')
+  const offset = (query.page - 1) * query.pageSize
+  const [firstOrder, secondOrder] = orderExpression(query, 'sqlite')
+  const scopePage = sql`FROM content_entries WHERE ${predicate}
+    ORDER BY ${firstOrder}, ${secondOrder} LIMIT ${query.pageSize} OFFSET ${offset}`
+  const countStatement = sql`SELECT COUNT(*) AS total FROM content_entries WHERE ${predicate}`
+  const pageStatement = sql`SELECT ${ENTRY_SELECT} ${scopePage}`
+  const termStatement = termsQuery(sql`SELECT id ${scopePage}`)
+  const statusStatement = sql`SELECT status, COUNT(*) AS total FROM content_entries
+    WHERE ${statusScope} GROUP BY status`
+  for (const statement of [countStatement, pageStatement, termStatement, statusStatement]) {
+    const bindCount = sqliteDialect.sqlToQuery(statement).params.length
+    if (bindCount > D1_BIND_LIMIT) fail(`requires ${bindCount} bindings; maximum is ${D1_BIND_LIMIT}`, 'd1BindParameters')
+  }
+
+  const items: ContentD1ListItems = Object.freeze([
+    db.prepare<CountRow>(countStatement),
+    db.prepare<QueryRow>(pageStatement),
+    db.prepare<QueryTermRow>(termStatement),
+    db.prepare<StatusCountRow>(statusStatement),
+  ])
+  const statusKeys = context.statuses.map((status) => status.key)
+  return Object.freeze({
+    items,
+    decode([countRows, pageRows, termRows, statusRows]: D1BatchResult<ContentD1ListItems>) {
+      const totalItems = readCount(countRows[0]?.total)
+      const statusCounts: Record<string, number> = Object.create(null)
+      for (const key of statusKeys) statusCounts[key] = 0
+      for (const row of statusRows) {
+        if (!Object.hasOwn(statusCounts, row.status)) {
+          throw new ContentQueryError('integrity', 'prepared read returned an unknown status')
+        }
+        statusCounts[row.status] = readCount(row.total)
+      }
+      return Object.freeze({
+        page: Object.freeze({
+          items: projectRows(pageRows, termRows),
+          page: query.page,
+          pageSize: query.pageSize,
+          totalItems,
+          totalPages: Math.ceil(totalItems / query.pageSize),
+        }),
+        statusCounts: Object.freeze(statusCounts),
+      })
+    },
+  })
 }
 
 async function countWithoutSearch(tx: ContentTransaction, predicate: SQL): Promise<number> {
@@ -338,7 +457,7 @@ export async function listPage(db: ContentTransaction, queryInput: ContentListQu
     if (result.ids.length === 0) rows = []
     else {
       const selected = await db.execute<QueryRow>(sql`SELECT ${ENTRY_SELECT} FROM content_entries
-        WHERE ${predicate} AND content_entries.id IN (${sql.join(result.ids.map((id) => sql`${id}::uuid`), sql`, `)})`)
+        WHERE ${predicate} AND content_entries.id IN (${sql.join(result.ids.map((id) => sql`${id}`), sql`, `)})`)
       const byId = new Map(selected.map((row) => [row.id,row]))
       if (result.ids.some((id) => !byId.has(id))) throw new ContentQueryError('integrity', 'search page no longer matches its authorization predicate')
       rows = result.ids.map((id) => byId.get(id)!)
@@ -350,8 +469,11 @@ export async function listPage(db: ContentTransaction, queryInput: ContentListQu
     rows = await db.execute<QueryRow>(sql`SELECT ${ENTRY_SELECT} FROM content_entries
       WHERE ${predicate} ORDER BY ${firstOrder}, ${secondOrder} LIMIT ${query.pageSize} OFFSET ${offset}`)
   }
+  const terms = rows.length === 0
+    ? []
+    : await db.execute<QueryTermRow>(termsQuery(sql.join(rows.map((row) => sql`${row.id}`), sql`, `)))
   return Object.freeze({
-    items: await projectRows(db, rows),
+    items: projectRows(rows, terms),
     page: query.page,
     pageSize: query.pageSize,
     totalItems,

@@ -1,7 +1,15 @@
-import { sql, type SQLWrapper } from 'drizzle-orm'
-import type { D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { d1AssertPreviousChanges, type D1BatchItem, type D1Client, type D1PreparedContribution } from '@openprim/db/sqlite/d1'
 import { authorizeContentAction, ContentAuthorizationError, type ContentPrincipal } from './authz.js'
-import { ContentHierarchyError, preparePermanentContentDelete, validateContentParent, type ContentPermanentDeletePlan } from './hierarchy.js'
+import {
+  ContentHierarchyError,
+  d1ContentDefinitionGuard,
+  preparePermanentContentDelete,
+  readD1PermanentDeleteEvidence,
+  validateContentParent,
+  type ContentPermanentDeletePlan,
+  type D1DefinitionPin,
+} from './hierarchy.js'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
 import type {
   ContentEntry,
@@ -16,7 +24,7 @@ import type {
   Sanitize,
   TermRef,
 } from './model.js'
-import { ContentDefinitionError, resolveContentType, type ResolvedContentType } from './registry.js'
+import { ContentDefinitionError, resolveContentType, resolveContentTypes, type ResolvedContentType } from './registry.js'
 import { assertActiveContentTransaction, type ContentSchemaValue, type ContentTransaction } from './schema.js'
 import { resolveContentStatus, resolveContentStatuses, type ResolvedContentStatus } from './status.js'
 
@@ -91,6 +99,14 @@ export interface ContentTransitionDependencies {
 export interface ContentPermanentDeleteDependencies {
   hooks?: ContentHooks
   outbox: ContentOutbox
+}
+
+export interface ContentD1PermanentDeleteDependencies {
+  hooks?: ContentHooks
+  prepareEffects(
+    db: Pick<D1Client, 'prepare'>,
+    events: readonly Parameters<ContentOutbox['enqueue']>[1][],
+  ): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
 }
 export interface ContentPermanentDeleteResult { id: string; parentDeletionRevisionId: string }
 export interface ContentAutosave {
@@ -1039,6 +1055,238 @@ export async function applyPermanentContentDelete(
   for (const result of results) await enqueue(tx, deps.outbox, operationId, 'deleted', result.id, now)
   await writeReceipt(tx, { operationId, kind: 'content:permanent-delete', requestHash: hash, principal, result: results })
   return Object.freeze(results)
+}
+
+const MAX_D1_DELETE_BIND_BYTES = 1_000_000
+const MAX_D1_DELETE_BATCH_ITEMS = 50
+const CONTENT_DELETE_PLAN_TOKEN = /^[0-9a-f]{64}$/
+type D1DeleteDb = Pick<D1Client, 'execute' | 'prepare'>
+type D1DeleteResult = D1PreparedContribution<readonly ContentPermanentDeleteResult[]>
+
+function boundedDeleteJson(value: unknown): string {
+  const json = JSON.stringify(value)
+  if (new TextEncoder().encode(json).length > MAX_D1_DELETE_BIND_BYTES) {
+    throw new ContentLifecycleError('validation', 'delete snapshot exceeds the D1 bound-value limit', 'd1BoundValueBytes')
+  }
+  return json
+}
+
+function d1DeleteSnapshots(ids: readonly string[]): SQL {
+  return sql`SELECT json_object(
+    'id', id, 'slug', slug, 'type', type, 'title', title, 'body', body, 'status', status, 'visibility', visibility,
+    'publishedAt', published_at, 'author', author, 'createdAt', created_at, 'updatedAt', updated_at,
+    'parentId', parent_id, 'menuOrder', menu_order, 'templateKey', template_key, 'excerpt', excerpt,
+    'featuredMedia', featured_media, 'commentStatus', comment_status, 'pingStatus', ping_status, 'sticky', sticky,
+    'format', format, 'deletedAt', deleted_at, 'lastEditedBy', last_edited_by,
+    'typeDefinitionRevision', type_definition_revision, 'statusDefinitionRevision', status_definition_revision,
+    'passwordProtected', EXISTS (SELECT 1 FROM content_password_credentials WHERE entry_id = content_entries.id),
+    'terms', json((SELECT json_group_array(json(term)) FROM (
+      SELECT json_object('id', t.id, 'taxonomy', t.taxonomy, 'slug', t.slug, 'name', t.name,
+        'parentId', t.parent_id, 'depth', t.depth) AS term
+      FROM content_entry_terms et JOIN content_terms t ON t.id = et.term_id
+      WHERE et.entry_id = content_entries.id ORDER BY t.depth, t.name, t.id
+    )))
+  ) AS evidence FROM content_entries WHERE id IN (SELECT value FROM json_each(${boundedDeleteJson(ids)}))`
+}
+
+function matchingReparent(
+  prepared: ContentPermanentDeletePlan['reparent'],
+  current: ContentPermanentDeletePlan['reparent'],
+): boolean {
+  return prepared.length === current.length && current.every((move, index) => {
+    const candidate = prepared[index]
+    return candidate && candidate.childId === move.childId && candidate.fromParentId === move.fromParentId
+      && candidate.toParentId === move.toParentId && candidate.expectedUpdatedAt instanceof Date
+      && candidate.expectedUpdatedAt.getTime() === move.expectedUpdatedAt.getTime()
+  })
+}
+
+async function replayD1PermanentDelete(
+  db: D1DeleteDb,
+  operationId: string,
+  hash: string,
+  principal: ContentPrincipal,
+): Promise<D1DeleteResult | undefined> {
+  const [stored] = await db.execute<{ kind: string; state: string; payload: string }>(
+    sql`SELECT kind, state, payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`,
+  )
+  if (!stored) return undefined
+  const receipt = plainObject(parseJson(stored.payload))
+  if (receipt.principalScope !== principalScope(principal)) {
+    throw new ContentLifecycleError('access-denied', 'content is unavailable')
+  }
+  if (stored.kind !== 'content:permanent-delete' || stored.state !== 'committed' || receipt.requestHash !== hash) {
+    throw new ContentLifecycleError('operation-conflict', 'operation id was already used for another delete')
+  }
+  if (!Array.isArray(receipt.result) || receipt.result.length === 0 || receipt.result.length > 100) {
+    throw new ContentLifecycleError('integrity', 'delete receipt is malformed')
+  }
+
+  const tombstoneSql = sql`SELECT json_array(id, entry_id, snapshot) AS evidence FROM content_tombstones
+    WHERE operation_id = ${operationId}`
+  const [tombstones, types, statuses] = await Promise.all([
+    db.execute<{ evidence: string }>(tombstoneSql),
+    resolveContentTypes(db),
+    resolveContentStatuses(db),
+  ])
+  const entries = new Map(tombstones.map(({ evidence }) => {
+    const [id, entryId, snapshot] = JSON.parse(evidence) as [string, string, string]
+    return [entryId, { id, snapshot }]
+  }))
+  const pins: D1DefinitionPin[] = []
+  const result = receipt.result.map((raw) => {
+    const item = plainObject(raw)
+    if (typeof item.id !== 'string' || typeof item.parentDeletionRevisionId !== 'string') {
+      throw new ContentLifecycleError('integrity', 'delete receipt item is malformed')
+    }
+    const tombstone = entries.get(item.id)
+    if (tombstone?.id !== item.parentDeletionRevisionId) throw new ContentLifecycleError('integrity', 'delete receipt lost its tombstone')
+    const entry = tombstoneEntry(tombstone.snapshot)
+    try {
+      const type = types.find((candidate) => candidate.key === entry.type)
+      const status = statuses.find((candidate) => candidate.key === entry.status)
+      if (!type || !status) throw new Error('definition unavailable')
+      authorizeContentAction({ principal, type, status, operation: 'delete', entry })
+      for (const [kind, definition] of [['type', type], ['status', status]] as const) {
+        const { key, version, revision, canonicalHash, active } = definition
+        pins.push({ kind, key, version, revision, canonicalHash, active })
+      }
+    } catch {
+      throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    }
+    return Object.freeze({ id: item.id, parentDeletionRevisionId: item.parentDeletionRevisionId })
+  })
+  const tombstoneEvidence = boundedDeleteJson(tombstones.map((row) => row.evidence))
+  const guard = db.prepare(sql`WITH actual AS (${tombstoneSql}),
+    expected AS (SELECT value AS evidence FROM json_each(${tombstoneEvidence}))
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM content_lifecycle_journal
+      WHERE operation_id = ${operationId} AND kind = 'content:permanent-delete'
+        AND state = 'committed' AND payload = ${stored.payload})
+      AND NOT EXISTS (SELECT evidence FROM actual EXCEPT SELECT evidence FROM expected)
+      AND NOT EXISTS (SELECT evidence FROM expected EXCEPT SELECT evidence FROM actual)
+      AND ${d1ContentDefinitionGuard(pins)}
+      THEN 1 ELSE json_extract('not-json', '$') END AS ok`)
+  return Object.freeze({ items: Object.freeze([guard] as const), result: Object.freeze(result) })
+}
+
+/** Prepare hierarchy, tombstones, host effects and receipt for one native D1 batch. */
+export async function prepareApplyPermanentContentDeleteD1(
+  db: D1DeleteDb,
+  plan: ContentPermanentDeletePlan,
+  operationIdInput: string,
+  principal: ContentPrincipal,
+  deps: ContentD1PermanentDeleteDependencies,
+): Promise<D1DeleteResult> {
+  const operationId = nonEmptyString(operationIdInput, 'operationId', 256)
+  if (!plan || typeof plan.token !== 'string' || !CONTENT_DELETE_PLAN_TOKEN.test(plan.token) || !Array.isArray(plan.reparent)) {
+    throw new ContentLifecycleError('validation', 'a prepared delete plan is required', 'plan')
+  }
+  if (typeof deps?.prepareEffects !== 'function') {
+    throw new ContentLifecycleError('capability-unavailable', 'D1 delete requires host-owned prepared effects')
+  }
+  const hash = await requestHash({ planToken: plan.token })
+  const replay = await replayD1PermanentDelete(db, operationId, hash, principal)
+  if (replay) return replay
+
+  const current = await readD1PermanentDeleteEvidence(db, plan.selected, principal)
+  const { selected, reparent } = current.plan
+  if (current.plan.token !== plan.token || current.plan.corpusVersion !== plan.corpusVersion
+    || current.plan.authorizationVersion !== plan.authorizationVersion
+    || !matchingReparent(plan.reparent, reparent)) {
+    throw new ContentLifecycleError('stale-version', 'delete hierarchy or authorization changed after preparation')
+  }
+  const selectedIds = selected.map((item) => item.id)
+  const affectedIds = [...selectedIds, ...reparent.map((move) => move.childId)]
+  const snapshot = d1DeleteSnapshots(affectedIds)
+  const evidence = await db.execute<{ evidence: string }>(snapshot)
+  const entries = new Map(evidence.map(({ evidence: json }) => {
+    const row = JSON.parse(json) as EntryRow & { terms: TermRef[] }
+    return [row.id, entryBase(row, row.terms)]
+  }))
+  if (entries.size !== affectedIds.length) throw new ContentLifecycleError('access-denied', 'content is unavailable')
+
+  const now = new Date()
+  const stamp = now.toISOString()
+  const tombstones = selectedIds.map((id) => {
+    const before = entries.get(id)!
+    return {
+      id: crypto.randomUUID(), entryId: id, type: before.type, status: before.status,
+      typeRevision: before.typeDefinitionRevision, statusRevision: before.statusDefinitionRevision,
+      snapshot: JSON.stringify(revisionSnapshot(before)),
+    }
+  })
+  const result = Object.freeze(tombstones.map(({ id, entryId }) =>
+    Object.freeze({ id: entryId, parentDeletionRevisionId: id }),
+  ))
+  const movedParents = new Map(reparent.map((move) => [move.childId, move.toParentId]))
+  for (const id of affectedIds) {
+    const before = entries.get(id)!
+    const type = current.types.get(before.type)
+    const status = current.statuses.get(before.status)
+    const toParentId = movedParents.get(id)
+    if (!type || type.revision !== before.typeDefinitionRevision
+      || !status || status.revision !== before.statusDefinitionRevision || before.deletedAt !== null) {
+      throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    }
+    try {
+      authorizeContentAction({ principal, type, status, operation: toParentId === undefined ? 'delete' : 'edit', entry: before })
+    } catch {
+      throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    }
+    const proposed = toParentId === undefined ? null : { ...before, parentId: toParentId }
+    const ctx = mutationContext(operationId, principal, type, before, proposed)
+    await runValidateHooks(deps.hooks, ctx)
+    await runBeforeCommit(deps.hooks, ctx)
+  }
+
+  const rowEvidence = boundedDeleteJson(evidence.map((row) => row.evidence))
+  const items: [D1BatchItem, ...D1BatchItem[]] = [
+    db.prepare(current.guard),
+    db.prepare(sql`WITH actual AS (${snapshot}),
+      expected AS (SELECT value AS evidence FROM json_each(${rowEvidence}))
+      SELECT CASE WHEN
+        NOT EXISTS (SELECT evidence FROM actual EXCEPT SELECT evidence FROM expected)
+        AND NOT EXISTS (SELECT evidence FROM expected EXCEPT SELECT evidence FROM actual)
+        AND NOT EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId})
+        THEN 1 ELSE json_extract('not-json', '$') END AS ok`),
+  ]
+  if (reparent.length) {
+    const moves = boundedDeleteJson(reparent.map((move) => [move.childId, move.toParentId]))
+    items.push(
+      db.prepare(sql`WITH moves AS (SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS parent_id
+        FROM json_each(${moves}))
+        UPDATE content_entries SET parent_id = (SELECT moves.parent_id FROM moves WHERE moves.id = content_entries.id),
+          updated_at = ${stamp}, last_edited_by = ${principal.id}
+        WHERE id IN (SELECT id FROM moves)`),
+      db.prepare(d1AssertPreviousChanges(reparent.length)),
+    )
+  }
+  items.push(
+    db.prepare(sql`INSERT INTO content_tombstones
+      (id, entry_id, operation_id, type_key, type_definition_revision, status_key, status_definition_revision, snapshot, deleted_at)
+      SELECT json_extract(value, '$.id'), json_extract(value, '$.entryId'), ${operationId}, json_extract(value, '$.type'),
+        json_extract(value, '$.typeRevision'), json_extract(value, '$.status'), json_extract(value, '$.statusRevision'),
+        json_extract(value, '$.snapshot'), ${stamp}
+      FROM json_each(${boundedDeleteJson(tombstones)})`),
+    db.prepare(d1AssertPreviousChanges(tombstones.length)),
+    db.prepare(sql`DELETE FROM content_entries WHERE id IN (SELECT value FROM json_each(${boundedDeleteJson(selectedIds)}))`),
+    db.prepare(d1AssertPreviousChanges(selectedIds.length)),
+  )
+  const eventEntryIds = [...reparent.map((move) => move.childId), ...selectedIds]
+  const events = await Promise.all(eventEntryIds.map(async (entryId) => {
+    const kind = movedParents.has(entryId) ? 'reparented' as const : 'deleted' as const
+    return Object.freeze({ id: await eventId(operationId, kind, entryId), version: 1 as const, operationId, kind, entryId, occurredAt: now })
+  }))
+  const effects = await deps.prepareEffects(Object.freeze({ prepare: db.prepare.bind(db) }), Object.freeze(events))
+  if (!Array.isArray(effects) || effects.length === 0 || items.length + effects.length + 1 > MAX_D1_DELETE_BATCH_ITEMS) {
+    throw new ContentLifecycleError('validation', 'D1 delete effects exceed the atomic batch limit or were empty', 'd1Statements')
+  }
+  items.push(...effects)
+  const receipt = boundedDeleteJson({ requestHash: hash, principalScope: principalScope(principal), result })
+  items.push(db.prepare(sql`INSERT INTO content_lifecycle_journal
+    (id, operation_id, kind, state, payload, created_at, updated_at)
+    VALUES (${crypto.randomUUID()}, ${operationId}, 'content:permanent-delete', 'committed', ${receipt}, ${stamp}, ${stamp})`))
+  return Object.freeze({ items: Object.freeze(items), result })
 }
 
 function revisionFromRow(row: Record<string, unknown>): ContentRevision {
