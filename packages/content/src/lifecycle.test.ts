@@ -9,6 +9,7 @@ import {
   listContentRevisions,
   readProtectedContent,
   restoreContentAutosave,
+  setContentDate,
   transitionContent,
   updateContentEntry,
   verifyContentPassword,
@@ -25,6 +26,36 @@ const passwordAdapter={
 }
 
 describe('content lifecycle',()=>{
+  it('updates the declared editorial date only and keeps the PostgreSQL optimistic version independent', async () => {
+    const fx = await lifecycleFixture()
+    try {
+      const deps = writeDeps()
+      const draft = await fx.db.transaction((tx) => createContentEntry(tx, {
+        operationId: 'date:create', slug: 'dated', type: 'book', title: 'Dated', body: '',
+      }, admin, deps))
+      const date = new Date('2026-01-12T03:04:05.000Z')
+      await expect(fx.db.transaction((tx) => setContentDate(tx, draft.id, {
+        operationId: 'date:draft', expectedUpdatedAt: draft.updatedAt, date,
+      }, admin, deps))).rejects.toMatchObject({ code: 'validation', field: 'date' })
+      const published = await fx.db.transaction(async (tx) => transitionContent(tx, draft.id, {
+        operationId: 'date:publish', expectedUpdatedAt: draft.updatedAt, to: 'published',
+      }, admin, {
+        types: [await resolveContentType(tx, 'book')], statuses: await resolveContentStatuses(tx),
+        rules: [{ from: 'draft', to: 'published', capability: 'publish' }], outbox: deps.outbox,
+      }))
+      const input = { operationId: 'date:edit', expectedUpdatedAt: published.updatedAt, date }
+      const edited = await fx.db.transaction((tx) => setContentDate(tx, draft.id, input, admin, deps))
+      expect(edited).toMatchObject({ status: 'published', publishedAt: date, createdAt: draft.createdAt })
+      expect(edited.updatedAt.getTime()).toBeGreaterThan(published.updatedAt.getTime())
+      expect(await fx.db.transaction((tx) => setContentDate(tx, draft.id, input, admin, deps))).toEqual(edited)
+      await expect(fx.db.transaction((tx) => setContentDate(tx, draft.id, {
+        ...input, operationId: 'date:stale',
+      }, admin, deps))).rejects.toMatchObject({ code: 'stale-version' })
+    } finally {
+      await fx.stop()
+    }
+  }, 90_000)
+
   it('creates, updates, revisions, autosaves, transitions, and protects content transactionally',async()=>{
     const fx=await lifecycleFixture(),events:unknown[]=[]
     try{
