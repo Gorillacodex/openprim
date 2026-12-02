@@ -247,4 +247,40 @@ describe('native compatible Block changes', () => {
     await db.batch(replay.items)
     expect(replay.result).toEqual(prepared.result)
   })
+
+  it('rewrites current and reusable documents against the reviewed replacement revision and keeps history intact', async () => {
+    const db = await fixture()
+    await seedHero(db)
+    const card = { ...hero, key: 'card', title: 'Card' }
+    const created = await prepareCreateFieldBlockD1(db, card, context, input('card-create'))
+    await db.batch(created.items)
+    await seedBlockDocuments(db)
+    const mapping = { kind: 'mapDefinition', replacementKey: card.key } as const
+    const request = { key: hero.key, expectedVersion: 1, deactivate: true, strategy: mapping }
+    const self = await previewFieldBlockChangeD1(db, context, { ...request, strategy: { ...mapping, replacementKey: hero.key } })
+    expect(self.incompatibilities).toContain('replacement block must differ from the source')
+    const impact = await previewFieldBlockChangeD1(db, context, request)
+    expect(impact).toMatchObject({ affectedDocuments: 3, incompatibilities: [] })
+    const apply = { impactToken: impact.token, operationId: 'map-hero', strategy: mapping }
+    const candidate = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+
+    await db.execute(sql`UPDATE field_block_definition_versions SET definition = definition || ' ' WHERE block_key = ${card.key}`)
+    await expect(db.batch(candidate.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE field_block_definition_versions SET definition = trim(definition) WHERE block_key = ${card.key}`)
+    await expect(db.batch([...candidate.items, db.prepare(sql`SELECT json_extract('late mapping failure', '$')`)])).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT version FROM field_block_documents WHERE entity_id = 'entry'`)).toEqual([{ version: 1 }])
+
+    const committed = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+    await db.batch(committed.items)
+    expect(committed.result).toMatchObject({ key: hero.key, active: false, version: 2 })
+    const durable = { version: 2, document: blockContent(card.key), pins: JSON.stringify({ 'block:card': 1 }) }
+    const current = sql`SELECT version, document, definition_versions AS pins FROM field_block_documents WHERE entity_id = 'entry'`
+    expect(await db.execute(current)).toEqual([durable])
+    expect(await db.execute(sql`SELECT version, document, definition_versions AS pins FROM field_reusable_blocks`)).toEqual([durable])
+    expect(await db.execute(sql`SELECT block_document FROM field_revisions`)).toEqual([{ block_document: blockContent() }])
+    const replay = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(committed.result)
+    expect(await db.execute(current)).toEqual([durable])
+  })
 })

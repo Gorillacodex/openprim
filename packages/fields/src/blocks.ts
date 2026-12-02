@@ -1219,7 +1219,14 @@ function blockChangeIncompatibilities(current: ResolvedFieldBlock, proposed: Fie
   }
   if (strategy.kind === 'mapDefinition') {
     if (!replacement || !replacement.active) output.push('replacement block is missing or inactive')
-    else if (JSON.stringify([...replacement.fieldGroupKeys].sort()) !== JSON.stringify([...current.fieldGroupKeys].sort())) output.push('replacement block field groups do not match the affected document namespaces')
+    else {
+      if (replacement.key === current.key) output.push('replacement block must differ from the source')
+      if (JSON.stringify([...replacement.fieldGroupKeys].sort()) !== JSON.stringify([...current.fieldGroupKeys].sort())) output.push('replacement block field groups do not match the affected document namespaces')
+      if (JSON.stringify(replacement.parent ?? []) !== JSON.stringify(current.parent ?? [])) output.push('replacement parent constraints differ from source')
+      if (JSON.stringify(replacement.ancestor ?? []) !== JSON.stringify(current.ancestor ?? [])) output.push('replacement ancestor constraints differ from source')
+      if ((replacement.supports?.innerBlocks === true) !== (current.supports?.innerBlocks === true)) output.push('replacement inner-block support differs from source')
+      if (current.supports?.multiple !== false && replacement.supports?.multiple === false) output.push('replacement multiple-instance support narrows the source')
+    }
     if (corpus.templateOwners.length) output.push('template references require an explicit template definition migration')
   }
   if (strategy.kind === 'purgeWithBackup' && corpus.templateOwners.length) output.push('template references must be removed or mapped before purge')
@@ -1252,13 +1259,7 @@ export async function previewFieldBlockChange(
   const corpus = await blockCorpus(db, blockKey)
   const migration = await assertDefinitionMigration(context, corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition'])
   const replacementCurrent = strategy.kind === 'mapDefinition' ? await readCurrentBlock(db, strategy.replacementKey) : null
-  const incompatibilities = [...blockChangeIncompatibilities(current.block, proposed, corpus, strategy, deactivate, deleting, replacementCurrent?.block)]
-  if (strategy.kind === 'mapDefinition' && replacementCurrent) {
-    if (JSON.stringify(replacementCurrent.block.parent ?? []) !== JSON.stringify(current.block.parent ?? [])) incompatibilities.push('replacement parent constraints differ from source')
-    if (JSON.stringify(replacementCurrent.block.ancestor ?? []) !== JSON.stringify(current.block.ancestor ?? [])) incompatibilities.push('replacement ancestor constraints differ from source')
-    if (replacementCurrent.block.supports?.innerBlocks !== current.block.supports?.innerBlocks) incompatibilities.push('replacement inner-block support differs from source')
-  }
-  const normalizedIncompatibilities = Object.freeze([...new Set(incompatibilities)].sort())
+  const normalizedIncompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, strategy, deactivate, deleting, replacementCurrent?.block)
   const payload: Record<string, FieldStorageValue> = Object.freeze({
     kind: 'field-block-change',
     blockKey,
@@ -1298,13 +1299,15 @@ interface NativeBlockChangePreview {
   readonly strategy: FieldBlockChangeStrategy
 }
 
-type NativeBlockStrategy = Extract<FieldBlockChangeStrategy, { kind: 'reject' | 'retainUnknown' }>
+type NativeBlockStrategy = Exclude<FieldBlockChangeStrategy, { kind: 'purgeWithBackup' }>
 
 function nativeBlockStrategy(strategy: FieldBlockChangeStrategy): NativeBlockStrategy {
-  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainUnknown') {
-    throw new FieldsLifecycleError('capability-unavailable', 'native D1 changes require the reject or retainUnknown strategy')
+  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainUnknown' && strategy?.kind !== 'mapDefinition') {
+    throw new FieldsLifecycleError('capability-unavailable', 'native D1 changes require a compatible, retaining, or mapping strategy')
   }
-  if (Object.keys(strategy).length !== 1) throw new FieldsLifecycleError('validation', 'unknown native block strategy property')
+  const permitted = strategy.kind === 'mapDefinition' ? ['kind', 'replacementKey'] : ['kind']
+  if (Object.keys(strategy).some(property => !permitted.includes(property))) throw new FieldsLifecycleError('validation', 'unknown native block strategy property')
+  if (strategy.kind === 'mapDefinition') return Object.freeze({ kind: strategy.kind, replacementKey: key(strategy.replacementKey, 'strategy.replacementKey') })
   return Object.freeze({ kind: strategy.kind })
 }
 
@@ -1322,14 +1325,25 @@ async function describeBlockEditD1(db: D1BlockReader, current: NonNullable<Await
   const revision = positiveInt(immutable.revision + (changed ? 1 : 0), 'nextRevision')
   const candidate: CurrentBlockRow = { ...current.row, version, active: intent.deactivate ? 0 : current.row.active,
     currentRevision: revision, canonicalHash, definition: JSON.stringify(proposed) }
-  const [dependencies, corpus] = await Promise.all([
+  const { strategy } = intent
+  const replacement = strategy.kind === 'mapDefinition'
+    ? registry.rows.find(row => row.key === strategy.replacementKey)
+    : undefined
+  const [dependencies, corpus, replacementRevision] = await Promise.all([
     intent.deactivate && !changed ? [] : blockCandidateEvidenceD1(db, registry.rows, candidate, context, code),
     blockCorpusD1(db, blockKey, registry.rows),
+    replacement ? currentBlockVersionEvidenceD1(db, replacement) : undefined,
   ])
   const registryHash = await fieldsRequestHash({ registry: registry.snapshot, immutable: immutable.snapshot,
-    dependencies: dependencies.map(item => item.snapshot), code: [...code].sort((a, b) => a.key.localeCompare(b.key)) })
-  const incompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, intent.strategy, intent.deactivate, false)
-  return { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate }
+    dependencies: dependencies.map(item => item.snapshot), code: [...code].sort((a, b) => a.key.localeCompare(b.key)),
+    ...(replacementRevision ? { replacementRevision: replacementRevision.snapshot } : {}) })
+  const replacementBlock = replacement ? resolvedCurrent(replacement) : undefined
+  const incompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, intent.strategy, intent.deactivate, false, replacementBlock)
+  const mappingWrites = replacementBlock && replacementRevision && !incompatibilities.length
+    ? blockMapWrites(corpus, blockKey, replacementBlock.key, replacementRevision.revision, new Date().toISOString())
+    : []
+  return { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate,
+    replacementRevision, mappingWrites }
 }
 
 /** Preview a compatible Block change or deactivation against the native D1 corpus. */
@@ -1340,7 +1354,7 @@ export async function previewFieldBlockChangeD1(db: D1BlockReader, context: Fiel
   const expectedVersion = positiveInt(input.expectedVersion, 'expectedVersion')
   const strategy = nativeBlockStrategy(input.strategy)
   const deactivate = input.deactivate === true
-  if (input.delete || (!deactivate && (!input.patch || strategy.kind !== 'reject'))) {
+  if (input.delete || (!deactivate && (!input.patch || strategy.kind === 'retainUnknown'))) {
     throw new FieldsLifecycleError('capability-unavailable', 'native D1 Block changes require a compatible patch or deactivation')
   }
   if (input.patch !== undefined) assertBlockDefinitionProperties(input.patch, 'patch')
@@ -1358,10 +1372,10 @@ export async function previewFieldBlockChangeD1(db: D1BlockReader, context: Fiel
     documentCorpusHash: corpus.hash, affectedDocuments: corpus.entries.length, affectedDefinitionVersions: corpus.affectedDefinitionVersions,
     incompatibilities }
   const payload: Record<string, FieldStorageValue> = {
-    kind: deactivate ? 'field-block-deactivation-d1' : 'field-block-compatible-d1',
+    kind: deactivate ? 'field-block-deactivation-d1' : strategy.kind === 'mapDefinition' ? 'field-block-mapping-d1' : 'field-block-compatible-d1',
     ...details, registryHash, entityTypes, proposedDefinition: jsonValue(proposed, 'proposedDefinition'),
   }
-  if (deactivate) payload.strategy = strategy
+  if (deactivate || strategy.kind === 'mapDefinition') payload.strategy = strategy
   const token = await blockTokenEncode(payload)
   if (token.length > 128_065) throw new FieldsLifecycleError('validation', 'block impact token exceeds D1 preparation capacity')
   return Object.freeze({ token, ...details })
@@ -1375,9 +1389,11 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   const operationId = string(input.operationId, 'operationId', 256)
   const token = await blockTokenDecode(input.impactToken)
   const deactivate = token.kind === 'field-block-deactivation-d1'
-  if ((!deactivate && token.kind !== 'field-block-compatible-d1') || !Array.isArray(token.entityTypes) || !token.entityTypes.length ||
+  const mapping = token.kind === 'field-block-mapping-d1'
+  if ((!deactivate && !mapping && token.kind !== 'field-block-compatible-d1') || (mapping && strategy.kind !== 'mapDefinition') ||
+      !Array.isArray(token.entityTypes) || !token.entityTypes.length ||
       typeof token.expectedVersion !== 'number') throw new FieldsLifecycleError('validation', 'block impact token has wrong operation kind')
-  if (!strategyEqual(strategy, deactivate ? token.strategy : { kind: 'reject' })) {
+  if (!strategyEqual(strategy, deactivate || mapping ? token.strategy : { kind: 'reject' })) {
     throw new FieldsLifecycleError('operation-conflict', 'block strategy differs from preview')
   }
   const blockKey = key(token.blockKey, 'blockKey')
@@ -1397,7 +1413,8 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   if (receipt) return prepareBlockDefinitionReplayD1(db, blockKey, command, current, receipt)
   if (current.block.version !== token.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
 
-  const { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate } =
+  const { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate,
+    replacementRevision, mappingWrites } =
     await describeBlockEditD1(db, current, proposed, context, code, { deactivate, strategy })
   const scope = corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition']
   if (token.documentCorpusVersion !== corpus.version || token.documentCorpusHash !== corpus.hash || token.registryHash !== registryHash ||
@@ -1407,7 +1424,8 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   }
   if (incompatibilities.length) throw new FieldsLifecycleError('validation', incompatibilities.join(', '))
   const guard = prepareBlockEvidenceD1(db, sql`${registry.matches} AND ${noBlockDefinitionReceipt(operationId)}`)
-  const evidence = [immutable, ...dependencies, ...corpus.evidence].map(({ matches }) => prepareBlockEvidenceD1(db, matches))
+  const evidence = [immutable, ...dependencies, ...corpus.evidence, ...(replacementRevision ? [replacementRevision] : [])]
+    .map(({ matches }) => prepareBlockEvidenceD1(db, matches))
   const now = new Date().toISOString()
   const update = db.prepare(sql`UPDATE field_block_definitions SET version = ${candidate.version}, active = ${candidate.active}, current_revision = ${revision},
     canonical_hash = ${candidate.canonicalHash}, definition = ${JSON.stringify(proposed)}, updated_at = ${now}
@@ -1416,7 +1434,8 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   const retain = changed ? [db.prepare(insertBlockVersion(proposed, revision, candidate.canonicalHash, now))] : []
   const result = resolvedCurrent(candidate)
   const receiptWrite = blockDefinitionReceiptWriteD1(db, command, result, revision, candidate.canonicalHash)
-  const items = Object.freeze([guard, ...evidence, ...authority, update, wrote, ...retain, receiptWrite] as const)
+  const items = Object.freeze([guard, ...evidence, ...authority, ...mappingWrites.map(statement => db.prepare(statement)),
+    update, wrote, ...retain, receiptWrite] as const)
   if (items.length > 900) throw new FieldsLifecycleError('capability-unavailable', 'block change exceeds D1 batch capacity')
   return Object.freeze({ items, result })
 }
@@ -1429,24 +1448,27 @@ function definitionVersionMapAfterMap(value: unknown, from: string, to: string, 
   output[`block:${to}`] = revision
   return Object.freeze(output)
 }
-async function applyBlockMap(tx: FieldsTransaction, corpus: BlockCorpus, from: string, replacement: { block: ResolvedFieldBlock; row: CurrentBlockRow }): Promise<void> {
-  const revision = Number(replacement.row.currentRevision)
+function blockMapWrites(corpus: BlockCorpus, from: string, to: string, revision: number, stamp: string): SQLWrapper[] {
+  const statements: SQLWrapper[] = []
   for (const entry of corpus.entries) {
+    if (entry.section === 'revision') continue
     const payload = entry.payload as Record<string, unknown>
-    const document = normalizeDocument(payload.document, DEFAULT_BLOCK_POLICY)
-    const mapped = transformDocumentType(document, from, replacement.block.key, revision)
-    const versions = definitionVersionMapAfterMap(payload.definitionVersions, from, replacement.block.key, revision)
+    const document = normalizeDocument(parseJson(payload.document, 'block corpus document'), DEFAULT_BLOCK_POLICY)
+    const mapped = transformDocumentType(document, from, to, revision)
+    const versions = definitionVersionMapAfterMap(payload.definitionVersions, from, to, revision)
+    collectDefinitionVersions(mapped)
     if (entry.section === 'current') {
       const entityId = String(payload.entityId)
-      await tx.execute(sql`UPDATE field_block_documents SET document = ${JSON.stringify(mapped)}, definition_versions = ${JSON.stringify(versions)}, version = version + 1, updated_at = ${new Date().toISOString()} WHERE entity_type = ${entry.entityType} AND entity_id = ${entityId}`)
-    } else if (entry.section === 'reusable') {
-      await tx.execute(sql`UPDATE field_reusable_blocks SET document = ${JSON.stringify(mapped)}, definition_versions = ${JSON.stringify(versions)}, version = version + 1, updated_at = ${new Date().toISOString()} WHERE id = ${entry.identity}`)
+      statements.push(sql`UPDATE field_block_documents SET document = ${JSON.stringify(mapped)}, definition_versions = ${JSON.stringify(versions)}, version = version + 1, updated_at = ${stamp} WHERE entity_type = ${entry.entityType} AND entity_id = ${entityId}`)
     } else {
-      // Historical revisions/autosaves are immutable. They remain pinned to the
-      // source block definition and retained definition version after mapping.
-      continue
+      statements.push(sql`UPDATE field_reusable_blocks SET document = ${JSON.stringify(mapped)}, definition_versions = ${JSON.stringify(versions)}, version = version + 1, updated_at = ${stamp} WHERE id = ${entry.identity}`)
     }
   }
+  return statements
+}
+async function applyBlockMap(tx: FieldsTransaction, corpus: BlockCorpus, from: string, replacement: { block: ResolvedFieldBlock; row: CurrentBlockRow }): Promise<void> {
+  const writes = blockMapWrites(corpus, from, replacement.block.key, Number(replacement.row.currentRevision), new Date().toISOString())
+  for (const statement of writes) await tx.execute(statement)
 }
 async function purgeBlockCorpus(tx: FieldsTransaction, corpus: BlockCorpus): Promise<void> {
   for (const entry of corpus.entries) {
@@ -1520,13 +1542,7 @@ export async function applyFieldBlockChange(
   const deactivate = token.deactivate === true
   const deleting = token.delete === true
   const replacement = strategy.kind === 'mapDefinition' ? await readCurrentBlock(tx, strategy.replacementKey) : null
-  const incompatibilities = [...blockChangeIncompatibilities(current.block, proposed, corpus, strategy, deactivate, deleting, replacement?.block)]
-  if (strategy.kind === 'mapDefinition' && replacement) {
-    if (JSON.stringify(replacement.block.parent ?? []) !== JSON.stringify(current.block.parent ?? [])) incompatibilities.push('replacement parent constraints differ from source')
-    if (JSON.stringify(replacement.block.ancestor ?? []) !== JSON.stringify(current.block.ancestor ?? [])) incompatibilities.push('replacement ancestor constraints differ from source')
-    if (replacement.block.supports?.innerBlocks !== current.block.supports?.innerBlocks) incompatibilities.push('replacement inner-block support differs from source')
-  }
-  const normalizedIncompatibilities = [...new Set(incompatibilities)].sort()
+  const normalizedIncompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, strategy, deactivate, deleting, replacement?.block)
   const tokenIncompatibilities = Array.isArray(token.incompatibilities) ? token.incompatibilities.map(String).sort() : []
   if (JSON.stringify(normalizedIncompatibilities) !== JSON.stringify(tokenIncompatibilities)) {
     throw new FieldsLifecycleError('corpus-drift', 'block compatibility facts changed since preview')
