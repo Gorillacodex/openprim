@@ -7,3 +7,5 @@ Keep current declared scope and count guard bind-capacity checks. If a compact e
 The host still counts every actual preflight execution and batch statement against one 50-query HTTP invocation. No lifecycle transition shares a budget with another request.
 
 Native resume reuses the current definition and immutable version rows that its destination corpus read already covers. Capture the full staging before-image columns for those rows and leave the existing canonical corpus material intact, so retained plans and journals keep their identities. A mapped key outside the captured type scope or a status whose current row is absent uses the exact scoped before-image lookup, including any retained orphan history.
+
+The native batch also rechecks the full raw before-images for the definitions being staged. This includes current timestamps and ownership metadata that the canonical corpus hash does not encode. A metadata-only change after preparation aborts the batch.
