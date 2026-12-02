@@ -2256,7 +2256,8 @@ async function encodeRestoredValueSnapshot(
     throw new FieldsLifecycleError('capability-unavailable', 'restoring current password-bearing values requires a private credential restore adapter')
   }
   const blocksModule = await import('./blocks.js')
-  const values = await blocksModule.__fieldBlockLifecycleInternals.validateBlockFieldMap(definition.fields, item.values, context, `backup.values.${definition.key}`)
+  const values = await blocksModule.__fieldBlockLifecycleInternals.validateBlockFieldMap(definition.fields, item.values, context,
+    `backup.values.${definition.key}`, 'stored-values')
   const ids = new Map<string,string>()
   return encodeFieldValueNodes(definition, values, {
     entityType: item.ref.entityType,

@@ -136,6 +136,7 @@ async function seedCorpus(db: { execute(query: ReturnType<typeof sql>): Promise<
 describe('native compatible field-group edit', () => {
   it('binds a complete field group backup to purge and restores native autosaves and historic pins', async () => {
     const db = await d1Fixture()
+    await db.execute(sql`UPDATE field_value_nodes SET is_null=true,value_text=NULL WHERE path='/f:items/r:row-a/f:label'`)
     const document = '{"version":1,"roots":[]}'
     await db.execute(sql`UPDATE field_block_documents SET document=${document},definition_versions='{"group:profile":1}'`)
     await db.execute(sql`UPDATE field_reusable_blocks SET document=${document},deleted_at=${stamp}`)
@@ -168,10 +169,17 @@ describe('native compatible field-group edit', () => {
       prepareAudit: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('purge-audit')`)],
       prepareOutbox: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('purge-outbox')`)],
     } }
-    const preparePurge = () => prepareApplyFieldGroupChangeD1(db, impact.token, purge, 'purge-group', context, purgeDeps)
+    const reads = vi.fn()
+    const measured = { prepare: db.prepare, execute<Row extends Record<string, unknown>>(query: SQLWrapper) {
+      reads()
+      return db.execute<Row>(query)
+    } }
+    const preparePurge = () => prepareApplyFieldGroupChangeD1(measured, impact.token, purge, 'purge-group', context, purgeDeps)
     await expect(preparePurge()).rejects.toMatchObject({ code: 'backup-invalid' })
     refuseBackup = false
+    reads.mockClear()
     const pending = await preparePurge()
+    expect(reads.mock.calls.length + pending.items.length + 5).toBeLessThanOrEqual(50)
     await expect(db.batch([...pending.items, db.prepare(sql`SELECT json_extract('late batch failure','$')`)])).rejects.toSatisfy(isD1BatchError)
     expect(await db.execute(sql`SELECT * FROM group_effects`)).toEqual([])
     await db.execute(sql`UPDATE field_revisions SET host_session_id='pending' WHERE id='as-one'`)
@@ -200,9 +208,11 @@ describe('native compatible field-group edit', () => {
       prepareOutbox: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('restore-outbox')`)],
     }
     const restore = await previewFieldGroupBackupRestoreD1(db, group.key, purge.backupId, context, restoreDeps)
-    const prepareRestore = () => prepareRestoreFieldGroupBackupD1(db, group.key, purge.backupId,
+    const prepareRestore = () => prepareRestoreFieldGroupBackupD1(measured, group.key, purge.backupId,
       restore.destinationCorpusHash, context, restoreDeps)
+    reads.mockClear()
     const recovered = await prepareRestore()
+    expect(reads.mock.calls.length + recovered.items.length + 5).toBeLessThanOrEqual(50)
     await expect(db.batch([...recovered.items, db.prepare(sql`SELECT json_extract('late batch failure','$')`)])).rejects.toSatisfy(isD1BatchError)
     await db.execute(sql`UPDATE group_backups SET payload=${`${stored} `} WHERE id=${manifest.id}`)
     await expect(db.batch(recovered.items)).rejects.toSatisfy(isD1BatchError)
@@ -215,6 +225,8 @@ describe('native compatible field-group edit', () => {
       .toEqual([{ current_revision: 3, active: 1 }])
     expect(await db.execute(sql`SELECT DISTINCT definition_revision FROM field_value_nodes WHERE group_key='profile'`))
       .toEqual([{ definition_revision: 1 }])
+    expect(await db.execute(sql`SELECT is_null,value_text FROM field_value_nodes WHERE path='/f:items/r:row-a/f:label'`))
+      .toEqual([{ is_null: 1, value_text: null }])
     expect(await db.execute(sql`SELECT parent_autosave_id,retention_class,created_by FROM field_revisions WHERE id='as-one'`))
       .toEqual([{ parent_autosave_id: 'as-parent', retention_class: 'recent', created_by: 'editor' }])
     expect(await db.execute(sql`SELECT deleted_at FROM field_reusable_blocks WHERE id='reusable-a'`)).toEqual([{ deleted_at: stamp }])
@@ -223,6 +235,7 @@ describe('native compatible field-group edit', () => {
 
   it('restores complete group backups through the existing PostgreSQL callback', async () => {
     const db = await postgresFixture()
+    await db.execute(sql`UPDATE field_value_nodes SET is_null=true,value_text=NULL WHERE path='/f:items/r:row-a/f:label'`)
     const document = '{"version":1,"roots":[]}'
     await db.execute(sql`UPDATE field_block_documents SET document=${document},definition_versions='{"group:profile":1}'`)
     await db.execute(sql`UPDATE field_reusable_blocks SET document=${document},deleted_at=${stamp}`)
@@ -247,6 +260,8 @@ describe('native compatible field-group edit', () => {
     await db.transaction(tx => restoreFieldsBackup(tx, manifest, destination, 'pg-restore', context, effects, backups))
     await db.transaction(async tx => {
       expect(await tx.execute(sql`SELECT DISTINCT definition_revision FROM field_value_nodes WHERE group_key='profile'`)).toEqual([{ definition_revision: 1 }])
+      expect(await tx.execute(sql`SELECT is_null,value_text FROM field_value_nodes WHERE path='/f:items/r:row-a/f:label'`))
+        .toEqual([{ is_null: true, value_text: null }])
       expect(await tx.execute(sql`SELECT parent_autosave_id,retention_class FROM field_revisions WHERE id=${autosave}`))
         .toEqual([{ parent_autosave_id: 'as-parent', retention_class: 'recent' }])
     })

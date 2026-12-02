@@ -669,7 +669,7 @@ function hasPassword(fields: readonly import('./schema.js').AnyFieldDefinition[]
   }
   return false
 }
-async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyFieldDefinition[], input: unknown, context: FieldsContext, field: string, mode: 'block' | 'native-import' = 'block'): Promise<FieldValueMap> {
+async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyFieldDefinition[], input: unknown, context: FieldsContext, field: string, mode: 'block' | 'stored-values' = 'block'): Promise<FieldValueMap> {
   const source = plainRecord(input, field), definitions = new Map(fields.map((definition) => [definition.key, definition])), output: Record<string, unknown> = {}
   for (const name of Object.keys(source)) if (!definitions.has(name)) throw new FieldsLifecycleError('validation', 'block value names an unknown field', `${field}.${name}`)
   const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
@@ -734,7 +734,7 @@ async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyF
       output[definition.key] = await validateBlockFieldMap(context.cloneResolver.resolve(definition), value, context, `${field}.${definition.key}`, mode)
       continue
     }
-    output[definition.key] = mode === 'native-import' && value === null && !definition.required
+    output[definition.key] = mode === 'stored-values' && value === null && !definition.required
       ? null
       : await validateFieldValue(definition, value, registry, valueContext)
   }
