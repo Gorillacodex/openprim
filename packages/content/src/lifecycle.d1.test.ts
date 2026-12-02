@@ -2,11 +2,11 @@ import { Miniflare } from 'miniflare'
 import { sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createD1Client, isD1BatchError } from '@openprim/db/sqlite/d1'
-import { admin, bookType } from './lifecycle.test-helpers.js'
+import { admin, bookType, writeDeps } from './lifecycle.test-helpers.js'
 import { preparePermanentContentDeleteD1 } from './hierarchy.js'
 import { defineContentType, resolveContentType } from './registry.js'
 import { defineContentStatus, resolveContentStatus } from './status.js'
-import { prepareApplyPermanentContentDeleteD1, prepareContentRevisionD1, type ContentD1PermanentDeleteDependencies } from './lifecycle.js'
+import { prepareApplyPermanentContentDeleteD1, prepareContentCommandD1, prepareContentRevisionD1, type ContentD1PermanentDeleteDependencies } from './lifecycle.js'
 import type { ContentEntry } from './model.js'
 import type { ContentPrincipal } from './authz.js'
 
@@ -26,7 +26,7 @@ async function fixture() {
     CREATE TABLE content_entry_terms (entry_id TEXT NOT NULL, term_id TEXT NOT NULL, PRIMARY KEY(entry_id,term_id));
     CREATE TABLE content_revisions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, entry_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, slug TEXT NOT NULL, type TEXT NOT NULL, term_ids TEXT NOT NULL, snapshot TEXT, editor TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE content_tombstones (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, operation_id TEXT NOT NULL, type_key TEXT NOT NULL, type_definition_revision INTEGER NOT NULL, status_key TEXT NOT NULL, status_definition_revision INTEGER NOT NULL, snapshot TEXT NOT NULL, deleted_at TEXT NOT NULL, UNIQUE(operation_id, entry_id));
-    CREATE TABLE content_lifecycle_journal (id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, state TEXT NOT NULL, payload TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE content_lifecycle_journal (id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, state TEXT NOT NULL, entry_id TEXT, payload TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE delete_outbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, entry_id TEXT NOT NULL);
   `)
   const client = createD1Client(binding as never)
@@ -158,5 +158,46 @@ describe('D1 permanent hierarchy deletion', () => {
     expect(await client.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`)).toEqual([
       { id: 'grandchild', parent_id: 'root' }, { id: 'root', parent_id: null },
     ])
+  })
+})
+
+describe('D1 content commands', () => {
+  const deps = {
+    ...writeDeps(),
+    prepareEffects(db: Parameters<ContentD1PermanentDeleteDependencies['prepareEffects']>[0], events: Parameters<ContentD1PermanentDeleteDependencies['prepareEffects']>[1]) {
+      return events.map((event) => db.prepare(sql`INSERT INTO delete_outbox VALUES (${event.id}, ${event.kind}, ${event.entryId})`))
+    },
+  }
+
+  it('validates, guards, composes and replays an ordinary update through a real D1 batch', async () => {
+    const { client, entry } = await fixture()
+    const input = { patch: { title: 'Renamed', body: 'Safe <script>removed</script>' }, expectedUpdatedAt: entry.updatedAt, operationId: 'command:update' }
+    const prepared = await prepareContentCommandD1(client, entry.id, input, admin, deps)
+    expect(prepared.result.entry).toMatchObject({ title: 'Renamed', body: 'Safe ' })
+    expect(prepared.result.entry.updatedAt.getTime()).toBeGreaterThan(entry.updatedAt.getTime())
+    expect(prepared.result.revisionIds).toHaveLength(1)
+    expect(await client.execute(sql`SELECT id FROM content_revisions`)).toEqual([])
+
+    await client.execute(sql`UPDATE content_entries SET author = 'other-author' WHERE id = ${entry.id}`)
+    await expect(client.batch(prepared.items)).rejects.toSatisfy(isD1BatchError)
+    await client.execute(sql`UPDATE content_entries SET author = ${entry.author} WHERE id = ${entry.id}`)
+    const brokenHostGuard = client.prepare(sql`SELECT json_extract('invalid-json', '$')`)
+    await expect(client.batch([...prepared.items, brokenHostGuard])).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT title FROM content_entries`)).toEqual([{ title: 'Title' }])
+    expect(await client.execute(sql`SELECT id FROM content_revisions`)).toEqual([])
+    expect(await client.execute(sql`SELECT id FROM delete_outbox`)).toEqual([])
+    expect(await client.execute(sql`SELECT id FROM content_lifecycle_journal`)).toEqual([])
+
+    await client.batch(prepared.items)
+    expect(await client.execute(sql`SELECT title, body FROM content_entries`)).toEqual([{ title: 'Renamed', body: 'Safe ' }])
+    expect(await client.execute(sql`SELECT title FROM content_revisions`)).toEqual([{ title: 'Title' }])
+    const replay = await prepareContentCommandD1(client, entry.id, input, admin, deps)
+    expect(replay.result.replayed).toBe(true)
+    expect(replay.result.revisionIds).toEqual(prepared.result.revisionIds)
+    await client.batch(replay.items)
+    await expect(prepareContentCommandD1(client, entry.id, { ...input, patch: { title: 'Different' } }, admin, deps))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+    await expect(prepareContentCommandD1(client, entry.id, input, { ...admin, capabilities: new Set() }, deps))
+      .rejects.toMatchObject({ code: 'access-denied' })
   })
 })

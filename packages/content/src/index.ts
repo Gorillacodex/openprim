@@ -189,6 +189,7 @@ export {
 export {
   createContentEntry,
   prepareContentRevisionD1,
+  prepareContentCommandD1,
   updateContentEntry,
   transitionContent,
   trashContent,
@@ -207,6 +208,9 @@ export {
   ContentLifecycleError,
   type ContentLifecycleErrorCode,
   type ContentD1RevisionContributionResult,
+  type ContentD1CommandInput,
+  type ContentD1CommandResult,
+  type ContentD1CommandDependencies,
   type ContentD1RevisionInput,
   type ContentAuthorAuthority,
   type ContentMutationContext,

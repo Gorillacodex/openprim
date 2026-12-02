@@ -324,13 +324,16 @@ function assertMediaRef(value: unknown): ContentMediaRef | null {
   const kind = ref.kind === undefined ? undefined : nonEmptyString(ref.kind, 'featuredMedia.kind', 128)
   return Object.freeze({ id, ...(kind ? { kind } : {}) })
 }
-async function validateTerms(tx: ContentTransaction, type: ResolvedContentType, termIds: readonly string[]): Promise<void> {
-  if (termIds.length === 0) return
-  const rows = await tx.execute<{ id: string; taxonomy: string }>(sql`SELECT id, taxonomy FROM content_terms WHERE id IN (${sql.join(termIds.map((id) => sql`${id}`), sql`, `)})`)
+function assertAvailableTerms(type: ResolvedContentType, termIds: readonly string[], rows: readonly Pick<TermRef, 'id' | 'taxonomy'>[]): void {
   if (rows.length !== termIds.length) throw new ContentLifecycleError('validation', 'one or more terms are unavailable', 'termIds')
   const found = new Set(rows.map((row) => row.id))
   if (termIds.some((id) => !found.has(id))) throw new ContentLifecycleError('validation', 'one or more terms are unavailable', 'termIds')
   for (const row of rows) if (!type.taxonomies.includes(row.taxonomy)) throw new ContentLifecycleError('validation', `taxonomy ${row.taxonomy} is not assigned to content type ${type.key}`, 'termIds')
+}
+async function validateTerms(tx: ContentLifecycleReader, type: ResolvedContentType, termIds: readonly string[]): Promise<void> {
+  if (termIds.length === 0) return
+  const rows = await tx.execute<{ id: string; taxonomy: string }>(sql`SELECT id, taxonomy FROM content_terms WHERE id IN (${sql.join(termIds.map((id) => sql`${id}`), sql`, `)})`)
+  assertAvailableTerms(type, termIds, rows)
 }
 async function replaceTerms(tx: ContentTransaction, entryId: string, termIds: readonly string[]): Promise<void> {
   await tx.execute(sql`DELETE FROM content_entry_terms WHERE entry_id = ${entryId}`)
@@ -370,7 +373,7 @@ function validateTemplate(type: ResolvedContentType, key: string | null | undefi
   if (!descriptor || !descriptor.typeKeys.includes(type.key)) throw new ContentLifecycleError('validation', 'template is unavailable for this content type', 'templateKey')
   return normalized
 }
-async function validateParent(tx: ContentTransaction, type: ResolvedContentType, entryId: string | undefined, parentId: string | null | undefined): Promise<string | null | undefined> {
+async function validateParent(tx: ContentLifecycleReader, type: ResolvedContentType, entryId: string | undefined, parentId: string | null | undefined): Promise<string | null | undefined> {
   if (parentId === undefined) return undefined
   if (parentId !== null) nonEmptyString(parentId, 'parentId', 256)
   if (!type.hierarchical && parentId !== null) throw new ContentLifecycleError('validation', 'flat content types cannot have parents', 'parentId')
@@ -528,14 +531,20 @@ interface NormalizedWrite {
   format?: string | null
 }
 
+type ContentWriteValidation = {
+  terms(type: ResolvedContentType, termIds: readonly string[]): Promise<void>
+  parent(type: ResolvedContentType, entryId: string | undefined, parentId: string | null | undefined): Promise<string | null | undefined>
+}
+
 async function normalizeWrite(
-  tx: ContentTransaction,
+  tx: ContentLifecycleReader,
   type: ResolvedContentType,
   raw: ContentWriteInput | ContentUpdatePatch,
-  deps: ContentWriteDependencies,
+  deps: Omit<ContentWriteDependencies, 'outbox'>,
   principal: ContentPrincipal,
   mode: 'create'|'update',
   entryId?: string,
+  validation?: ContentWriteValidation,
 ): Promise<NormalizedWrite> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new ContentLifecycleError('validation', 'input must be an object')
   const candidate = raw as Record<string, unknown>
@@ -576,10 +585,14 @@ async function normalizeWrite(
   if (Object.prototype.hasOwnProperty.call(candidate, 'termIds')) {
     const termIds = uniqueStrings(candidate.termIds, 'termIds')
     authorizeContentAction({ principal, type, operation: 'manageTerms' })
-    await validateTerms(tx, type, termIds)
+    if (validation) await validation.terms(type, termIds)
+    else await validateTerms(tx, type, termIds)
     out.termIds = termIds
   }
-  if (Object.prototype.hasOwnProperty.call(candidate, 'parentId')) out.parentId = await validateParent(tx, type, entryId, candidate.parentId as string|null)
+  if (Object.prototype.hasOwnProperty.call(candidate, 'parentId')) {
+    const parentId = candidate.parentId as string | null
+    out.parentId = validation ? await validation.parent(type, entryId, parentId) : await validateParent(tx, type, entryId, parentId)
+  }
   if (Object.prototype.hasOwnProperty.call(candidate, 'menuOrder')) out.menuOrder = normalizeMenuOrder(type, candidate.menuOrder)
   if (Object.prototype.hasOwnProperty.call(candidate, 'templateKey')) out.templateKey = validateTemplate(type, candidate.templateKey as string|null, deps.templates)
   if (Object.prototype.hasOwnProperty.call(candidate, 'featuredMedia')) {
@@ -602,6 +615,56 @@ async function normalizeWrite(
     out.format = nullableString(candidate.format, 'format', 128)
   }
   return out as NormalizedWrite
+}
+
+async function authorizeAuthorTransfer(
+  before: ContentEntry,
+  normalized: NormalizedWrite,
+  principal: ContentPrincipal,
+  authors: ContentAuthorAuthority | undefined,
+): Promise<void> {
+  if (normalized.author === undefined || normalized.author === before.author) return
+  if (!authors) throw new ContentLifecycleError('capability-unavailable', 'author authority adapter is required', 'author')
+  await authors.assertTransfer(principal, before.author, normalized.author)
+}
+
+function proposedContentUpdate(
+  before: ContentEntry,
+  normalized: NormalizedWrite,
+  terms: TermRef[],
+  now: Date,
+  principal: ContentPrincipal,
+): ContentEntry {
+  return Object.freeze({
+    ...before,
+    ...(normalized.slug === undefined ? {} : { slug: normalized.slug }),
+    ...(normalized.title === undefined ? {} : { title: normalized.title }),
+    ...(normalized.body === undefined ? {} : { body: normalized.body }),
+    ...(normalized.excerpt === undefined ? {} : { excerpt: normalized.excerpt }),
+    ...(normalized.visibility === undefined ? {} : { visibility: normalized.visibility }),
+    ...(normalized.author === undefined ? {} : { author: normalized.author }),
+    terms,
+    ...(normalized.parentId === undefined ? {} : { parentId: normalized.parentId }),
+    ...(normalized.menuOrder === undefined ? {} : { menuOrder: normalized.menuOrder }),
+    ...(normalized.templateKey === undefined ? {} : { templateKey: normalized.templateKey }),
+    ...(normalized.featuredMedia === undefined ? {} : { featuredMedia: normalized.featuredMedia }),
+    ...(normalized.commentStatus === undefined ? {} : { commentStatus: normalized.commentStatus }),
+    ...(normalized.pingStatus === undefined ? {} : { pingStatus: normalized.pingStatus }),
+    ...(normalized.sticky === undefined ? {} : { sticky: normalized.sticky }),
+    ...(normalized.format === undefined ? {} : { format: normalized.format }),
+    updatedAt: now,
+    lastEditedBy: principal.id,
+  })
+}
+
+function updateContentSql(proposed: ContentEntry, expectedUpdatedAt: Date): SQL {
+  return sql`UPDATE content_entries SET
+    slug = ${proposed.slug}, title = ${proposed.title}, body = ${proposed.body}, visibility = ${proposed.visibility},
+    author = ${proposed.author}, parent_id = ${proposed.parentId}, menu_order = ${proposed.menuOrder}, template_key = ${proposed.templateKey},
+    excerpt = ${proposed.excerpt}, featured_media = ${proposed.featuredMedia === null ? null : JSON.stringify(proposed.featuredMedia)},
+    comment_status = ${proposed.commentStatus}, ping_status = ${proposed.pingStatus}, sticky = ${proposed.sticky}, format = ${proposed.format},
+    last_edited_by = ${proposed.lastEditedBy}, updated_at = ${proposed.updatedAt.toISOString()}
+    WHERE id = ${proposed.id} AND updated_at = ${expectedUpdatedAt.toISOString()} RETURNING id`
 }
 
 export async function createContentEntry(
@@ -678,10 +741,7 @@ export async function updateContentEntry(
   const { type, status } = await resolveExactTypeStatus(tx, before)
   authorizeContentAction({ principal, type, status, operation: 'edit', entry: before })
   const normalized = await normalizeWrite(tx, type, input.patch, deps, principal, 'update', id)
-  if (normalized.author !== undefined && normalized.author !== before.author) {
-    if (!deps.authors) throw new ContentLifecycleError('capability-unavailable', 'author authority adapter is required', 'author')
-    await deps.authors.assertTransfer(principal, before.author, normalized.author)
-  }
+  await authorizeAuthorTransfer(before, normalized, principal, deps.authors)
   const hash = await requestHash({ id, expectedUpdatedAt: expectedUpdatedAt.toISOString(), patch: normalized })
   const replay = await readReceipt(tx, operationId)
   if (replay) {
@@ -693,38 +753,14 @@ export async function updateContentEntry(
 
   const now = new Date()
   const termIds = normalized.termIds ?? before.terms.map((term) => term.id)
-  const proposed = Object.freeze({
-    ...before,
-    ...(normalized.slug === undefined ? {} : { slug: normalized.slug }),
-    ...(normalized.title === undefined ? {} : { title: normalized.title }),
-    ...(normalized.body === undefined ? {} : { body: normalized.body }),
-    ...(normalized.excerpt === undefined ? {} : { excerpt: normalized.excerpt }),
-    ...(normalized.visibility === undefined ? {} : { visibility: normalized.visibility }),
-    ...(normalized.author === undefined ? {} : { author: normalized.author }),
-    terms: normalized.termIds === undefined ? before.terms : await termRefsByIds(tx, normalized.termIds),
-    ...(normalized.parentId === undefined ? {} : { parentId: normalized.parentId }),
-    ...(normalized.menuOrder === undefined ? {} : { menuOrder: normalized.menuOrder }),
-    ...(normalized.templateKey === undefined ? {} : { templateKey: normalized.templateKey }),
-    ...(normalized.featuredMedia === undefined ? {} : { featuredMedia: normalized.featuredMedia }),
-    ...(normalized.commentStatus === undefined ? {} : { commentStatus: normalized.commentStatus }),
-    ...(normalized.pingStatus === undefined ? {} : { pingStatus: normalized.pingStatus }),
-    ...(normalized.sticky === undefined ? {} : { sticky: normalized.sticky }),
-    ...(normalized.format === undefined ? {} : { format: normalized.format }),
-    updatedAt: now,
-    lastEditedBy: principal.id,
-  }) satisfies ContentEntry
+  const terms = normalized.termIds === undefined ? before.terms : await termRefsByIds(tx, termIds)
+  const proposed = proposedContentUpdate(before, normalized, terms, now, principal)
   const ctx = mutationContext(operationId, principal, type, before, proposed)
   await runValidateHooks(deps.hooks, ctx)
   await runBeforeCommit(deps.hooks, ctx)
   if (type.supports.includes('revisions')) await snapshotRevision(tx, before, principal.id)
   try {
-    const updated = await tx.execute<{ id: string }>(sql`UPDATE content_entries SET
-      slug = ${proposed.slug}, title = ${proposed.title}, body = ${proposed.body}, visibility = ${proposed.visibility},
-      author = ${proposed.author}, parent_id = ${proposed.parentId}, menu_order = ${proposed.menuOrder}, template_key = ${proposed.templateKey},
-      excerpt = ${proposed.excerpt}, featured_media = ${proposed.featuredMedia === null ? null : JSON.stringify(proposed.featuredMedia)},
-      comment_status = ${proposed.commentStatus}, ping_status = ${proposed.pingStatus}, sticky = ${proposed.sticky}, format = ${proposed.format},
-      last_edited_by = ${principal.id}, updated_at = ${now.toISOString()}
-      WHERE id = ${id} AND updated_at = ${expectedUpdatedAt.toISOString()} RETURNING id`)
+    const updated = await tx.execute<{ id: string }>(updateContentSql(proposed, expectedUpdatedAt))
     if (updated.length !== 1) throw new ContentLifecycleError('stale-version', 'content changed during update')
   } catch (error) {
     if (isUniqueViolation(error)) throw new ContentLifecycleError('conflict', 'slug already exists for this content type', 'slug')
@@ -1087,6 +1123,206 @@ function d1DeleteSnapshots(ids: readonly string[]): SQL {
       WHERE et.entry_id = content_entries.id ORDER BY t.depth, t.name, t.id
     )))
   ) AS evidence FROM content_entries WHERE id IN (SELECT value FROM json_each(${boundedDeleteJson(ids)}))`
+}
+
+export interface ContentD1CommandInput {
+  readonly operationId: string
+  readonly expectedUpdatedAt: Date
+  readonly patch: ContentUpdatePatch
+}
+
+export interface ContentD1CommandDependencies extends Omit<ContentWriteDependencies, 'outbox'>, ContentD1PermanentDeleteDependencies {
+  /** Contribute a current-state guard for host-owned author, media, or role authority. */
+  prepareAuthority?(
+    db: Pick<D1Client, 'prepare'>,
+    context: ContentMutationContext,
+  ): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+}
+
+export interface ContentD1CommandResult {
+  readonly entry: ContentEntry
+  readonly revisionIds: readonly string[]
+  readonly replayed: boolean
+}
+
+function d1EvidenceMatches(query: SQL, evidence: readonly string[]): SQL {
+  const expected = sql`SELECT value AS evidence FROM json_each(${boundedDeleteJson(evidence)})`
+  return sql`NOT EXISTS (SELECT evidence FROM (${query}) EXCEPT ${expected})
+    AND NOT EXISTS (${expected} EXCEPT SELECT evidence FROM (${query}))`
+}
+
+function d1CommandPin(kind: 'type' | 'status', definition: ResolvedContentType | ResolvedContentStatus): D1DefinitionPin {
+  const { key, version, revision, canonicalHash, active } = definition
+  return { kind, key, version, revision, canonicalHash, active }
+}
+
+function d1CommandChecks(conditions: readonly SQL[]): SQL {
+  return sql`SELECT CASE WHEN ${sql.join(conditions.map((condition) => sql`(${condition})`), sql` AND `)}
+    THEN 1 ELSE json_extract('not-json', '$') END AS ok`
+}
+
+function d1ContentWriteValidation(db: D1DeleteDb): {
+  validation: ContentWriteValidation
+  termRefs: TermRef[]
+  checks: SQL[]
+} {
+  const checks: SQL[] = []
+  const termRefs: TermRef[] = []
+  return {
+    checks,
+    termRefs,
+    validation: {
+      async terms(type, ids) {
+        if (ids.length === 0) return
+        const query = sql`SELECT json_object('id', id, 'taxonomy', taxonomy, 'slug', slug, 'name', name,
+          'parentId', parent_id, 'depth', depth) AS evidence FROM content_terms
+          WHERE id IN (SELECT value FROM json_each(${boundedDeleteJson(ids)})) ORDER BY depth, name, id`
+        const rows = await db.execute<{ evidence: string }>(query)
+        const terms = rows.map((row) => Object.freeze(JSON.parse(row.evidence) as TermRef))
+        assertAvailableTerms(type, ids, terms)
+        termRefs.push(...terms)
+        checks.push(d1EvidenceMatches(query, rows.map((row) => row.evidence)))
+      },
+      async parent(type, entryId, parentId) {
+        if (parentId === null || parentId === undefined) return parentId
+        nonEmptyString(parentId, 'parentId', 256)
+        if (!type.hierarchical) throw new ContentLifecycleError('validation', 'flat content types cannot have parents', 'parentId')
+        const query = sql`WITH RECURSIVE path (id, parent, type, deleted) AS (
+          SELECT id, parent_id, type, deleted_at FROM content_entries WHERE id = ${parentId}
+          UNION
+          SELECT entry.id, entry.parent_id, entry.type, entry.deleted_at
+          FROM content_entries entry INNER JOIN path ON entry.id = path.parent LIMIT 502
+        ) SELECT json_array(id, parent, type, deleted) AS evidence FROM path`
+        const rows = await db.execute<{ evidence: string }>(query)
+        const nodes = new Map(rows.map(({ evidence }) => {
+          const [id, parent, nodeType, deleted] = JSON.parse(evidence) as [string, string | null, string, string | null]
+          return [id, { parent, type: nodeType, deleted }]
+        }))
+        const seen = new Set(entryId === undefined ? [] : [entryId])
+        let current: string | null = parentId
+        while (current !== null) {
+          if (seen.has(current) || seen.size > 500) throw new ContentHierarchyError('cycle', 'parent hierarchy is cyclic or exceeds the maximum depth')
+          seen.add(current)
+          const node = nodes.get(current)
+          if (!node || node.type !== type.key || node.deleted !== null) {
+            throw new ContentHierarchyError('invalid-parent', 'parent is unavailable or belongs to another active hierarchy')
+          }
+          current = node.parent
+        }
+        checks.push(d1EvidenceMatches(query, rows.map((row) => row.evidence)))
+        return parentId
+      },
+    },
+  }
+}
+
+/** Package-owned update for a host's native D1 batch. No mutation occurs during preparation. */
+export async function prepareContentCommandD1(
+  db: D1DeleteDb,
+  idInput: string,
+  input: ContentD1CommandInput,
+  principal: ContentPrincipal,
+  deps: ContentD1CommandDependencies,
+): Promise<D1PreparedContribution<ContentD1CommandResult>> {
+  const id = nonEmptyString(idInput, 'id', 256)
+  const operationId = nonEmptyString(input.operationId, 'operationId', 256)
+  const expected = exactDate(input.expectedUpdatedAt, 'expectedUpdatedAt')
+  if (typeof deps?.prepareEffects !== 'function') {
+    throw new ContentLifecycleError('capability-unavailable', 'D1 commands require host-owned prepared effects')
+  }
+  const snapshot = d1DeleteSnapshots([id])
+  const [row] = await db.execute<{ evidence: string }>(snapshot)
+  if (!row) throw new ContentLifecycleError('access-denied', 'content is unavailable')
+  const raw = JSON.parse(row.evidence) as EntryRow & { terms: TermRef[] }
+  const before = entryBase(raw, raw.terms)
+  const { type, status } = await resolveExactTypeStatus(db, before)
+  try {
+    authorizeContentAction({ principal, type, status, operation: 'edit', entry: before })
+  } catch {
+    throw new ContentLifecycleError('access-denied', 'content is unavailable')
+  }
+  const preparedDb = Object.freeze({ prepare: db.prepare.bind(db) })
+  const validation = d1ContentWriteValidation(db)
+  const normalized = await normalizeWrite(db, type, input.patch, deps, principal, 'update', id, validation.validation)
+  await authorizeAuthorTransfer(before, normalized, principal, deps.authors)
+  if ((normalized.author !== undefined || normalized.featuredMedia) && typeof deps.prepareAuthority !== 'function') {
+    throw new ContentLifecycleError('capability-unavailable', 'host authority must participate in the D1 batch')
+  }
+  const terms = normalized.termIds === undefined ? before.terms : validation.termRefs
+  const checks = [
+    d1EvidenceMatches(snapshot, [row.evidence]),
+    d1ContentDefinitionGuard([d1CommandPin('type', type), d1CommandPin('status', status)]),
+    ...validation.checks,
+  ]
+  const hash = await requestHash({ id, expectedUpdatedAt: expected.toISOString(), patch: normalized })
+  const [journal] = await db.execute<{ kind: string; state: string; payload: string }>(
+    sql`SELECT kind, state, payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`,
+  )
+  if (journal) {
+    const receipt = plainObject(parseJson(journal.payload))
+    if (receipt.principalScope !== principalScope(principal)) throw new ContentLifecycleError('access-denied', 'content is unavailable')
+    if (journal.kind !== 'content:d1-command' || journal.state !== 'committed' || receipt.requestHash !== hash) {
+      throw new ContentLifecycleError('operation-conflict', 'operation id was already used for a different command')
+    }
+    const result = plainObject(receipt.result)
+    if (result.id !== id || !Array.isArray(result.revisionIds)
+      || result.revisionIds.some((revisionId) => typeof revisionId !== 'string')) {
+      throw new ContentLifecycleError('integrity', 'command receipt is malformed')
+    }
+    checks.push(sql`EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId}
+      AND kind = 'content:d1-command' AND state = 'committed' AND payload = ${journal.payload})`)
+    const authority = await deps.prepareAuthority?.(preparedDb, mutationContext(operationId, principal, type, before, before))
+    return Object.freeze({
+      items: Object.freeze([db.prepare(d1CommandChecks(checks)), ...(authority ?? [])] as const),
+      result: Object.freeze({ entry: before, revisionIds: Object.freeze(result.revisionIds as string[]), replayed: true }),
+    })
+  }
+  if (before.updatedAt.getTime() !== expected.getTime()) throw new ContentLifecycleError('stale-version', 'content changed after caller read it')
+
+  const now = new Date(Math.max(Date.now(), expected.getTime() + 1))
+  const proposed = proposedContentUpdate(before, normalized, terms, now, principal)
+  const ctx = mutationContext(operationId, principal, type, before, proposed)
+  await runValidateHooks(deps.hooks, ctx)
+  await runBeforeCommit(deps.hooks, ctx)
+  checks.push(sql`NOT EXISTS (SELECT 1 FROM content_lifecycle_journal WHERE operation_id = ${operationId})`)
+  const authority = await deps.prepareAuthority?.(preparedDb, ctx)
+  const items: [D1BatchItem, ...D1BatchItem[]] = [db.prepare(d1CommandChecks(checks)), ...(authority ?? [])]
+  const revisionIds: string[] = []
+  if (type.supports.includes('revisions')) {
+    const revisionId = crypto.randomUUID()
+    revisionIds.push(revisionId)
+    items.push(db.prepare(sql`INSERT INTO content_revisions
+      (id, entry_id, title, body, slug, type, term_ids, snapshot, editor, created_at)
+      VALUES (${revisionId}, ${id}, ${before.title}, ${before.body}, ${before.slug}, ${before.type},
+        ${boundedDeleteJson(before.terms.map((term) => term.id))}, ${boundedDeleteJson(revisionSnapshot(before))},
+        ${principal.id}, ${now.toISOString()})`))
+  }
+  items.push(db.prepare(updateContentSql(proposed, expected)), db.prepare(d1AssertPreviousChanges()))
+  if (normalized.termIds !== undefined) {
+    items.push(
+      db.prepare(sql`DELETE FROM content_entry_terms WHERE entry_id = ${id}`),
+      db.prepare(sql`INSERT INTO content_entry_terms (entry_id, term_id)
+        SELECT ${id}, value FROM json_each(${boundedDeleteJson(normalized.termIds)})`),
+    )
+  }
+  const event = Object.freeze({
+    id: await eventId(operationId, 'written', id), version: 1 as const,
+    operationId, kind: 'written' as const, entryId: id, occurredAt: now,
+  })
+  const effects = await deps.prepareEffects(preparedDb, Object.freeze([event]))
+  if (!Array.isArray(effects) || effects.length === 0 || items.length + effects.length + 1 > MAX_D1_DELETE_BATCH_ITEMS) {
+    throw new ContentLifecycleError('validation', 'D1 command effects exceed the atomic batch limit or were empty', 'd1Statements')
+  }
+  items.push(...effects)
+  const receipt = boundedDeleteJson({ requestHash: hash, principalScope: principalScope(principal), result: { id, revisionIds } })
+  items.push(db.prepare(sql`INSERT INTO content_lifecycle_journal
+    (id, operation_id, kind, state, entry_id, payload, created_at, updated_at)
+    VALUES (${crypto.randomUUID()}, ${operationId}, 'content:d1-command', 'committed', ${id}, ${receipt},
+      ${now.toISOString()}, ${now.toISOString()})`))
+  return Object.freeze({
+    items: Object.freeze(items),
+    result: Object.freeze({ entry: proposed, revisionIds: Object.freeze(revisionIds), replayed: false }),
+  })
 }
 
 function matchingReparent(
