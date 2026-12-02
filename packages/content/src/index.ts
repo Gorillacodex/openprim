@@ -149,6 +149,11 @@ export {
   type ContentStatusChangeStrategy,
 } from './status.js'
 export {
+  prepareCreateContentTypeD1,
+  prepareCreateContentStatusD1,
+  type ContentDefinitionD1CreationDependencies,
+} from './definition-creation-d1.js'
+export {
   previewContentTypeChange,
   applyContentTypeChange,
   previewContentStatusChange,
