@@ -5,3 +5,4 @@
 3. Add native compatible preview and apply. Bind exact affected document membership and bytes, current policy and registry. Reuse the Block compatibility checks and verify the documents remain intact.
 4. Qualify PostgreSQL callbacks, typecheck and build. Connect the host's role and policy fences before mounting the routes.
 5. Add native deactivation under `reject` and `retainUnknown`. Verify strategy binding, historical pins and document preservation without a backup dependency.
+6. Share replacement validation and document mapping with the callback. Qualify native preview, replacement and corpus drift, exact replay, atomic current and reusable writes, and immutable historical pins. Recheck the original Block callback mapping.
