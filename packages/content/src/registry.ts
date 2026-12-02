@@ -367,7 +367,13 @@ export async function resolveContentTypes(
   db: ContentDefinitionExecutor,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<ResolvedContentType[]> {
-  const rows = await definitionRows(db, 'type')
+  return resolveTypeRows(await definitionRows(db, 'type'), opts)
+}
+
+async function resolveTypeRows(
+  rows: readonly DefinitionRow[],
+  opts: { codeTypes?: readonly CodeContentType[] },
+): Promise<ResolvedContentType[]> {
   const code = new Map((opts.codeTypes ?? []).map((definition) => [definition.key, defineContentType(definition)]))
   const dbRows = new Map(rows.map((row) => [row.key, row]))
   const resolved: ResolvedContentType[] = []
@@ -409,9 +415,11 @@ export async function resolveContentType(
   key: string,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<ResolvedContentType> {
-  const found = (await resolveContentTypes(db, opts)).find((definition) => definition.key === key)
-  if (!found) throw new ContentDefinitionError('definition-not-found', 'content type is not registered')
-  return found
+  const [type] = await resolveTypeRows(await definitionRows(db, 'type', key), {
+    codeTypes: opts.codeTypes?.filter(definition => definition.key === key),
+  })
+  if (!type || type.key !== key) throw new ContentDefinitionError('definition-not-found', 'content type is not registered')
+  return type
 }
 
 export interface DefinitionReceiptPayload {

@@ -159,6 +159,11 @@ export {
   type ContentStatusD1Dependencies,
 } from './definition-status-d1.js'
 export {
+  preparePreviewContentTypeChangeD1,
+  prepareApplyContentTypeChangeD1,
+  type ContentTypeD1Dependencies,
+} from './definition-type-d1.js'
+export {
   previewContentTypeChange,
   applyContentTypeChange,
   previewContentStatusChange,
@@ -173,6 +178,8 @@ export {
   type ContentStatusPreviewInput,
   type ContentStatusApplyInput,
   type ContentTypeChangeStrategy,
+  type ContentTypePreviewInput,
+  type ContentTypeApplyInput,
   type ContentDefinitionEvent,
   type ContentDefinitionAudit,
   type ContentDefinitionOutbox,
