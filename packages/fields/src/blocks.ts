@@ -1298,13 +1298,19 @@ interface NativeBlockChangePreview {
   readonly strategy: FieldBlockChangeStrategy
 }
 
-function assertNativeCompatibleBlockStrategy(strategy: FieldBlockChangeStrategy) {
-  if (strategy?.kind !== 'reject') throw new FieldsLifecycleError('capability-unavailable', 'native D1 compatible changes require the reject strategy')
-  if (Object.keys(strategy).length !== 1) throw new FieldsLifecycleError('validation', 'unknown compatible block strategy property')
+type NativeBlockStrategy = Extract<FieldBlockChangeStrategy, { kind: 'reject' | 'retainUnknown' }>
+
+function nativeBlockStrategy(strategy: FieldBlockChangeStrategy): NativeBlockStrategy {
+  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainUnknown') {
+    throw new FieldsLifecycleError('capability-unavailable', 'native D1 changes require the reject or retainUnknown strategy')
+  }
+  if (Object.keys(strategy).length !== 1) throw new FieldsLifecycleError('validation', 'unknown native block strategy property')
+  return Object.freeze({ kind: strategy.kind })
 }
 
 async function describeBlockEditD1(db: D1BlockReader, current: NonNullable<Awaited<ReturnType<typeof readCurrentBlockD1>>>,
-  proposed: FieldBlockDefinition, context: FieldsContext, code: readonly CodeFieldBlock[]) {
+  proposed: FieldBlockDefinition, context: FieldsContext, code: readonly CodeFieldBlock[],
+  intent: { deactivate: boolean; strategy: NativeBlockStrategy }) {
   const { key: blockKey } = proposed
   const [registry, immutable, canonicalHash] = await Promise.all([
     readBlockRegistryEvidenceD1(db), currentBlockVersionEvidenceD1(db, current.row), fieldsRequestHash(proposed),
@@ -1314,25 +1320,30 @@ async function describeBlockEditD1(db: D1BlockReader, current: NonNullable<Await
   const changed = canonicalHash !== current.row.canonicalHash
   const version = positiveInt(current.block.version + 1, 'nextVersion')
   const revision = positiveInt(immutable.revision + (changed ? 1 : 0), 'nextRevision')
-  const candidate: CurrentBlockRow = { ...current.row, version, currentRevision: revision, canonicalHash, definition: JSON.stringify(proposed) }
+  const candidate: CurrentBlockRow = { ...current.row, version, active: intent.deactivate ? 0 : current.row.active,
+    currentRevision: revision, canonicalHash, definition: JSON.stringify(proposed) }
   const [dependencies, corpus] = await Promise.all([
-    blockCandidateEvidenceD1(db, registry.rows, candidate, context, code), blockCorpusD1(db, blockKey, registry.rows),
+    intent.deactivate && !changed ? [] : blockCandidateEvidenceD1(db, registry.rows, candidate, context, code),
+    blockCorpusD1(db, blockKey, registry.rows),
   ])
   const registryHash = await fieldsRequestHash({ registry: registry.snapshot, immutable: immutable.snapshot,
     dependencies: dependencies.map(item => item.snapshot), code: [...code].sort((a, b) => a.key.localeCompare(b.key)) })
-  const incompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, { kind: 'reject' }, false, false)
+  const incompatibilities = blockChangeIncompatibilities(current.block, proposed, corpus, intent.strategy, intent.deactivate, false)
   return { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate }
 }
 
-/** Preview a definition-only compatible Block change against the native D1 corpus. */
+/** Preview a compatible Block change or deactivation against the native D1 corpus. */
 export async function previewFieldBlockChangeD1(db: D1BlockReader, context: FieldsContext, input: NativeBlockChangePreview,
   options: Pick<D1FieldBlockCreateInput, 'codeBlocks'> = {}): Promise<FieldBlockDefinitionImpact> {
   const blockKey = key(input.key, 'key')
   if (typeof input.expectedVersion !== 'number') throw new FieldsLifecycleError('validation', 'must be a positive safe integer', 'expectedVersion')
   const expectedVersion = positiveInt(input.expectedVersion, 'expectedVersion')
-  assertNativeCompatibleBlockStrategy(input.strategy)
-  if (!input.patch || input.deactivate || input.delete) throw new FieldsLifecycleError('capability-unavailable', 'native D1 compatible changes require a definition patch')
-  assertBlockDefinitionProperties(input.patch, 'patch')
+  const strategy = nativeBlockStrategy(input.strategy)
+  const deactivate = input.deactivate === true
+  if (input.delete || (!deactivate && (!input.patch || strategy.kind !== 'reject'))) {
+    throw new FieldsLifecycleError('capability-unavailable', 'native D1 Block changes require a compatible patch or deactivation')
+  }
+  if (input.patch !== undefined) assertBlockDefinitionProperties(input.patch, 'patch')
   const patch = { ...input.patch }
   await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(blockKey))
   const code = normalizeBlockCodeSources(options.codeBlocks, blockKey)
@@ -1340,27 +1351,35 @@ export async function previewFieldBlockChangeD1(db: D1BlockReader, context: Fiel
   if (!current) throw new FieldsLifecycleError('not-found', 'block definition is unavailable')
   if (current.block.version !== expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
   const proposed = normalizeDefinition({ ...current.block, ...patch, key: blockKey })
-  const { corpus, registryHash, incompatibilities } = await describeBlockEditD1(db, current, proposed, context, code)
+  const { corpus, registryHash, incompatibilities } = await describeBlockEditD1(db, current, proposed, context, code, { deactivate, strategy })
   const entityTypes = corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition']
   const { policyVersion: authorizationPolicyVersion } = await assertDefinitionMigration(context, entityTypes)
   const details = { blockKey, expectedVersion, authorizationPolicyVersion, documentCorpusVersion: corpus.version,
     documentCorpusHash: corpus.hash, affectedDocuments: corpus.entries.length, affectedDefinitionVersions: corpus.affectedDefinitionVersions,
     incompatibilities }
-  const token = await blockTokenEncode({ kind: 'field-block-compatible-d1', ...details, registryHash, entityTypes,
-    proposedDefinition: jsonValue(proposed, 'proposedDefinition') })
+  const payload: Record<string, FieldStorageValue> = {
+    kind: deactivate ? 'field-block-deactivation-d1' : 'field-block-compatible-d1',
+    ...details, registryHash, entityTypes, proposedDefinition: jsonValue(proposed, 'proposedDefinition'),
+  }
+  if (deactivate) payload.strategy = strategy
+  const token = await blockTokenEncode(payload)
   if (token.length > 128_065) throw new FieldsLifecycleError('validation', 'block impact token exceeds D1 preparation capacity')
   return Object.freeze({ token, ...details })
 }
 
-/** Prepare an authorized compatible Block definition change for a host-owned D1 batch. */
+/** Prepare an authorized compatible Block definition change or deactivation for a host-owned D1 batch. */
 export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: FieldsContext,
   input: { impactToken: string; operationId: string; strategy: FieldBlockChangeStrategy },
   options: Omit<D1FieldBlockCreateInput, 'operationId'>): Promise<D1PreparedContribution<ResolvedFieldBlock>> {
-  assertNativeCompatibleBlockStrategy(input.strategy)
+  const strategy = nativeBlockStrategy(input.strategy)
   const operationId = string(input.operationId, 'operationId', 256)
   const token = await blockTokenDecode(input.impactToken)
-  if (token.kind !== 'field-block-compatible-d1' || !Array.isArray(token.entityTypes) || !token.entityTypes.length ||
+  const deactivate = token.kind === 'field-block-deactivation-d1'
+  if ((!deactivate && token.kind !== 'field-block-compatible-d1') || !Array.isArray(token.entityTypes) || !token.entityTypes.length ||
       typeof token.expectedVersion !== 'number') throw new FieldsLifecycleError('validation', 'block impact token has wrong operation kind')
+  if (!strategyEqual(strategy, deactivate ? token.strategy : { kind: 'reject' })) {
+    throw new FieldsLifecycleError('operation-conflict', 'block strategy differs from preview')
+  }
   const blockKey = key(token.blockKey, 'blockKey')
   const proposed = parsedTokenDefinition(token.proposedDefinition, blockKey)
   if (!proposed) throw new FieldsLifecycleError('validation', 'block impact token has no proposed definition')
@@ -1370,7 +1389,7 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   const { policyVersion } = await assertDefinitionMigration(context, entityTypes)
   if (policyVersion !== token.authorizationPolicyVersion) throw new FieldsLifecycleError('corpus-drift', 'authorization policy changed since preview')
   const authority = await blockAuthorityD1(db, blockKey, options, { definition: proposed, entityTypes, policyVersion })
-  const requestHash = await fieldsRequestHash({ impactToken: input.impactToken, strategy: { kind: 'reject' } })
+  const requestHash = await fieldsRequestHash({ impactToken: input.impactToken, strategy })
   const command = { operationId, kind: 'fields:d1-apply-field-block-change' as const, requestHash, authorized, authority }
   const current = await readCurrentBlockD1(db, blockKey)
   if (!current) throw new FieldsLifecycleError('not-found', 'block definition is unavailable')
@@ -1379,7 +1398,7 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   if (current.block.version !== token.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
 
   const { registry, immutable, dependencies, corpus, registryHash, incompatibilities, changed, revision, candidate } =
-    await describeBlockEditD1(db, current, proposed, context, code)
+    await describeBlockEditD1(db, current, proposed, context, code, { deactivate, strategy })
   const scope = corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition']
   if (token.documentCorpusVersion !== corpus.version || token.documentCorpusHash !== corpus.hash || token.registryHash !== registryHash ||
       token.affectedDocuments !== corpus.entries.length || token.affectedDefinitionVersions !== corpus.affectedDefinitionVersions ||
@@ -1390,7 +1409,7 @@ export async function prepareApplyFieldBlockChangeD1(db: D1BlockDb, context: Fie
   const guard = prepareBlockEvidenceD1(db, sql`${registry.matches} AND ${noBlockDefinitionReceipt(operationId)}`)
   const evidence = [immutable, ...dependencies, ...corpus.evidence].map(({ matches }) => prepareBlockEvidenceD1(db, matches))
   const now = new Date().toISOString()
-  const update = db.prepare(sql`UPDATE field_block_definitions SET version = ${candidate.version}, current_revision = ${revision},
+  const update = db.prepare(sql`UPDATE field_block_definitions SET version = ${candidate.version}, active = ${candidate.active}, current_revision = ${revision},
     canonical_hash = ${candidate.canonicalHash}, definition = ${JSON.stringify(proposed)}, updated_at = ${now}
     WHERE key = ${blockKey} AND version = ${current.block.version}`)
   const wrote = db.prepare(d1AssertPreviousChanges(1))

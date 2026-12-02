@@ -216,4 +216,35 @@ describe('native compatible Block changes', () => {
     expect((await resolveFieldBlocks(db)).blocks.get(hero.key)).toMatchObject({ version: 1 })
     expect(await db.execute(sql`SELECT revision FROM field_block_definition_versions ORDER BY revision`)).toEqual([{ revision: 1 }])
   })
+
+  it('binds the deactivation strategy and retains current, reusable and historical references', async () => {
+    const db = await fixture()
+    await seedHero(db)
+    await seedBlockDocuments(db)
+    const deactivate = { key: hero.key, expectedVersion: 1, deactivate: true, strategy }
+    const rejected = await previewFieldBlockChangeD1(db, context, deactivate)
+    expect(rejected.incompatibilities).toEqual(['affected documents require an explicit retaining, mapping, or purge strategy'])
+    const rejectApply = { impactToken: rejected.token, strategy, operationId: 'reject-deactivate' }
+    await expect(prepareApplyFieldBlockChangeD1(db, context, rejectApply, options))
+      .rejects.toMatchObject({ code: 'validation', detail: expect.stringContaining('affected documents') })
+    const retain = { kind: 'retainUnknown' } as const
+    await expect(prepareApplyFieldBlockChangeD1(db, context, { ...rejectApply, strategy: retain }, options))
+      .rejects.toMatchObject({ code: 'operation-conflict' })
+
+    const impact = await previewFieldBlockChangeD1(db, context, { ...deactivate, strategy: retain })
+    expect(impact).toMatchObject({ affectedDocuments: 3, affectedDefinitionVersions: 1, incompatibilities: [] })
+    const apply = { impactToken: impact.token, operationId: 'retain-deactivated', strategy: retain }
+    const prepared = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+    await db.batch(prepared.items)
+    expect(prepared.result).toMatchObject({ key: hero.key, active: false, version: 2 })
+    const registry = await resolveFieldBlocks(db)
+    expect(registry.blocks.get(hero.key)).toEqual(prepared.result)
+    expect(await registry.definitions.resolve(hero.key, 1)).toMatchObject({ definition: hero })
+    expect(await db.execute(sql`SELECT document FROM field_block_documents WHERE entity_id = 'entry'`)).toEqual([{ document: blockContent() }])
+    expect(await db.execute(sql`SELECT document FROM field_reusable_blocks`)).toEqual([{ document: blockContent() }])
+    expect(await db.execute(sql`SELECT block_document FROM field_revisions`)).toEqual([{ block_document: blockContent() }])
+    const replay = await prepareApplyFieldBlockChangeD1(db, context, apply, options)
+    await db.batch(replay.items)
+    expect(replay.result).toEqual(prepared.result)
+  })
 })
