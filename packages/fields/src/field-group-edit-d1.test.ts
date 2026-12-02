@@ -6,18 +6,28 @@ import {
   applyFieldGroupChange,
   createFieldGroup,
   defineFinalFieldGroup,
+  exportFieldGroupBackup,
+  exportFieldGroupBackupD1,
+  fieldsBackupDestinationHash,
   prepareApplyFieldGroupChangeD1,
   prepareCreateFieldGroupD1,
+  prepareRestoreFieldGroupBackupD1,
+  previewFieldGroupBackupRestoreD1,
   previewFieldGroupChange,
   previewFieldGroupChangeD1,
   resolveFinalFieldGroups,
+  restoreFieldsBackup,
   type D1FieldGroupChangeDependencies,
+  type D1FieldGroupBackupRestoreInput,
+  type FieldsBackupSnapshot,
+  type FieldStorageValue,
   type FieldGroup,
   type FieldsContext,
 } from './index.js'
 import { fieldsMigrationSql, fieldsRecursiveEavForwardMigrationSql } from './migrate.js'
 import { startPg } from './pg-harness.js'
 import { fieldsRuntimeMigrationSql } from './revisions.js'
+import { fieldsRequestHash } from './definition-lifecycle.js'
 import { encodeFieldValueNodes } from './values.js'
 
 const stamp = '2026-08-23T06:00:00.000Z'
@@ -124,6 +134,123 @@ async function seedCorpus(db: { execute(query: ReturnType<typeof sql>): Promise<
 }
 
 describe('native compatible field-group edit', () => {
+  it('binds a complete field group backup to purge and restores native autosaves and historic pins', async () => {
+    const db = await d1Fixture()
+    const document = '{"version":1,"roots":[]}'
+    await db.execute(sql`UPDATE field_block_documents SET document=${document},definition_versions='{"group:profile":1}'`)
+    await db.execute(sql`UPDATE field_reusable_blocks SET document=${document},deleted_at=${stamp}`)
+    await db.execute(sql`INSERT INTO field_revisions (id,entity_type,entity_id,parent_revision_id,parent_autosave_id,kind,
+      retention_class,definition_versions,"values",created_at,created_by,source_version)
+      VALUES ('as-one','content','entry-a','parent-a','as-parent','autosave','recent','{"profile":1}',
+        '{"profile":{"title":"Draft"}}',${stamp},'editor','draft-v1')`)
+    await db.execute(sql`CREATE TABLE group_backups (id TEXT PRIMARY KEY, manifest TEXT NOT NULL, payload TEXT NOT NULL)`)
+    await db.execute(sql`CREATE TABLE group_effects (kind TEXT PRIMARY KEY)`)
+    const purge = { kind: 'purgeValues', backupId: 'backup-group-a' } as const
+    const impact = await previewFieldGroupChangeD1(db, group.key, 1, { active: false }, purge, context)
+    const payload = await exportFieldGroupBackupD1(db, group.key, context)
+    expect(payload.revisions?.map(row => row.kind).sort()).toEqual(['autosave', 'revision'])
+    const stored = JSON.stringify(payload)
+    const manifest = { id: purge.backupId, corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+      itemCounts: impact.affectedCounts, byteCount: new TextEncoder().encode(stored).byteLength, immutable: true as const,
+      scopeHash: await fieldsRequestHash({ definitionKind: 'group', definitionKey: group.key, strategy: purge,
+        authorizationPolicyVersion: impact.authorizationPolicyVersion, corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+        previewToken: impact.token, affectedCounts: impact.affectedCounts }),
+    }
+    await db.execute(sql`INSERT INTO group_backups VALUES (${manifest.id},${JSON.stringify(manifest)},${stored})`)
+    let refuseBackup = true
+    const purgeDeps: D1FieldGroupChangeDependencies = { ...deps, purgeEffects: {
+      async prepareBackup(prepare, check) {
+        expect(check.payload).toEqual(payload)
+        if (refuseBackup) return { manifest, items: [] }
+        return { manifest, items: [prepare.prepare(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM group_backups
+          WHERE id=${manifest.id} AND payload=${stored} AND manifest=${JSON.stringify(manifest)}) THEN 1 ELSE json_extract('backup changed','$') END`)] }
+      },
+      prepareAudit: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('purge-audit')`)],
+      prepareOutbox: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('purge-outbox')`)],
+    } }
+    const preparePurge = () => prepareApplyFieldGroupChangeD1(db, impact.token, purge, 'purge-group', context, purgeDeps)
+    await expect(preparePurge()).rejects.toMatchObject({ code: 'backup-invalid' })
+    refuseBackup = false
+    const pending = await preparePurge()
+    await expect(db.batch([...pending.items, db.prepare(sql`SELECT json_extract('late batch failure','$')`)])).rejects.toSatisfy(isD1BatchError)
+    expect(await db.execute(sql`SELECT * FROM group_effects`)).toEqual([])
+    await db.execute(sql`UPDATE field_revisions SET host_session_id='pending' WHERE id='as-one'`)
+    await expect(db.batch(pending.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE field_revisions SET host_session_id=NULL WHERE id='as-one'`)
+    await db.execute(sql`INSERT INTO field_block_documents (entity_type,entity_id,version,document,definition_versions,parent_revision_id,updated_by,updated_at)
+      VALUES ('content','outside',1,'{"version":1,"roots":[{"reusableId":"reusable-a"}]}','{}','parent-b','admin',${stamp})`)
+    await expect(db.batch(pending.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`DELETE FROM field_block_documents WHERE entity_id='outside'`)
+    await db.batch(pending.items)
+    const replayPurge = await preparePurge()
+    await db.batch(replayPurge.items)
+    expect(replayPurge.result).toEqual(pending.result)
+    expect(await db.execute(sql`SELECT * FROM field_value_nodes WHERE group_key='profile'`)).toEqual([])
+    expect(await db.execute(sql`SELECT id FROM field_revisions WHERE entity_id='entry-a'`)).toEqual([])
+
+    const restoreDeps: D1FieldGroupBackupRestoreInput = {
+      ...deps, operationId: 'restore-group',
+      async readBackup(reader, key, id) {
+        expect(key).toBe(group.key)
+        const [row] = await reader.execute<{ payload: string; manifest: string }>(sql`SELECT payload,manifest FROM group_backups WHERE id=${id}`)
+        if (!row) throw new Error('unavailable')
+        return { payload: JSON.parse(row.payload), manifest: JSON.parse(row.manifest) } as FieldsBackupSnapshot
+      },
+      prepareAudit: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('restore-audit')`)],
+      prepareOutbox: prepare => [prepare.prepare(sql`INSERT INTO group_effects VALUES ('restore-outbox')`)],
+    }
+    const restore = await previewFieldGroupBackupRestoreD1(db, group.key, purge.backupId, context, restoreDeps)
+    const prepareRestore = () => prepareRestoreFieldGroupBackupD1(db, group.key, purge.backupId,
+      restore.destinationCorpusHash, context, restoreDeps)
+    const recovered = await prepareRestore()
+    await expect(db.batch([...recovered.items, db.prepare(sql`SELECT json_extract('late batch failure','$')`)])).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE group_backups SET payload=${`${stored} `} WHERE id=${manifest.id}`)
+    await expect(db.batch(recovered.items)).rejects.toSatisfy(isD1BatchError)
+    await db.execute(sql`UPDATE group_backups SET payload=${stored} WHERE id=${manifest.id}`)
+    await db.batch(recovered.items)
+    const replayRestore = await prepareRestore()
+    await db.batch(replayRestore.items)
+    expect(replayRestore.result).toEqual(recovered.result)
+    expect(await db.execute(sql`SELECT current_revision,active FROM field_group_definitions WHERE key='profile'`))
+      .toEqual([{ current_revision: 3, active: 1 }])
+    expect(await db.execute(sql`SELECT DISTINCT definition_revision FROM field_value_nodes WHERE group_key='profile'`))
+      .toEqual([{ definition_revision: 1 }])
+    expect(await db.execute(sql`SELECT parent_autosave_id,retention_class,created_by FROM field_revisions WHERE id='as-one'`))
+      .toEqual([{ parent_autosave_id: 'as-parent', retention_class: 'recent', created_by: 'editor' }])
+    expect(await db.execute(sql`SELECT deleted_at FROM field_reusable_blocks WHERE id='reusable-a'`)).toEqual([{ deleted_at: stamp }])
+    expect(await db.execute(sql`SELECT kind FROM group_effects ORDER BY kind`)).toHaveLength(4)
+  })
+
+  it('restores complete group backups through the existing PostgreSQL callback', async () => {
+    const db = await postgresFixture()
+    const document = '{"version":1,"roots":[]}'
+    await db.execute(sql`UPDATE field_block_documents SET document=${document},definition_versions='{"group:profile":1}'`)
+    await db.execute(sql`UPDATE field_reusable_blocks SET document=${document},deleted_at=${stamp}`)
+    const autosave = crypto.randomUUID()
+    await db.execute(sql`INSERT INTO field_revisions (id,entity_type,entity_id,parent_revision_id,parent_autosave_id,kind,
+      retention_class,definition_versions,"values",created_at,created_by,source_version)
+      VALUES (${autosave},'content','entry-a','parent-a','as-parent','autosave','recent','{"profile":1}',
+        '{"profile":{"title":"Draft"}}',${stamp},'editor','draft-v1')`)
+    const purge = { kind: 'purgeValues', backupId: 'backup-group-pg' } as const
+    const impact = await previewFieldGroupChange(db, group.key, 1, { active: false }, purge, context)
+    const payload = await exportFieldGroupBackup(db, group.key, context)
+    const manifest = { id: purge.backupId, corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+      itemCounts: impact.affectedCounts, byteCount: new TextEncoder().encode(JSON.stringify(payload)).byteLength, immutable: true as const,
+      scopeHash: await fieldsRequestHash({ definitionKind: 'group', definitionKey: group.key, strategy: purge,
+        authorizationPolicyVersion: impact.authorizationPolicyVersion, corpusVersion: impact.valueCorpusVersion, corpusHash: impact.valueCorpusHash,
+        previewToken: impact.token, affectedCounts: impact.affectedCounts }),
+    }
+    const backups = { verify: async () => manifest, read: async () => ({ manifest, payload: payload as unknown as FieldStorageValue }) }
+    const effects = { audit: { record: async () => undefined }, outbox: { enqueue: async () => undefined } }
+    await db.transaction(tx => applyFieldGroupChange(tx, impact.token, purge, 'pg-purge', context, { backups, effects }))
+    const destination = await fieldsBackupDestinationHash(db, payload)
+    await db.transaction(tx => restoreFieldsBackup(tx, manifest, destination, 'pg-restore', context, effects, backups))
+    await db.transaction(async tx => {
+      expect(await tx.execute(sql`SELECT DISTINCT definition_revision FROM field_value_nodes WHERE group_key='profile'`)).toEqual([{ definition_revision: 1 }])
+      expect(await tx.execute(sql`SELECT parent_autosave_id,retention_class FROM field_revisions WHERE id=${autosave}`))
+        .toEqual([{ parent_autosave_id: 'as-parent', retention_class: 'recent' }])
+    })
+  })
   it('matches callback behavior and preserves existing node, history, and document rows', async () => {
     const db = await d1Fixture()
     const pg = await postgresFixture()

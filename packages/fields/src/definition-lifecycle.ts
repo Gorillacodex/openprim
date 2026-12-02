@@ -324,6 +324,13 @@ interface GroupRevisionCorpusRow extends Record<string, unknown> {
   definitionVersions: unknown
   values: unknown
   blockDocument: unknown | null
+  parentRevisionId?: string
+  parentAutosaveId?: string | null
+  kind?: string
+  retentionClass?: string | null
+  createdAt?: string
+  createdBy?: string
+  sourceVersion?: string
 }
 interface GroupDocumentCorpusRow extends Record<string, unknown> {
   section: 'current' | 'reusable'
@@ -333,8 +340,10 @@ interface GroupDocumentCorpusRow extends Record<string, unknown> {
   version: number | string
   document: unknown
   definitionVersions: unknown
+  parentRevisionId?: string
+  deletedAt?: string | null
 }
-interface GroupCorpus {
+export interface GroupCorpus {
   readonly version: string
   readonly hash: string
   readonly nodes: readonly GroupNodeCorpusRow[]
@@ -437,30 +446,41 @@ function objectMentionsGroup(value: unknown, groupKey: string): boolean {
   }
   return visit(parsed)
 }
-function d1GroupReference(document: SQL, pinKey: string, groupKey: string): SQL {
+function d1GroupReference(document: SQL, groupKey: string): SQL {
   return sql`WHERE EXISTS (SELECT 1 FROM json_each(definition_versions) AS pin
-    WHERE typeof(pin.key) = 'text' AND pin.key = ${pinKey})
+    WHERE typeof(pin.key) = 'text' AND pin.key IN (${groupKey}, ${`group:${groupKey}`}))
     OR EXISTS (SELECT 1 FROM json_tree(${document}) AS node
       WHERE node.key = 'groupKey' AND node.type = 'text' AND node.atom = ${groupKey})`
 }
 
-async function groupCorpus(db: FieldsLifecycleReader, groupKey: string, d1 = false): Promise<GroupCorpus> {
-  const nodes = await lifecycleExecute<GroupNodeCorpusRow>(db, sql`SELECT node_id AS "nodeId",entity_type AS "entityType",entity_id AS "entityId",group_key AS "groupKey",definition_revision AS "definitionRevision",field_key AS "fieldKey",path,parent_node_id AS "parentNodeId",row_id AS "rowId",layout_key AS "layoutKey",node_kind AS "nodeKind",ordinal,is_null AS "isNull",value_text AS "valueText",value_number AS "valueNumber",value_boolean AS "valueBoolean",value_date_time AS "valueDateTime",value_ref AS "valueRef",value_json AS "valueJson" FROM field_value_nodes WHERE group_key=${groupKey} ORDER BY entity_type,entity_id,path`)
-  const revisionReferences = d1 ? d1GroupReference(sql`block_document`, groupKey, groupKey) : sql.empty()
-  const documentReferences = d1 ? d1GroupReference(sql`document`, `group:${groupKey}`, groupKey) : sql.empty()
-  const revisionRows = await lifecycleExecute<GroupRevisionCorpusRow>(db, sql`SELECT id,entity_type AS "entityType",entity_id AS "entityId",definition_versions AS "definitionVersions","values" AS "values",block_document AS "blockDocument" FROM field_revisions ${revisionReferences} ORDER BY entity_type,entity_id,id`)
+async function groupCorpus(db: FieldsLifecycleReader, groupKey: string, d1 = false, complete = false): Promise<GroupCorpus> {
+  const audit = complete ? sql`,host_session_id AS "hostSessionId"` : sql.empty()
+  const nodes = await lifecycleExecute<GroupNodeCorpusRow>(db, sql`SELECT node_id AS "nodeId",entity_type AS "entityType",entity_id AS "entityId",group_key AS "groupKey",definition_revision AS "definitionRevision",field_key AS "fieldKey",path,parent_node_id AS "parentNodeId",row_id AS "rowId",layout_key AS "layoutKey",node_kind AS "nodeKind",ordinal,is_null AS "isNull",value_text AS "valueText",value_number AS "valueNumber",value_boolean AS "valueBoolean",value_date_time AS "valueDateTime",value_ref AS "valueRef",value_json AS "valueJson" ${audit} FROM field_value_nodes WHERE group_key=${groupKey} ORDER BY entity_type,entity_id,path`)
+  const revisionReferences = d1 ? d1GroupReference(sql`block_document`, groupKey) : sql.empty()
+  const documentReferences = d1 ? d1GroupReference(sql`document`, groupKey) : sql.empty()
+  const history = complete ? sql`, parent_revision_id AS "parentRevisionId", parent_autosave_id AS "parentAutosaveId", kind,
+    retention_class AS "retentionClass", CAST(created_at AS TEXT) AS "createdAt", created_by AS "createdBy", source_version AS "sourceVersion"` : sql.empty()
+  const revisionRows = await lifecycleExecute<GroupRevisionCorpusRow>(db, sql`SELECT id,entity_type AS "entityType",entity_id AS "entityId",definition_versions AS "definitionVersions","values" AS "values",block_document AS "blockDocument" ${audit} ${history} FROM field_revisions ${revisionReferences} ORDER BY entity_type,entity_id,id`)
   const revisions = revisionRows.filter((row) => {
     const versions = lifecycleRecord(row.definitionVersions, 'revision definitionVersions')
-    return Object.prototype.hasOwnProperty.call(versions, groupKey) || objectMentionsGroup(row.blockDocument, groupKey)
+    return Object.hasOwn(versions, groupKey) || Object.hasOwn(versions, `group:${groupKey}`) || objectMentionsGroup(row.blockDocument, groupKey)
   })
-  const currentDocuments = await lifecycleExecute<Record<string, unknown>>(db, sql`SELECT entity_type AS "entityType",entity_id AS "entityId",version,document,definition_versions AS "definitionVersions" FROM field_block_documents ${documentReferences} ORDER BY entity_type,entity_id`)
-  const reusableDocuments = await lifecycleExecute<Record<string, unknown>>(db, sql`SELECT id,version,document,definition_versions AS "definitionVersions" FROM field_reusable_blocks ${documentReferences} ORDER BY id`)
+  const parent = complete ? sql`, parent_revision_id AS "parentRevisionId"` : sql.empty()
+  const deletion = complete ? sql`, CAST(deleted_at AS TEXT) AS "deletedAt"` : sql.empty()
+  const currentDocuments = await lifecycleExecute<Record<string, unknown>>(db, sql`SELECT entity_type AS "entityType",entity_id AS "entityId",version,document,definition_versions AS "definitionVersions" ${audit} ${parent} FROM field_block_documents ${documentReferences} ORDER BY entity_type,entity_id`)
+  const reusableDocuments = await lifecycleExecute<Record<string, unknown>>(db, sql`SELECT id,version,document,definition_versions AS "definitionVersions" ${audit} ${deletion} FROM field_reusable_blocks ${documentReferences} ORDER BY id`)
   const documents: GroupDocumentCorpusRow[] = []
-  for (const row of currentDocuments) if (objectMentionsGroup(row.document, groupKey) || Object.prototype.hasOwnProperty.call(lifecycleRecord(row.definitionVersions, 'block definitionVersions'), `group:${groupKey}`)) {
-    documents.push({ section: 'current', identity: `${String(row.entityType)}:${String(row.entityId)}`, entityType: String(row.entityType), entityId: String(row.entityId), version: row.version as string | number, document: lifecycleJson(row.document, 'block document'), definitionVersions: lifecycleJson(row.definitionVersions, 'block definitionVersions') })
+  const mentions = (row: Record<string, unknown>) => {
+    const pins = lifecycleRecord(row.definitionVersions, 'block definitionVersions')
+    return Object.hasOwn(pins, groupKey) || Object.hasOwn(pins, `group:${groupKey}`) || objectMentionsGroup(row.document, groupKey)
   }
-  for (const row of reusableDocuments) if (objectMentionsGroup(row.document, groupKey) || Object.prototype.hasOwnProperty.call(lifecycleRecord(row.definitionVersions, 'reusable definitionVersions'), `group:${groupKey}`)) {
-    documents.push({ section: 'reusable', identity: String(row.id), entityType: 'reusableBlock', entityId: null, version: row.version as string | number, document: lifecycleJson(row.document, 'reusable document'), definitionVersions: lifecycleJson(row.definitionVersions, 'reusable definitionVersions') })
+  for (const row of currentDocuments) if (mentions(row)) {
+    documents.push({ section: 'current', identity: `${String(row.entityType)}:${String(row.entityId)}`, entityType: String(row.entityType), entityId: String(row.entityId), version: row.version as string | number, document: lifecycleJson(row.document, 'block document'), definitionVersions: lifecycleJson(row.definitionVersions, 'block definitionVersions'),
+      ...(complete ? { parentRevisionId: String(row.parentRevisionId), hostSessionId: row.hostSessionId } : {}) })
+  }
+  for (const row of reusableDocuments) if (mentions(row)) {
+    documents.push({ section: 'reusable', identity: String(row.id), entityType: 'reusableBlock', entityId: null, version: row.version as string | number, document: lifecycleJson(row.document, 'reusable document'), definitionVersions: lifecycleJson(row.definitionVersions, 'reusable definitionVersions'),
+      ...(complete ? { deletedAt: row.deletedAt === null ? null : String(row.deletedAt), hostSessionId: row.hostSessionId } : {}) })
   }
   documents.sort((a,b)=>a.section.localeCompare(b.section)||a.identity.localeCompare(b.identity))
   const entityTypes = new Set<string>(nodes.map((row)=>row.entityType))
@@ -741,8 +761,9 @@ async function previewGroupChange(
     throw new FieldsLifecycleError('validation', 'field-group patch must be an object', 'patch')
   }
   const next=normalizeSubmittedFieldGroup({...codeGroupDefinition(current),...patch,key:groupKey,active:strategy.kind==='deactivate'?false:(patch.active??current.active)})
-  const corpus=await groupCorpus(db,groupKey,d1)
+  const corpus=await groupCorpus(db,groupKey,d1,strategy.kind==='purgeValues')
   const migration=await assertDefinitionMigration(context,corpus.entityTypes.length?corpus.entityTypes:['fields-definition'])
+  if (d1 && strategy.kind === 'purgeValues') await assertD1GroupPurgeSafety(db, groupKey, corpus)
   const incompatibilities=await groupIncompatibilities(current,next,corpus)
   if (strategy.kind === 'migrateValues') {
     if (d1) await assertD1GroupMigrationCorpus(db, groupKey)
@@ -778,11 +799,12 @@ export function previewFieldGroupChange(
 }
 
 export type D1FieldGroupRetentionStrategy = Extract<FieldGroupChangeStrategy, { kind: 'reject' | 'retainValues' | 'deactivate' }>
-export type D1FieldGroupChangeStrategy = D1FieldGroupRetentionStrategy | GroupMigrationStrategy
+type FieldGroupPurgeStrategy = Extract<FieldGroupChangeStrategy, { kind: 'purgeValues' }>
+export type D1FieldGroupChangeStrategy = D1FieldGroupRetentionStrategy | GroupMigrationStrategy | FieldGroupPurgeStrategy
 
 function assertD1FieldGroupChangeStrategy(strategy: D1FieldGroupChangeStrategy): void {
-  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainValues' && strategy?.kind !== 'deactivate' && strategy?.kind !== 'migrateValues') {
-    throw new FieldsLifecycleError('capability-unavailable', 'this D1 field-group change requires retention or value mapping')
+  if (strategy?.kind !== 'reject' && strategy?.kind !== 'retainValues' && strategy?.kind !== 'deactivate' && strategy?.kind !== 'migrateValues' && strategy?.kind !== 'purgeValues') {
+    throw new FieldsLifecycleError('capability-unavailable', 'unknown D1 field-group change strategy')
   }
 }
 
@@ -1028,7 +1050,7 @@ async function planFieldGroupChange(
   if(!row)throw new FieldsLifecycleError('not-found','field-group definition is unavailable')
   const current=resolvedFinalGroup(row)
   if(Number(token.expectedVersion)!==current.version)throw new FieldsLifecycleError('stale-version','field-group version changed')
-  const corpus=await groupCorpus(db,groupKey,d1BeforeRead !== undefined)
+  const corpus=await groupCorpus(db,groupKey,d1BeforeRead !== undefined,strategy.kind==='purgeValues')
   if(token.valueCorpusVersion!==corpus.version||token.valueCorpusHash!==corpus.hash||!groupCountsEqual(corpus.counts,token.affectedCounts))throw new FieldsLifecycleError('corpus-drift','field-group value corpus changed since preview')
   if(JSON.stringify([...corpus.entityTypes].sort())!==JSON.stringify([...entityTypes].sort()))throw new FieldsLifecycleError('corpus-drift','field-group authorization scope changed since preview')
   const next=parseTokenGroupDefinition(token.nextDefinition,groupKey)
@@ -1125,6 +1147,12 @@ export interface D1FieldGroupChangeDependencies extends FieldGroupChangeSources 
     prepareAudit(db: Pick<D1Client, 'prepare'>, event: FieldsGroupMigrationEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
     prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsGroupMigrationEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
   }
+  readonly purgeEffects?: {
+    prepareBackup(db: Pick<D1Client, 'prepare'>, input: FieldsBackupVerificationInput & { readonly groupKey: string; readonly payload: FieldsBackupPayload }):
+      Promise<{ readonly manifest: FieldsBackupManifest; readonly items: readonly D1BatchItem[] }>
+    prepareAudit(db: Pick<D1Client, 'prepare'>, event: FieldsDestructiveEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+    prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsDestructiveEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
+  }
 }
 
 const groupD1Dialect = new SQLiteSyncDialect()
@@ -1218,6 +1246,113 @@ async function assertD1GroupMigrationCorpus(reader: FieldsLifecycleReader, group
   if (!lifecycleBool(state?.safe)) throw new FieldsLifecycleError('corpus-drift', 'field-group migration has staged participants or foreign child nodes')
 }
 
+const maximumGroupBackupBytes = 900_000
+
+async function projectCompleteGroupBackup(db: FieldsLifecycleReader, group: ResolvedFinalFieldGroup, corpus: GroupCorpus, context: FieldsContext) {
+  const { projectFieldGroupBackup } = await import('./export.js')
+  try {
+    return await projectFieldGroupBackup(db, codeGroupDefinition(group), group.revision, corpus, context)
+  } catch (error) {
+    if (error instanceof FieldsLifecycleError) throw error
+    throw new FieldsLifecycleError('backup-invalid', 'field group corpus cannot be backed up completely')
+  }
+}
+
+async function exportGroupBackup(db: FieldsLifecycleReader, key: string, context: FieldsContext, d1: boolean) {
+  const groupKey = normalizedGroupKey(key)
+  await assertFieldsAuthorized(context, 'manageDefinitions', groupDefinitionRef(groupKey))
+  const row = await finalGroupRow(db, groupKey)
+  if (!row || row.origin === 'code') throw new FieldsLifecycleError('not-found', 'field group backup is unavailable')
+  const corpus = await groupCorpus(db, groupKey, d1, true)
+  await assertDefinitionMigration(context, corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition'])
+  if (d1) await assertD1GroupPurgeSafety(db, groupKey, corpus)
+  else {
+    const imported = [...new Set([...corpus.nodes, ...corpus.documents, ...corpus.revisions].flatMap(row =>
+      typeof row.hostSessionId === 'string' ? [row.hostSessionId] : []))]
+    if (imported.length) {
+      const rows = await lifecycleExecute(db, sql`SELECT host_session_id FROM fields_import_journal WHERE state='published'
+        AND host_session_id IN (${sql.join(imported.map(id => sql`${id}`), sql`, `)})`)
+      if (rows.length !== imported.length) throw new FieldsLifecycleError('corpus-drift', 'field group backup has unpublished import data')
+    }
+  }
+  const payload = await projectCompleteGroupBackup(db, resolvedFinalGroup(row), corpus, context)
+  if (d1 && groupD1Encoder.encode(JSON.stringify(payload)).byteLength > maximumGroupBackupBytes) {
+    throw new FieldsLifecycleError('capability-unavailable', 'field group backup exceeds D1 capacity')
+  }
+  return payload
+}
+
+/** Project a complete Field group backup within the adopter's PostgreSQL snapshot. */
+export function exportFieldGroupBackup(db: FieldsLifecycleReader, key: string, context: FieldsContext): Promise<FieldsBackupPayload> {
+  return exportGroupBackup(db, key, context, false)
+}
+
+/** Project a complete Field group backup for a host-verified native D1 read snapshot. */
+export function exportFieldGroupBackupD1(db: Pick<D1Client, 'execute'>, key: string, context: FieldsContext): Promise<FieldsBackupPayload> {
+  return exportGroupBackup(db, key, context, true)
+}
+
+function groupPurgeTargets(corpus: GroupCorpus) {
+  return {
+    history: JSON.stringify(corpus.revisions.map(row => row.id)),
+    current: JSON.stringify(corpus.documents.filter(row => row.section === 'current').map(row => [row.entityType, row.entityId])),
+    reusable: JSON.stringify(corpus.documents.filter(row => row.section === 'reusable').map(row => row.identity)),
+  }
+}
+
+function backupIds(data: string) { return sql`(SELECT value FROM json_each(${data}))` }
+function backupRefs(data: string) {
+  return sql`(SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(${data}))`
+}
+
+async function assertD1GroupPurgeSafety(db: FieldsLifecycleReader, key: string, corpus: GroupCorpus) {
+  await assertD1GroupMigrationCorpus(db, key)
+  const target = groupPurgeTargets(corpus)
+  const references = (document: SQL) => sql`EXISTS (SELECT 1 FROM json_tree(${document}) j
+    WHERE j.key='reusableId' AND j.atom IN ${backupIds(target.reusable)})`
+  const [state] = await lifecycleExecute(db, sql`SELECT
+    NOT EXISTS (SELECT 1 FROM field_revisions r WHERE r.id IN ${backupIds(target.history)} AND r.host_session_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=r.host_session_id AND j.state='published')) AND
+    NOT EXISTS (SELECT 1 FROM field_block_documents b WHERE (b.entity_type,b.entity_id) NOT IN ${backupRefs(target.current)} AND ${references(sql`b.document`)}) AND
+    NOT EXISTS (SELECT 1 FROM field_reusable_blocks b WHERE b.id NOT IN ${backupIds(target.reusable)} AND ${references(sql`b.document`)}) AND
+    NOT EXISTS (SELECT 1 FROM field_revisions r WHERE r.id NOT IN ${backupIds(target.history)} AND ${references(sql`r.block_document`)}) AS safe`)
+  if (!lifecycleBool(state?.safe)) throw new FieldsLifecycleError('corpus-drift', 'field group purge has staged history or external reusable references')
+}
+
+async function prepareFieldGroupPurge(db: Pick<D1Client, 'prepare'>, reader: FieldsLifecycleReader, plan: NewFieldGroupChange,
+  strategy: FieldGroupPurgeStrategy, impactToken: string, operationId: string, context: FieldsContext,
+  deps: D1FieldGroupChangeDependencies['purgeEffects']) {
+  if (!deps) throw new FieldsLifecycleError('backup-invalid', 'field group purge requires prepared backup evidence')
+  const { groupKey, current, corpus, migration, authorized } = plan
+  await assertD1GroupPurgeSafety(reader, groupKey, corpus)
+  const payload = await projectCompleteGroupBackup(reader, current, corpus, context)
+  const byteCount = groupD1Encoder.encode(JSON.stringify(payload)).byteLength
+  if (byteCount > maximumGroupBackupBytes) throw new FieldsLifecycleError('capability-unavailable', 'field group backup exceeds D1 capacity')
+  const restorativeWrites = await groupRestoreDataD1(reader, payload, context, authorized.principal.id)
+  for (const write of restorativeWrites) assertGroupD1StatementBounds(write)
+  const scope = { definitionKind: 'group' as const, definitionKey: groupKey, strategy: freezeStorage(strategy, 'strategy'),
+    authorizationPolicyVersion: migration.policyVersion, corpusVersion: corpus.version, corpusHash: corpus.hash,
+    previewToken: impactToken, affectedCounts: corpus.counts }
+  const verification = { groupKey, backupId: strategy.backupId, expectedScopeHash: await fieldsRequestHash(scope),
+    corpusVersion: corpus.version, corpusHash: corpus.hash, counts: corpus.counts, payload }
+  const prepared = await deps.prepareBackup(db, verification)
+  const backup = verifyFieldsBackupManifest(verification, prepared?.manifest)
+  if (backup.byteCount !== byteCount || !Array.isArray(prepared.items) || prepared.items.length === 0) {
+    throw new FieldsLifecycleError('backup-invalid', 'field group backup bytes or witness are incomplete')
+  }
+  const event = Object.freeze({ ...scope, operationId, principalId: authorized.principal.id, backup })
+  const [audit, outbox] = await Promise.all([deps.prepareAudit(db, event), deps.prepareOutbox(db, event)])
+  if (!Array.isArray(audit) || !audit.length || !Array.isArray(outbox) || !outbox.length) {
+    throw new FieldsLifecycleError('capability-unavailable', 'field group purge requires prepared audit and outbox')
+  }
+  const target = groupPurgeTargets(corpus)
+  return [...prepared.items,
+    db.prepare(sql`DELETE FROM field_value_nodes WHERE group_key=${groupKey}`),
+    db.prepare(sql`DELETE FROM field_revisions WHERE id IN ${backupIds(target.history)}`),
+    db.prepare(sql`DELETE FROM field_block_documents WHERE (entity_type,entity_id) IN ${backupRefs(target.current)}`),
+    db.prepare(sql`DELETE FROM field_reusable_blocks WHERE id IN ${backupIds(target.reusable)}`), ...audit, ...outbox]
+}
+
 function groupMigrationWritesD1(groupKey: string, changes: Awaited<ReturnType<typeof planGroupValueMigration>>): readonly SQL[] {
   const now = new Date().toISOString()
   const rows = changes.rows.map(row => {
@@ -1255,10 +1390,19 @@ export async function prepareApplyFieldGroupChangeD1(
     },
   })
   const guards: D1BatchItem[] = []
-  const reader: FieldsLifecycleReader = {
-    async execute(statement) {
-      const rows = await db.execute(statement)
+  const observations = new Map<string, readonly Record<string, unknown>[]>()
+  const reader: Pick<D1Client, 'execute'> = {
+    async execute<Row extends Record<string, unknown>>(statement: SQLWrapper): Promise<readonly Row[]> {
+      const query = groupD1Dialect.sqlToQuery(statement.getSQL())
+      const identity = JSON.stringify([query.sql, query.params])
+      const observed = observations.get(identity)
+      if (observed) return observed as readonly Row[]
+      if ((strategy.kind === 'migrateValues' || strategy.kind === 'purgeValues') && guards.length >= 24) {
+        throw new FieldsLifecycleError('capability-unavailable', 'field group change exceeds the D1 query limit')
+      }
+      const rows = await db.execute<Row>(statement)
       guards.push(preparation.prepare(exactGroupRows(statement, rows)))
+      observations.set(identity, rows)
       return rows
     },
   }
@@ -1287,6 +1431,10 @@ export async function prepareApplyFieldGroupChangeD1(
     changes = groupMigrationWritesD1(plan.groupKey, await planGroupValueMigration(reader, plan.current, plan.next, plan.nextRevision,
       plan.corpus, plan.strategy, plan.incompatibilities, context))
   }
+  if (!plan.replay && plan.strategy.kind === 'purgeValues') {
+    effects = await prepareFieldGroupPurge(Object.freeze({ prepare: preparation.prepare }), reader, plan, plan.strategy,
+      impactToken, operationId, context, dependencies.purgeEffects)
+  }
   const [first, ...remaining] = guards
   if (!first) throw new FieldsLifecycleError('integrity', 'field-group edit evidence is unavailable')
   const items: [D1BatchItem, ...D1BatchItem[]] = [first, ...authority, ...remaining]
@@ -1298,7 +1446,7 @@ export async function prepareApplyFieldGroupChangeD1(
     items.push(preparation.prepare(groupChangeCurrentWrite(plan)), preparation.prepare(d1AssertPreviousChanges()),
       preparation.prepare(fieldsReceiptWrite(groupChangeReceipt(operationId, plan))))
   }
-  if (items.length + (strategy.kind === 'migrateValues' ? guards.length : 0) > 50) {
+  if (items.length + (strategy.kind === 'migrateValues' || strategy.kind === 'purgeValues' ? guards.length : 0) > 50) {
     throw new FieldsLifecycleError('validation', 'field-group edit exceeds the D1 query limit', 'd1Statements')
   }
   return Object.freeze({ items: Object.freeze(items), result: plan.result })
@@ -1849,7 +1997,7 @@ export async function applyFieldsCodeReconciliation(
   return next
 }
 
-export interface FieldsBackupGroupDefinitionSnapshot { readonly key: string; readonly definition: FieldGroup }
+export interface FieldsBackupGroupDefinitionSnapshot { readonly key: string; readonly definition: FieldGroup; readonly revision?: number }
 export interface FieldsBackupOptionsDefinitionSnapshot { readonly key: string; readonly definition: Omit<CodeOptionsPage, 'origin'>; readonly active: boolean }
 export interface FieldsBackupBlockDefinitionSnapshot { readonly key: string; readonly definition: Omit<CodeFieldBlock, 'origin'>; readonly active: boolean }
 export interface FieldsBackupValueSnapshot {
@@ -1868,6 +2016,7 @@ export interface FieldsBackupReusableBlockSnapshot {
   readonly id: string
   readonly document: FieldStorageValue
   readonly definitionVersions: Readonly<Record<string, number>>
+  readonly deletedAt?: string | null
 }
 export interface FieldsBackupRevisionSnapshot {
   readonly id: string
@@ -1905,6 +2054,11 @@ export interface D1OptionsPageBackupRestoreInput extends D1OptionsPageBackupRest
   prepareOutbox(db: Pick<D1Client, 'prepare'>, event: FieldsBackupRestoreEvent): readonly D1BatchItem[] | Promise<readonly D1BatchItem[]>
 }
 export type D1OptionsPageBackupRestorePreview = Omit<FieldsBackupRestoreResult, 'operationId'>
+export interface D1FieldGroupBackupRestoreSource extends FieldGroupChangeSources {
+  readBackup(db: Pick<D1Client, 'execute'>, groupKey: string, backupId: string): Promise<FieldsBackupSnapshot>
+}
+export interface D1FieldGroupBackupRestoreInput extends D1FieldGroupBackupRestoreSource,
+  Pick<D1OptionsPageBackupRestoreInput, 'operationId' | 'prepareAuthority' | 'prepareAudit' | 'prepareOutbox'> {}
 
 function backupString(value: unknown, field: string, max = 512): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > max) throw new FieldsLifecycleError('backup-invalid', `${field} must be a bounded non-empty string`)
@@ -1931,7 +2085,11 @@ async function parseFieldsBackupPayload(value: FieldStorageValue): Promise<Field
   for (const [index, raw] of backupArray(root.groupDefinitions, 'groupDefinitions').entries()) {
     const item = lifecycleRecord(raw, `groupDefinitions.${index}`), definition = parseFieldGroupDefinition(item.definition), key = backupString(item.key, `groupDefinitions.${index}.key`, 128)
     if (definition.key !== key || groupKeys.has(key)) throw new FieldsLifecycleError('backup-invalid', 'backup group definition identity is invalid')
-    groupKeys.add(key); groups.push(Object.freeze({ key, definition }))
+    const revision = item.revision
+    if (revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1)) {
+      throw new FieldsLifecycleError('backup-invalid', 'backup group definition revision is invalid')
+    }
+    groupKeys.add(key); groups.push(Object.freeze({ key, definition, ...(revision === undefined ? {} : { revision }) }))
   }
   const optionsModule = await import('./options.js'), options: FieldsBackupOptionsDefinitionSnapshot[] = [], optionKeys = new Set<string>()
   for (const [index, raw] of backupArray(root.optionsDefinitions, 'optionsDefinitions').entries()) {
@@ -1965,7 +2123,9 @@ async function parseFieldsBackupPayload(value: FieldStorageValue): Promise<Field
   for (const [index, raw] of backupArray(root.reusableBlocks, 'reusableBlocks', 10_000).entries()) {
     const item = lifecycleRecord(raw, `reusableBlocks.${index}`), id = backupString(item.id, `reusableBlocks.${index}.id`)
     if (reusableIds.has(id)) throw new FieldsLifecycleError('backup-invalid', 'backup contains duplicate reusable block')
-    reusableIds.add(id); reusableBlocks.push(Object.freeze({ id, document: freezeStorage(item.document, `reusableBlocks.${index}.document`), definitionVersions: backupVersions(item.definitionVersions, `reusableBlocks.${index}.definitionVersions`) }))
+    const deletedAt = item.deletedAt === undefined || item.deletedAt === null ? item.deletedAt : backupString(item.deletedAt, `reusableBlocks.${index}.deletedAt`)
+    if (typeof deletedAt === 'string' && Number.isNaN(new Date(deletedAt).getTime())) throw new FieldsLifecycleError('backup-invalid', 'backup reusable deletion date is invalid')
+    reusableIds.add(id); reusableBlocks.push(Object.freeze({ id, document: freezeStorage(item.document, `reusableBlocks.${index}.document`), definitionVersions: backupVersions(item.definitionVersions, `reusableBlocks.${index}.definitionVersions`), ...(deletedAt === undefined ? {} : { deletedAt }) }))
   }
   const revisions: FieldsBackupRevisionSnapshot[] = [], revisionIds = new Set<string>()
   for (const [index, raw] of backupArray(root.revisions, 'revisions', 20_000).entries()) {
@@ -2221,44 +2381,40 @@ export async function previewOptionsPageBackupRestoreD1(db: Pick<D1Client, 'exec
   return Object.freeze({ manifestId: backupId, destinationCorpusHash, restoredCounts: restoredPayloadCounts(source.payload) })
 }
 
-function insertOptionsRestoreRows(table: string, columns: readonly string[], rows: readonly (readonly unknown[])[]): SQL {
+function insertBackupRestoreRows(table: string, columns: readonly string[], rows: readonly (readonly unknown[])[]): SQL {
   const named = rows.map(row => Object.fromEntries(columns.map((name, index) => [name, row[index]])))
   return sql`INSERT INTO ${sql.identifier(table)} (${sql.join(columns.map(name => sql.identifier(name)), sql`, `)}) ${groupD1ExpectedRows(named, columns)}`
 }
 
-async function optionsRestoreDataD1(db: Pick<D1Client, 'execute'>, payload: FieldsBackupPayload, context: FieldsContext): Promise<readonly SQL[]> {
+async function backupRestoreDataD1(db: FieldsLifecycleReader, payload: FieldsBackupPayload, context: FieldsContext,
+  options: { replaceValues?: boolean; validateDocument?: (document: FieldStorageValue) => Promise<void> } = {}): Promise<readonly SQL[]> {
   const writes: SQL[] = []
   const nodes: FieldValueNodeRow[] = []
   const now = new Date().toISOString()
   for (const item of payload.values ?? []) {
     const pinned = await resolveFieldDefinitionVersion(db, item.groupKey, item.definitionRevision).catch(() => {
-      throw new FieldsLifecycleError('backup-invalid', 'options backup current value definition is unavailable')
+      throw new FieldsLifecycleError('backup-invalid', 'backup current value definition is unavailable')
     })
     nodes.push(...await encodeRestoredValueSnapshot(item, pinned.definition, item.definitionRevision, context))
-    writes.push(sql`DELETE FROM field_value_nodes WHERE entity_type = 'options' AND entity_id = ${item.ref.entityId} AND group_key = ${item.groupKey}`)
+    if (options.replaceValues) writes.push(sql`DELETE FROM field_value_nodes WHERE entity_type=${item.ref.entityType} AND entity_id=${item.ref.entityId} AND group_key=${item.groupKey}`)
   }
   if (nodes.length > 0) {
-    writes.push(insertOptionsRestoreRows('field_value_nodes', [
-      'node_id', 'entity_type', 'entity_id', 'group_key', 'definition_revision', 'field_key', 'path', 'parent_node_id', 'row_id',
-      'layout_key', 'node_kind', 'ordinal', 'is_null', 'value_text', 'value_number', 'value_boolean', 'value_date_time',
-      'value_ref', 'value_json', 'created_at', 'updated_at',
-    ], nodes.map(row => [row.nodeId, row.entityType, row.entityId, row.groupKey, row.definitionRevision, row.fieldKey, row.path,
-      row.parentNodeId, row.rowId, row.layoutKey, row.nodeKind, row.ordinal, row.isNull, row.valueText, row.valueNumber,
-      row.valueBoolean, row.valueDateTime, row.valueRef, row.valueJson, now, now])))
+    writes.push(insertBackupRestoreRows('field_value_nodes', groupMigrationNodeColumns, nodes.map(row => groupMigrationNodeValues(row, now))))
   }
   const revisions = payload.revisions ?? []
   if (revisions.length > 0) {
     const blocks = await import('./blocks.js')
-    const blockRegistry = revisions.some(item => item.blockDocument !== undefined) ? await blocks.resolveFieldBlocks(db) : undefined
+    const blockRegistry = !options.validateDocument && revisions.some(item => item.blockDocument !== undefined) ? await blocks.resolveFieldBlocks(db) : undefined
     const reusable = blocks.createReusableBlockResolver(db)
     for (const item of revisions) {
       await requireRestoredDefinitionVersions(db, item.definitionVersions)
-      if (item.blockDocument !== undefined && blockRegistry) {
-        await blocks.validateBlockDocument(item.blockDocument as unknown as import('./blocks.js').BlockDocument,
-          blockRegistry, reusable, context, blocks.DEFAULT_BLOCK_POLICY)
+      if (item.blockDocument !== undefined) {
+        if (options.validateDocument) await options.validateDocument(item.blockDocument)
+        else await blocks.validateBlockDocument(item.blockDocument as unknown as import('./blocks.js').BlockDocument,
+          blockRegistry!, reusable, context, blocks.DEFAULT_BLOCK_POLICY)
       }
     }
-    writes.push(insertOptionsRestoreRows('field_revisions', [
+    writes.push(insertBackupRestoreRows('field_revisions', [
       'id', 'entity_type', 'entity_id', 'parent_revision_id', 'parent_autosave_id', 'kind', 'retention_class',
       'definition_versions', 'values', 'block_document', 'created_at', 'created_by', 'source_version',
     ], revisions.map(item => [item.id, item.ref.entityType, item.ref.entityId, item.parentRevisionId, item.parentAutosaveId ?? null,
@@ -2268,11 +2424,7 @@ async function optionsRestoreDataD1(db: Pick<D1Client, 'execute'>, payload: Fiel
   return writes
 }
 
-/** Prepare a verified Options Page restore for atomically composing with its host effects. */
-export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'execute' | 'prepare'>, pageKey: string, backupId: string,
-  destinationCorpusHash: string, context: FieldsContext, input: D1OptionsPageBackupRestoreInput): Promise<D1PreparedContribution<FieldsBackupRestoreResult>> {
-  const operationId = backupString(input.operationId, 'operationId', 256)
-  if (!/^[a-f0-9]{64}$/.test(destinationCorpusHash)) throw new FieldsLifecycleError('validation', 'invalid options restore destination hash')
+function observeBackupRestoreD1(db: Pick<D1Client, 'execute' | 'prepare'>) {
   const observations = new Map<string, { rows: readonly Record<string, unknown>[]; guard: SQL }>()
   const reader: Pick<D1Client, 'execute'> = Object.freeze({
     async execute<Row extends Record<string, unknown>>(query: SQLWrapper): Promise<readonly Row[]> {
@@ -2280,7 +2432,7 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
       const identity = JSON.stringify([compiled.sql, compiled.params])
       const cached = observations.get(identity)
       if (cached) return cached.rows as readonly Row[]
-      if (observations.size >= 24) throw new FieldsLifecycleError('capability-unavailable', 'options restore exceeds the D1 query limit')
+      if (observations.size >= 24) throw new FieldsLifecycleError('capability-unavailable', 'backup restore exceeds the D1 query limit')
       assertGroupD1StatementBounds(query)
       const rows = await db.execute<Row>(query)
       const guard = exactGroupRows(query, rows)
@@ -2289,12 +2441,32 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
       return rows
     },
   })
-  const readBackup: D1OptionsPageBackupRestoreSource['readBackup'] = async (source, key, id) => {
+  const verifyBackup = (read: D1OptionsPageBackupRestoreSource['readBackup']): D1OptionsPageBackupRestoreSource['readBackup'] => async (source, key, id) => {
     const before = observations.size
-    const snapshot = await input.readBackup(source, key, id)
+    const snapshot = await read(source, key, id)
     if (observations.size === before) throw new FieldsLifecycleError('backup-invalid', 'an exact backup row read is required')
     return snapshot
   }
+  const contribute = (result: FieldsBackupRestoreResult, authority: readonly D1BatchItem[], writes: readonly SQL[],
+    effects: readonly D1BatchItem[] = []): D1PreparedContribution<FieldsBackupRestoreResult> => {
+    if (observations.size * 2 + authority.length + effects.length + writes.length > 50) {
+      throw new FieldsLifecycleError('capability-unavailable', 'backup restore exceeds the D1 query limit')
+    }
+    for (const write of writes) assertGroupD1StatementBounds(write)
+    const statements = [...observations.values()].map(({ guard }) => db.prepare(guard))
+    const first = statements.shift()!
+    return Object.freeze({ items: Object.freeze([first, ...statements, ...authority, ...writes.map(write => db.prepare(write)), ...effects] as const), result })
+  }
+  return { reader, verifyBackup, contribute }
+}
+
+/** Prepare a verified Options Page restore for atomically composing with its host effects. */
+export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'execute' | 'prepare'>, pageKey: string, backupId: string,
+  destinationCorpusHash: string, context: FieldsContext, input: D1OptionsPageBackupRestoreInput): Promise<D1PreparedContribution<FieldsBackupRestoreResult>> {
+  const operationId = backupString(input.operationId, 'operationId', 256)
+  if (!/^[a-f0-9]{64}$/.test(destinationCorpusHash)) throw new FieldsLifecycleError('validation', 'invalid options restore destination hash')
+  const { reader, verifyBackup, contribute } = observeBackupRestoreD1(db)
+  const readBackup = verifyBackup(input.readBackup)
   const source = await readOptionsRestoreSource(reader, pageKey, backupId, context, { ...input, readBackup })
   const { manifest, payload, authorized, policyVersion, current } = source
   const kind = 'fields:d1-restore-options-backup'
@@ -2305,15 +2477,6 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
   const authority = await input.prepareAuthority(prepare, pageKey, policyVersion)
   if (!Array.isArray(authority) || authority.length === 0) throw new FieldsLifecycleError('capability-unavailable', 'options restore requires prepared authority')
   const receipt = await readFieldsReceipt(reader, operationId)
-  const contribution = (writes: readonly SQL[], effects: readonly D1BatchItem[] = []): D1PreparedContribution<FieldsBackupRestoreResult> => {
-    if (observations.size * 2 + authority.length + effects.length + writes.length > 50) {
-      throw new FieldsLifecycleError('capability-unavailable', 'options restore exceeds the D1 query limit')
-    }
-    for (const write of writes) assertGroupD1StatementBounds(write)
-    const statements = [...observations.values()].map(({ guard }) => db.prepare(guard))
-    const first = statements.shift()!
-    return Object.freeze({ items: Object.freeze([first, ...statements, ...authority, ...writes.map(write => db.prepare(write)), ...effects] as const), result })
-  }
   if (receipt) {
     assertReceiptReplay(receipt, { kind, context: authorized, requestHash })
     const stored = lifecycleRecord(receipt.result, 'options restore receipt')
@@ -2324,7 +2487,7 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
       throw new FieldsLifecycleError('integrity', 'committed options restore receipt is unavailable')
     }
     await source.options.readOptionsRevisionD1(reader, pageKey, revision, canonicalHash)
-    return contribution([])
+    return contribute(result, authority, [])
   }
 
   const destination = await resolveOptionsRestoreDestination(reader, source)
@@ -2338,7 +2501,7 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
       VALUES (${pageKey},'db',1,${next.active},1,${next.canonicalHash},${next.definition},${now},${now})`
   const immutable = sql`INSERT INTO field_options_definition_versions (options_key,revision,canonical_hash,definition,origin,created_at)
     VALUES (${pageKey},${next.currentRevision},${next.canonicalHash},${next.definition},'db',${now})`
-  const data = await optionsRestoreDataD1(reader, payload, context)
+  const data = await backupRestoreDataD1(reader, payload, context, { replaceValues: true })
   const event: FieldsBackupRestoreEvent = Object.freeze({ kind: 'backupRestored', operationId, principalId: authorized.principal.id,
     authorizationPolicyVersion: policyVersion, manifest, destinationCorpusHash, restoredCounts })
   const [audit, outbox] = await Promise.all([input.prepareAudit(prepare, event), input.prepareOutbox(prepare, event)])
@@ -2347,7 +2510,163 @@ export async function prepareRestoreOptionsPageBackupD1(db: Pick<D1Client, 'exec
   }
   const writeReceipt = fieldsReceiptWrite({ operationId, kind, context: authorized, requestHash,
     result: freezeStorage({ result, revision: next.currentRevision, canonicalHash: next.canonicalHash }) })
-  return contribution([immutable, definition, d1AssertPreviousChanges(1).getSQL(), ...data, writeReceipt], [...audit, ...outbox])
+  return contribute(result, authority, [immutable, definition, d1AssertPreviousChanges(1).getSQL(), ...data, writeReceipt], [...audit, ...outbox])
+}
+
+async function readGroupRestoreSource(db: Pick<D1Client, 'execute'>, key: string, backupId: string,
+  context: FieldsContext, input: D1FieldGroupBackupRestoreSource) {
+  const groupKey = normalizedGroupKey(key)
+  backupString(backupId, 'backupId')
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', groupDefinitionRef(groupKey))
+  assertGroupKeyWritable(groupKey, input)
+  const current = await finalGroupRow(db, groupKey)
+  if (!current || current.origin === 'code') throw new FieldsLifecycleError('not-found', 'field group restore is unavailable')
+  await assertD1GroupRevision(db, current)
+  let backup: FieldsBackupSnapshot
+  try { backup = await input.readBackup(db, groupKey, backupId) }
+  catch { throw new FieldsLifecycleError('backup-invalid', 'field group backup is unavailable') }
+  const stored = backup?.manifest
+  const countKeys = ['nodes', 'entities', 'documents', 'revisions'] as const
+  if (stored?.id !== backupId || stored.immutable !== true || !stored.itemCounts || Object.keys(stored.itemCounts).length !== countKeys.length ||
+      countKeys.some(key => !Number.isSafeInteger(stored.itemCounts[key]) || stored.itemCounts[key]! < 0) ||
+      !Number.isSafeInteger(stored.byteCount) || stored.byteCount < 1 || stored.byteCount > maximumGroupBackupBytes ||
+      groupD1Encoder.encode(JSON.stringify(backup.payload)).byteLength !== stored.byteCount) {
+    throw new FieldsLifecycleError('backup-invalid', 'field group backup manifest is malformed')
+  }
+  const payload = await parseFieldsBackupPayload(backup.payload)
+  const [group] = payload.groupDefinitions ?? []
+  const references = (pins: Readonly<Record<string, number>>, document?: FieldStorageValue) =>
+    Object.hasOwn(pins, groupKey) || Object.hasOwn(pins, `group:${groupKey}`) || objectMentionsGroup(document ?? null, groupKey)
+  if (!group?.revision || group.key !== groupKey || payload.groupDefinitions?.length !== 1 || payload.optionsDefinitions || payload.blockDefinitions ||
+      (payload.values?.length ?? 0) !== stored.itemCounts.entities || (payload.revisions?.length ?? 0) !== stored.itemCounts.revisions ||
+      (payload.blockDocuments?.length ?? 0) + (payload.reusableBlocks?.length ?? 0) !== stored.itemCounts.documents ||
+      (payload.values ?? []).some(item => item.groupKey !== groupKey) ||
+      (payload.revisions ?? []).some(item => !references(item.definitionVersions, item.blockDocument)) ||
+      [...(payload.blockDocuments ?? []), ...(payload.reusableBlocks ?? [])].some(item => !references(item.definitionVersions, item.document))) {
+    throw new FieldsLifecycleError('backup-invalid', 'backup lacks the complete requested field group corpus')
+  }
+  const { policyVersion } = await assertDefinitionMigration(context, backupPayloadEntityTypes(payload))
+  const refs = new Map<string, EntityRef>()
+  for (const item of [...(payload.values ?? []), ...(payload.revisions ?? []), ...(payload.blockDocuments ?? [])]) {
+    refs.set(restoreTargetKey(item.ref), item.ref)
+  }
+  for (const item of payload.reusableBlocks ?? []) refs.set(restoreTargetKey({ entityType: 'reusableBlock', entityId: item.id }), { entityType: 'reusableBlock', entityId: item.id })
+  for (const ref of refs.values()) await assertFieldsAuthorized(context, 'write', ref)
+  const original = await resolveFieldDefinitionVersion(db, groupKey, group.revision)
+  if (await canonicalFieldGroupHash(group.definition) !== original.canonicalHash) {
+    throw new FieldsLifecycleError('backup-invalid', 'backed-up field group definition does not match its retained revision')
+  }
+  const manifest: FieldsBackupManifest = Object.freeze({ id: backupId, immutable: true, byteCount: stored.byteCount,
+    scopeHash: backupString(stored.scopeHash, 'scopeHash'), corpusVersion: backupString(stored.corpusVersion, 'corpusVersion'),
+    corpusHash: backupString(stored.corpusHash, 'corpusHash'), itemCounts: Object.freeze(Object.fromEntries(countKeys.map(key => [key, stored.itemCounts[key]!]))),
+  })
+  return { current, group, payload, manifest, authorized, policyVersion }
+}
+
+async function groupRestoreDestinationD1(db: FieldsLifecycleReader, source: Awaited<ReturnType<typeof readGroupRestoreSource>>) {
+  const key = source.group.key
+  await assertD1GroupMigrationCorpus(db, key)
+  const values = JSON.stringify((source.payload.values ?? []).map(({ ref }) => [ref.entityType, ref.entityId]))
+  const documents = JSON.stringify((source.payload.blockDocuments ?? []).map(({ ref }) => [ref.entityType, ref.entityId]))
+  const history = JSON.stringify((source.payload.revisions ?? []).map(({ id }) => id))
+  const reusable = JSON.stringify((source.payload.reusableBlocks ?? []).map(({ id }) => id))
+  const [state] = await lifecycleExecute(db, sql`SELECT
+    NOT EXISTS (SELECT 1 FROM field_value_nodes WHERE group_key=${key} AND (entity_type,entity_id) IN ${backupRefs(values)}) AND
+    NOT EXISTS (SELECT 1 FROM field_block_documents WHERE (entity_type,entity_id) IN ${backupRefs(documents)}) AND
+    NOT EXISTS (SELECT 1 FROM field_revisions WHERE id IN ${backupIds(history)}) AND
+    NOT EXISTS (SELECT 1 FROM field_reusable_blocks WHERE id IN ${backupIds(reusable)}) AS safe`)
+  if (!lifecycleBool(state?.safe)) throw new FieldsLifecycleError('corpus-drift', 'field group backup destination contains newer data')
+  return fieldsRequestHash({ current: source.current, manifest: source.manifest, targets: { values, documents, history, reusable } })
+}
+
+async function groupRestoreDataD1(db: FieldsLifecycleReader, payload: FieldsBackupPayload, context: FieldsContext,
+  principalId: string): Promise<readonly SQL[]> {
+  const blocks = await import('./blocks.js')
+  const saved = new Map((payload.reusableBlocks ?? []).map(row => [row.id, row]))
+  const stored = blocks.createReusableBlockResolver(db)
+  const reusable: import('./blocks.js').ReusableBlockResolver = {
+    async resolve(id, ctx) {
+      const item = saved.get(id)
+      if (!item) return stored.resolve(id, ctx)
+      if (item.deletedAt) return null
+      const document = blocks.parseBlockDocument(JSON.stringify(item.document), blocks.DEFAULT_BLOCK_POLICY)
+      return { document, version: 1 }
+    },
+  }
+  const documents = payload.blockDocuments ?? [], reusableRows = payload.reusableBlocks ?? []
+  const registry = documents.length || reusableRows.length || payload.revisions?.some(row => row.blockDocument !== undefined)
+    ? await blocks.resolveFieldBlocks(db) : undefined
+  const validateDocument = async (value: FieldStorageValue) => {
+    const document = blocks.parseBlockDocument(JSON.stringify(value), blocks.DEFAULT_BLOCK_POLICY)
+    await blocks.validateBlockDocument(document, registry!, reusable, context, blocks.DEFAULT_BLOCK_POLICY)
+  }
+  for (const item of [...documents, ...reusableRows]) {
+    await requireRestoredDefinitionVersions(db, item.definitionVersions)
+    await validateDocument(item.document)
+  }
+  const writes = [...await backupRestoreDataD1(db, payload, context, { validateDocument })]
+  const now = new Date().toISOString()
+  if (documents.length) writes.push(insertBackupRestoreRows('field_block_documents',
+    ['entity_type','entity_id','version','document','definition_versions','parent_revision_id','updated_by','updated_at'],
+    documents.map(item => [item.ref.entityType, item.ref.entityId, 1, JSON.stringify(item.document), JSON.stringify(item.definitionVersions), item.parentRevisionId, principalId, now])))
+  if (reusableRows.length) writes.push(insertBackupRestoreRows('field_reusable_blocks',
+    ['id','version','document','definition_versions','deleted_at','updated_by','updated_at'],
+    reusableRows.map(item => [item.id, 1, JSON.stringify(item.document), JSON.stringify(item.definitionVersions), item.deletedAt ?? null, principalId, now])))
+  return writes
+}
+
+/** Preview a same-site restore for a complete Field group purge backup. */
+export async function previewFieldGroupBackupRestoreD1(db: Pick<D1Client, 'execute'>, groupKey: string, backupId: string,
+  context: FieldsContext, input: D1FieldGroupBackupRestoreSource): Promise<Omit<FieldsBackupRestoreResult, 'operationId'>> {
+  const source = await readGroupRestoreSource(db, groupKey, backupId, context, input)
+  const destinationCorpusHash = await groupRestoreDestinationD1(db, source)
+  return Object.freeze({ manifestId: backupId, destinationCorpusHash, restoredCounts: restoredPayloadCounts(source.payload) })
+}
+
+/** Prepare a complete Field group restore for one host-owned native batch. */
+export async function prepareRestoreFieldGroupBackupD1(db: Pick<D1Client, 'execute' | 'prepare'>, groupKey: string, backupId: string,
+  destinationCorpusHash: string, context: FieldsContext, input: D1FieldGroupBackupRestoreInput): Promise<D1PreparedContribution<FieldsBackupRestoreResult>> {
+  const operationId = backupString(input.operationId, 'operationId', 256)
+  if (!/^[a-f0-9]{64}$/.test(destinationCorpusHash)) throw new FieldsLifecycleError('validation', 'invalid field group restore destination hash')
+  const { reader, verifyBackup, contribute } = observeBackupRestoreD1(db)
+  const source = await readGroupRestoreSource(reader, groupKey, backupId, context, { ...input, readBackup: verifyBackup(input.readBackup) })
+  const { current, group, manifest, payload, authorized, policyVersion } = source
+  const kind = 'fields:d1-restore-field-group-backup'
+  const requestHash = await fieldsRequestHash({ groupKey, manifest, payload, destinationCorpusHash })
+  const restoredCounts = restoredPayloadCounts(payload)
+  const result = Object.freeze({ operationId, manifestId: backupId, destinationCorpusHash, restoredCounts })
+  const prepare = Object.freeze({ prepare: db.prepare.bind(db) })
+  const authority = await input.prepareAuthority(prepare, groupKey, policyVersion)
+  if (!Array.isArray(authority) || !authority.length) throw new FieldsLifecycleError('capability-unavailable', 'field group restore requires prepared authority')
+  const canonicalHash = await canonicalFieldGroupHash(group.definition)
+  const receipt = await readFieldsReceipt(reader, operationId)
+  if (receipt) {
+    assertReceiptReplay(receipt, { kind, context: authorized, requestHash })
+    const stored = lifecycleRecord(receipt.result, 'field group restore receipt')
+    if (!Number.isSafeInteger(stored.revision) || Number(stored.revision) < 1 || await fieldsRequestHash(stored.result) !== await fieldsRequestHash(result) ||
+        (await resolveFieldDefinitionVersion(reader, groupKey, Number(stored.revision))).canonicalHash !== canonicalHash) {
+      throw new FieldsLifecycleError('integrity', 'committed field group restore receipt is unavailable')
+    }
+    return contribute(result, authority, [])
+  }
+  if (await groupRestoreDestinationD1(reader, source) !== destinationCorpusHash) throw new FieldsLifecycleError('corpus-drift', 'field group restore destination changed')
+  const revision = Number(current.currentRevision) + 1, version = Number(current.version) + 1
+  if (!Number.isSafeInteger(revision) || !Number.isSafeInteger(version)) throw new FieldsLifecycleError('validation', 'field group capacity reached')
+  const now = new Date().toISOString(), definition = JSON.stringify(group.definition)
+  const immutable = sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at)
+    VALUES (${groupKey},${revision},${canonicalHash},${definition},'db',${now})`
+  const update = sql`UPDATE field_group_definitions SET origin='db',version=${version},active=${group.definition.active},current_revision=${revision},
+    canonical_hash=${canonicalHash},definition=${definition},shadowed_db_version=NULL,host_session_id=NULL,updated_at=${now}
+    WHERE key=${groupKey} AND version=${current.version}`
+  const data = await groupRestoreDataD1(reader, payload, context, authorized.principal.id)
+  const event: FieldsBackupRestoreEvent = Object.freeze({ kind: 'backupRestored', operationId, principalId: authorized.principal.id,
+    authorizationPolicyVersion: policyVersion, manifest, destinationCorpusHash, restoredCounts })
+  const [audit, outbox] = await Promise.all([input.prepareAudit(prepare, event), input.prepareOutbox(prepare, event)])
+  if (!Array.isArray(audit) || !audit.length || !Array.isArray(outbox) || !outbox.length) {
+    throw new FieldsLifecycleError('capability-unavailable', 'field group restore requires prepared audit and outbox')
+  }
+  const record = fieldsReceiptWrite({ operationId, kind, context: authorized, requestHash, result: freezeStorage({ result, revision }) })
+  return contribute(result, authority, [immutable, update, d1AssertPreviousChanges(1).getSQL(), ...data, record], [...audit, ...outbox])
 }
 
 export async function restoreFieldsBackup(
@@ -2414,11 +2733,14 @@ export async function restoreFieldsBackup(
 
   const groupRevisions = new Map<string,number>(), blockRevisions = new Map<string,number>()
   for (const item of payload.groupDefinitions ?? []) {
+    if (item.revision !== undefined && (await resolveFieldDefinitionVersion(tx,item.key,item.revision)).canonicalHash !== await canonicalFieldGroupHash(item.definition)) {
+      throw new FieldsLifecycleError('backup-invalid', 'backed-up field group definition does not match its retained revision')
+    }
     const existing=await finalGroupRow(tx,item.key),canonicalHash=await canonicalFieldGroupHash(item.definition),revision=existing?Number(existing.currentRevision)+1:1,version=existing?Number(existing.version)+1:1,now=new Date().toISOString()
     await tx.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at) VALUES (${item.key},${revision},${canonicalHash},${JSON.stringify(item.definition)},'db',${now})`)
     if(existing) await tx.execute(sql`UPDATE field_group_definitions SET origin='db',version=${version},active=${item.definition.active},current_revision=${revision},canonical_hash=${canonicalHash},definition=${JSON.stringify(item.definition)},shadowed_db_version=NULL,updated_at=${now} WHERE key=${item.key}`)
     else await tx.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at) VALUES (${item.key},'db',1,${item.definition.active},1,${canonicalHash},${JSON.stringify(item.definition)},${now},${now})`)
-    groupRevisions.set(item.key,revision)
+    if (item.revision === undefined) groupRevisions.set(item.key,revision)
   }
 
   const optionsModule = await import('./options.js')
@@ -2453,7 +2775,8 @@ export async function restoreFieldsBackup(
     remappedReusable.set(item.id,{document,version:1})
   }
   const persistedReusableResolver=blocksModule.createReusableBlockResolver(tx)
-  const reusableResolver: import('./blocks.js').ReusableBlockResolver={resolve:async(id:string,ctx:FieldsContext)=>remappedReusable.get(id)??persistedReusableResolver.resolve(id,ctx)}
+  const deletedReusable = new Set((payload.reusableBlocks ?? []).filter(item => item.deletedAt).map(item => item.id))
+  const reusableResolver: import('./blocks.js').ReusableBlockResolver={resolve:async(id:string,ctx:FieldsContext)=>deletedReusable.has(id)?null:remappedReusable.get(id)??persistedReusableResolver.resolve(id,ctx)}
   const registry=await blocksModule.resolveFieldBlocks(tx)
 
   for (const item of payload.blockDocuments ?? []) {
@@ -2468,7 +2791,7 @@ export async function restoreFieldsBackup(
     const validated=await blocksModule.validateBlockDocument(document,registry,reusableResolver,context,blocksModule.DEFAULT_BLOCK_POLICY)
     const versions=remapDefinitionVersions(item.definitionVersions,groupRevisions,blockRevisions)
     const current=await lifecycleExecute<Record<string,unknown>>(tx,sql`SELECT version FROM field_reusable_blocks WHERE id=${item.id} LIMIT 1`),version=Number(current[0]?.version??0)+1,now=new Date().toISOString()
-    await tx.execute(sql`INSERT INTO field_reusable_blocks (id,version,document,definition_versions,deleted_at,updated_by,updated_at) VALUES (${item.id},${version},${blocksModule.serializeBlockDocument(validated)},${JSON.stringify(versions)},NULL,${authorized.principal.id},${now}) ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version,document=EXCLUDED.document,definition_versions=EXCLUDED.definition_versions,deleted_at=NULL,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`)
+    await tx.execute(sql`INSERT INTO field_reusable_blocks (id,version,document,definition_versions,deleted_at,updated_by,updated_at) VALUES (${item.id},${version},${blocksModule.serializeBlockDocument(validated)},${JSON.stringify(versions)},${item.deletedAt ?? null},${authorized.principal.id},${now}) ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version,document=EXCLUDED.document,definition_versions=EXCLUDED.definition_versions,deleted_at=EXCLUDED.deleted_at,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`)
   }
 
   for (const item of payload.revisions ?? []) {

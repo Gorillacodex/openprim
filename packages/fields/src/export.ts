@@ -20,10 +20,12 @@ import {
 import { decodeFieldValueNodes, redactFieldValueForRevision } from './values.js'
 import {
   FieldsLifecycleError, assertDefinitionMigration, assertFieldsAuthorized, assertPrincipalCapability, fieldsRequestHash,
-  type FieldsBackupPayload, type FieldsBackupRevisionSnapshot,
+  type FieldsBackupPayload, type FieldsBackupRevisionSnapshot, type GroupCorpus,
 } from './definition-lifecycle.js'
 import { __optionsLifecycleInternals, type FieldsReader, type OptionsPageDefinition } from './options.js'
-import { __fieldBlockLifecycleInternals, parseBlockDocument, DEFAULT_BLOCK_POLICY, type FieldBlockDefinition } from './blocks.js'
+import { __fieldBlockLifecycleInternals, createReusableBlockResolver, parseBlockDocument, resolveFieldBlocks,
+  validateBlockDocument, DEFAULT_BLOCK_POLICY, type FieldBlockDefinition } from './blocks.js'
+import { resolveFieldDefinitionVersion } from './definitions.js'
 import { FieldsImportError, type FieldsExportManifest, type FieldsRevisionExport, type FieldDefinitionVersionExport, type FieldBlockDefinitionVersionExport } from './import.js'
 
 export interface FieldsExportSelection {
@@ -197,12 +199,13 @@ async function exportEntityValues(
 
 async function readRevisionValues(
   row: RevisionRow, ref: EntityRef, registry: FieldTypeRegistry, resolve: ResolveGroupVersion, omissions: ExportOmission[],
+  allowPrefixedPins = false,
 ) {
   const pinned = definitionVersions(row.definitionVersions)
   const source = record(row.values, 'revision values')
   const values: Record<string, Readonly<Record<string, unknown>>> = {}
   for (const [key, value] of Object.entries(source)) {
-    const revision = pinned[key]
+    const revision = pinned[key] ?? (allowPrefixedPins ? pinned[`group:${key}`] : undefined)
     if (!revision) continue
     const group = await resolve(key, revision)
     values[key] = redactedGroupValues(group, record(value, `revision.${key}`), registry, ref, Object.freeze([key]) as FieldPath, omissions)
@@ -214,9 +217,84 @@ async function readRevisionValues(
 
 function backupText(value: unknown, field: string, max = 512): string {
   if (typeof value !== 'string' || value.length < 1 || value.length > max) {
-    throw new FieldsLifecycleError('backup-invalid', 'options backup metadata is malformed', field)
+    throw new FieldsLifecycleError('backup-invalid', 'fields backup metadata is malformed', field)
   }
   return value
+}
+
+export async function projectFieldGroupBackup(db: FieldsReader, group: FieldGroup, revision: number, corpus: GroupCorpus,
+  context: FieldsContext): Promise<FieldsBackupPayload> {
+  const { key } = group
+  if (corpus.nodes.length + corpus.revisions.length + corpus.documents.length > 20_000) {
+    throw new FieldsLifecycleError('capability-unavailable', 'field group backup exceeds the row limit')
+  }
+  const refs = new Map<string, EntityRef>()
+  for (const row of [...corpus.nodes, ...corpus.revisions]) {
+    const ref = normalizedRef(row)
+    refs.set(refKey(ref), ref)
+  }
+  for (const row of corpus.documents) {
+    const ref = normalizedRef({ entityType: row.entityType, entityId: row.entityId ?? row.identity })
+    refs.set(refKey(ref), ref)
+  }
+  for (const ref of refs.values()) await assertFieldsAuthorized(context, 'read', ref)
+  const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
+  const known = new Map<string, FieldGroup>()
+  const resolve: ResolveGroupVersion = async (groupKey, pin) => {
+    const identity = JSON.stringify([groupKey, pin])
+    const existing = known.get(identity)
+    if (existing) return existing
+    const pinned = await resolveFieldDefinitionVersion(db, groupKey, pin)
+    known.set(identity, pinned.definition)
+    return pinned.definition
+  }
+  if (await fieldsRequestHash(await resolve(key, revision)) !== await fieldsRequestHash(group)) {
+    throw new FieldsLifecycleError('backup-invalid', 'field group backup definition is unavailable')
+  }
+  const omitted: ExportOmission[] = []
+  const values: NonNullable<FieldsBackupPayload['values']>[number][] = []
+  for (const bucket of groupRowsByEntity(corpus.nodes).values()) {
+    const ref = normalizedRef(bucket[0]!)
+    const node = await exportEntityValues(bucket, ref, registry, resolve, omitted)
+    values.push(Object.freeze({ ref, groupKey: key, definitionRevision: node.definitionVersions[key]!, values: node.values[key] as FieldStorageValue }))
+  }
+  const revisions: FieldsBackupRevisionSnapshot[] = []
+  const blockRegistry = corpus.documents.length > 0 || corpus.revisions.some(row => row.blockDocument !== null) ? await resolveFieldBlocks(db) : undefined
+  const reusableResolver = createReusableBlockResolver(db)
+  async function validatedDocument(value: unknown) {
+    const document = parseBlockDocument(JSON.stringify(parseJson(value, 'backup document')), DEFAULT_BLOCK_POLICY)
+    await validateBlockDocument(document, blockRegistry!, reusableResolver, context, DEFAULT_BLOCK_POLICY)
+    return document as unknown as FieldStorageValue
+  }
+  for (const row of corpus.revisions) {
+    const ref = normalizedRef(row)
+    const { pinned, source, values: history, block } = await readRevisionValues(row as RevisionRow, ref, registry, resolve, omitted, true)
+    if ((row.kind !== 'revision' && row.kind !== 'autosave') || await fieldsRequestHash(source) !== await fieldsRequestHash(history)) {
+      throw new FieldsLifecycleError('backup-invalid', 'field group history cannot be preserved completely')
+    }
+    revisions.push(Object.freeze({ id: backupText(row.id, 'id'), ref, kind: row.kind, parentRevisionId: backupText(row.parentRevisionId, 'parentRevisionId'),
+      ...(row.parentAutosaveId == null ? {} : { parentAutosaveId: backupText(row.parentAutosaveId, 'parentAutosaveId') }),
+      ...(row.retentionClass == null ? {} : { retentionClass: backupText(row.retentionClass, 'retentionClass', 128) }),
+      definitionVersions: pinned, values: history as FieldStorageValue,
+      ...(block === undefined ? {} : { blockDocument: await validatedDocument(block) }),
+      createdAt: iso(row.createdAt, 'createdAt'), createdBy: backupText(row.createdBy, 'createdBy'), sourceVersion: backupText(row.sourceVersion, 'sourceVersion'),
+    }))
+  }
+  const blockDocuments: NonNullable<FieldsBackupPayload['blockDocuments']>[number][] = []
+  const reusableBlocks: NonNullable<FieldsBackupPayload['reusableBlocks']>[number][] = []
+  for (const row of corpus.documents) {
+    const pins = definitionVersions(row.definitionVersions)
+    const document = await validatedDocument(row.document)
+    const ref = normalizedRef({ entityType: row.entityType, entityId: row.entityId ?? row.identity })
+    if (row.section === 'current') {
+      blockDocuments.push(Object.freeze({ ref, document, definitionVersions: pins, parentRevisionId: backupText(row.parentRevisionId, 'parentRevisionId') }))
+    } else {
+      reusableBlocks.push(Object.freeze({ id: row.identity, document, definitionVersions: pins, deletedAt: row.deletedAt === null ? null : iso(row.deletedAt, 'deletedAt') }))
+    }
+  }
+  if (omitted.length) throw new FieldsLifecycleError('backup-invalid', 'field group backup would omit protected values')
+  return Object.freeze({ version: 1, groupDefinitions: Object.freeze([Object.freeze({ key, definition: group, revision })]),
+    values: Object.freeze(values), revisions: Object.freeze(revisions), blockDocuments: Object.freeze(blockDocuments), reusableBlocks: Object.freeze(reusableBlocks) })
 }
 
 /** Read the complete visible Options Page backup for an adopter-owned snapshot. */
