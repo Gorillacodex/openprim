@@ -89,6 +89,8 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
     const selection = { entities: [sourceRef], includeOptions: true }
     const original = await manifest()
     const text = { key: 'text', name: 'text', label: 'Text', type: 'text', settings: {} } as const
+    const cloneSource: FieldGroup = { ...group, key: 'source', fields: [text] }
+    const canonicalHash = await canonicalFieldGroupHash(cloneSource)
     const definition: FieldGroup = {
       ...group,
       fields: [
@@ -101,6 +103,9 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
         { key: 'sections', name: 'sections', label: 'Sections', type: 'flexible', settings: {
           layouts: [{ key: 'section', name: 'section', label: 'Section', fields: [text] }],
         } },
+        { key: 'copied', name: 'copied', label: 'Copied', type: 'clone', settings: {
+          sourceFieldKeys: [`source@sha256:${canonicalHash}/text`], prefixNames: true,
+        } },
       ],
     }
     const definitionVersions = { profile: 1 }
@@ -109,11 +114,13 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
       nested: { text: null, related: null },
       items: [{ rowId: 'row-1', values: { text: null } }],
       sections: [{ rowId: 'row-2', layoutKey: 'section', values: { text: null } }],
+      copied: { copied_text: 'Cloned value' },
     } }
     const definitions = {
       ...original.definitions,
       groups: [definition],
-      versions: [{ ...original.definitions.versions[0]!, definition, canonicalHash: await canonicalFieldGroupHash(definition) }],
+      versions: [{ ...original.definitions.versions[0]!, definition, canonicalHash: await canonicalFieldGroupHash(definition) },
+        { ...original.definitions.versions[0]!, groupKey: cloneSource.key, revision: 7, definition: cloneSource, canonicalHash }],
       optionsPages: [{ key: 'site', title: 'Site', readCapability: 'read', writeCapability: 'write', manageCapability: 'manage' }],
     }
 
@@ -151,6 +158,7 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
       [{ ...values.profile, nested: null }, { code: 'validation', field: 'import.content.entry-1.profile.nested' }],
       [{ ...values.profile, items: null }, { code: 'validation', field: 'import.content.entry-1.profile.items' }],
       [{ ...values.profile, sections: null }, { code: 'validation', field: 'import.content.entry-1.profile.sections' }],
+      [{ ...values.profile, copied: { copied_text: 42 } }, { name: 'FieldValidationError' }],
     ] as const
     for (const [input, error] of invalid) {
       const started = await start({ profile: input })

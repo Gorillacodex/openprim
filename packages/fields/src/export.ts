@@ -10,6 +10,7 @@ import {
   type ResolvedAnyFieldDefinition,
 } from './types.js'
 import {
+  canonicalFieldGroupHash,
   parseFieldGroupDefinition,
   type AnyFieldDefinition,
   type FieldGroup,
@@ -27,6 +28,7 @@ import { __fieldBlockLifecycleInternals, createReusableBlockResolver, parseBlock
   validateBlockDocument, DEFAULT_BLOCK_POLICY, type FieldBlockDefinition } from './blocks.js'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import { FieldsImportError, type FieldsExportManifest, type FieldsRevisionExport, type FieldDefinitionVersionExport, type FieldBlockDefinitionVersionExport } from './import.js'
+import { cloneSourceKey, createPortableCloneProjector, portableClonePins, type CloneSourcePin } from './portable-clones.js'
 
 export interface FieldsExportSelection {
   readonly groups?: readonly string[]
@@ -105,6 +107,57 @@ const groupVersionColumns = sql`group_key AS "groupKey",revision,canonical_hash 
 const visibleGroupVersions = sql`(host_session_id IS NULL OR EXISTS (
   SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_definition_versions.host_session_id AND j.state = 'published'
 ))`
+
+function exportedVersion(row: GroupVersionRow, registry: FieldTypeRegistry): FieldDefinitionVersionExport {
+  return Object.freeze({ groupKey: row.groupKey, revision: positive(row.revision, 'revision'), canonicalHash: String(row.canonicalHash),
+    definition: parseGroup(row.definition, registry), createdAt: iso(row.createdAt, 'createdAt'), origin: row.origin })
+}
+
+async function collectPortableCloneVersions(db: FieldsReader, versions: FieldDefinitionVersionExport[], registry: FieldTypeRegistry,
+  context: FieldsContext, d1: boolean): Promise<void> {
+  const known = new Map(versions.map(version => [cloneSourceKey(version), version]))
+  const checked = new Set<string>()
+  let pending: readonly FieldDefinitionVersionExport[] = [...versions]
+  for (let depth = 0; pending.length; depth++) {
+    const missing = new Map<string, CloneSourcePin>()
+    for (const version of pending) {
+      for (const pin of portableClonePins(version.definition)) {
+        const key = cloneSourceKey(pin)
+        if (checked.has(key)) continue
+        await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-group-definition', entityId: pin.groupKey })
+        const source = known.get(key)
+        if (source) {
+          if (await canonicalFieldGroupHash(source.definition) !== pin.canonicalHash) {
+            throw new FieldsImportError('integrity', 'pinned clone source definition is corrupt')
+          }
+          checked.add(key)
+        } else missing.set(key, pin)
+      }
+    }
+    if (!missing.size) break
+    if (depth >= 12 || checked.size + missing.size > 1_000) {
+      throw new FieldsImportError('limit', 'pinned clone sources exceed export limits')
+    }
+    const pairs = [...missing.values()].map(({ groupKey, canonicalHash }) => [groupKey, canonicalHash])
+    const wanted = d1 ? sql`SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${d1KeySet(pairs)})`
+      : sql`VALUES ${sql.join(pairs.map(([key, hash]) => sql`(${key}, ${hash})`), sql`, `)}`
+    const rows = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
+      WHERE (group_key, canonical_hash) IN (${wanted}) AND ${visibleGroupVersions} ORDER BY group_key, revision`)
+    const found = new Map<string, FieldDefinitionVersionExport>()
+    for (const row of rows) {
+      const version = exportedVersion(row, registry), key = cloneSourceKey(version)
+      if (!missing.has(key) || found.has(key)) continue
+      if (await canonicalFieldGroupHash(version.definition) !== version.canonicalHash) {
+        throw new FieldsImportError('integrity', 'pinned clone source definition is corrupt')
+      }
+      found.set(key, version)
+    }
+    if (found.size !== missing.size) throw new FieldsImportError('integrity', 'pinned clone source definition is unavailable')
+    pending = [...found.values()]
+    versions.push(...pending)
+    for (const [key, version] of found) { known.set(key, version); checked.add(key) }
+  }
+}
 
 function refKey(ref: EntityRef): string {
   return JSON.stringify([ref.entityType, ref.entityId])
@@ -439,10 +492,7 @@ async function readFields(
   const keys = groups.map(({ key }) => key)
   const versionRows = keys.length ? await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns}
     FROM field_definition_versions WHERE group_key IN (${list(keys)}) AND ${visibleGroupVersions} ORDER BY group_key,revision`) : []
-  const versions: FieldDefinitionVersionExport[] = versionRows.map((row) => Object.freeze({
-    groupKey: row.groupKey, revision: positive(row.revision, 'revision'), canonicalHash: String(row.canonicalHash),
-    definition: parseGroup(row.definition, registry), createdAt: iso(row.createdAt, 'createdAt'), origin: row.origin,
-  }))
+  const versions = versionRows.map(row => exportedVersion(row, registry))
 
   const optionPages: OptionsPageDefinition[] = []
   if (selection.includeOptions) {
@@ -507,21 +557,32 @@ async function readFields(
           SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
           FROM json_each(${d1KeySet(missing.map((key) => JSON.parse(key) as unknown))})
         ) AND ${visibleGroupVersions} ORDER BY group_key,revision`)
-      for (const row of rows) definitions.set(pinKey(row.groupKey, Number(row.revision)), parseGroup(row.definition, registry))
+      for (const row of rows) {
+        const version = exportedVersion(row, registry)
+        await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-group-definition', entityId: version.groupKey })
+        definitions.set(pinKey(version.groupKey, version.revision), version.definition)
+        versions.push(version)
+      }
     }
   }
 
+  await collectPortableCloneVersions(db, versions, registry, context, d1)
+  let project = createPortableCloneProjector(versions)
   const resolve: ResolveGroupVersion = async (key, revision) => {
     const pin = pinKey(key, revision)
     const known = definitions.get(pin)
-    if (known) return known
+    if (known) return project(known)
     if (!d1) {
       const [row] = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
         WHERE group_key = ${key} AND revision = ${revision} AND ${visibleGroupVersions} LIMIT 1`)
       if (row) {
-        const definition = parseGroup(row.definition, registry)
+        await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-group-definition', entityId: key })
+        const { definition } = exportedVersion(row, registry)
         definitions.set(pin, definition)
-        return definition
+        versions.push(exportedVersion(row, registry))
+        await collectPortableCloneVersions(db, versions, registry, context, d1)
+        project = createPortableCloneProjector(versions)
+        return project(definition)
       }
     }
     throw new Error(`immutable field definition missing: ${key}@${revision}`)
@@ -575,7 +636,8 @@ async function readFields(
   return Object.freeze({
     version: 1,
     definitions: Object.freeze({
-      groups: Object.freeze(groups), versions: Object.freeze(versions), optionsPages: Object.freeze(optionPages),
+      groups: Object.freeze(groups), versions: Object.freeze(versions.sort((left, right) =>
+        left.groupKey.localeCompare(right.groupKey) || left.revision - right.revision)), optionsPages: Object.freeze(optionPages),
       blocks: Object.freeze(blocks), blockVersions: Object.freeze(blockVersions),
     }),
     ...(entityExports.length ? { entities: Object.freeze(entityExports) } : {}),

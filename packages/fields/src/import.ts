@@ -25,6 +25,7 @@ import { __optionsLifecycleInternals } from './options.js'
 import type { BlockDocument, FieldBlockDefinition, FieldBlockDefinitionVersion } from './blocks.js'
 import { DEFAULT_BLOCK_POLICY, __fieldBlockLifecycleInternals, createReusableBlockResolver, parseBlockDocument, resolveFieldBlocks, serializeBlockDocument, validateBlockDocument } from './blocks.js'
 import { encodeFieldValueNodes, type MediaFieldRef, type TermFieldRef } from './values.js'
+import { cloneSourceKey, createPortableCloneProjector, portableClonePins } from './portable-clones.js'
 import {
   FieldsLifecycleError,
   assertActiveFieldsTransaction,
@@ -281,6 +282,9 @@ export async function parseFieldsImport(input:Uint8Array,limitsInput:FieldsImpor
   }
   for(const group of groups){const candidates=versions.filter((version)=>version.groupKey===group.key);if(candidates.length===0)fail('validation',`group ${group.key} has no immutable definition version`);const currentHash=await canonicalFieldGroupHash(group);if(!candidates.some((version)=>version.canonicalHash===currentHash))fail('validation',`group ${group.key} current bytes are absent from immutable versions`)}
 
+  const projectClones = createPortableCloneProjector(versions)
+  for (const version of versions) projectClones(version.definition)
+
   const optionRows=array(definitions.optionsPages,'manifest.definitions.optionsPages',limits.maxDefinitions)
   const optionsPages:OptionsPageDefinition[]=[],optionKeys=new Set<string>()
   for(const item of optionRows){const page=__optionsLifecycleInternals.normalizeOptionsPage(item as never);if(optionKeys.has(page.key))fail('validation',`duplicate options page ${page.key}`);optionKeys.add(page.key);optionsPages.push(page)}
@@ -303,7 +307,7 @@ export async function parseFieldsImport(input:Uint8Array,limitsInput:FieldsImpor
   const entityRows=array(root.entities??[],'manifest.entities',limits.maxEntities),entities:NonNullable<FieldsExportManifest['entities']>[number][]=[],entityKeys=new Set<string>()
   for(const [index,item] of entityRows.entries()){
     const row=plain(item,`entities.${index}`),sourceRef=ref(row.sourceRef,`entities.${index}.sourceRef`),definitionVersions=revisionsMap(row.definitionVersions,`entities.${index}.definitionVersions`),pinned=new Map<string,FieldGroup>()
-    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`entity references missing definition ${groupKey}@${revision}`);pinned.set(groupKey,version.definition)}
+    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`entity references missing definition ${groupKey}@${revision}`);pinned.set(groupKey,projectClones(version.definition))}
     const key=sourceKey(sourceRef);if(entityKeys.has(key))fail('validation',`duplicate entity ${key}`);entityKeys.add(key)
     entities.push(Object.freeze({sourceRef,values:entityValues(row.values,`entities.${index}.values`,pinned),definitionVersions}))
   }
@@ -312,7 +316,7 @@ export async function parseFieldsImport(input:Uint8Array,limitsInput:FieldsImpor
   for(const [index,item] of revisionRows.entries()){
     const row=plain(item,`revisions.${index}`),sourceRevisionKey=boundedString(row.sourceRevisionKey,`revisions.${index}.sourceRevisionKey`,512),sourceRef=ref(row.sourceRef,`revisions.${index}.sourceRef`),definitionVersions=revisionsMap(row.definitionVersions,`revisions.${index}.definitionVersions`),pinned=new Map<string,FieldGroup>()
     if(revisionKeys.has(sourceRevisionKey))fail('validation',`duplicate revision ${sourceRevisionKey}`);revisionKeys.add(sourceRevisionKey)
-    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`revision references missing definition ${groupKey}@${revision}`);pinned.set(groupKey,version.definition)}
+    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`revision references missing definition ${groupKey}@${revision}`);pinned.set(groupKey,projectClones(version.definition))}
     const block= row.blockDocument===undefined?undefined:blockDocument(row.blockDocument,limits,`revisions.${index}.blockDocument`)
     revisions.push(Object.freeze({sourceRevisionKey,sourceRef,parentRevisionKey:boundedString(row.parentRevisionKey,`revisions.${index}.parentRevisionKey`,512),definitionVersions,values:entityValues(row.values,`revisions.${index}.values`,pinned),...(block?{blockDocument:block}:{}),createdAt:dateString(row.createdAt,`revisions.${index}.createdAt`),createdBySourceId:boundedString(row.createdBySourceId,`revisions.${index}.createdBySourceId`,512),sourceVersion:revisionSourceVersion(row.sourceVersion,`revisions.${index}.sourceVersion`)}))
   }
@@ -321,7 +325,7 @@ export async function parseFieldsImport(input:Uint8Array,limitsInput:FieldsImpor
   for(const [index,item] of optionsRows.entries()){
     const row=plain(item,`options.${index}`),pageKey=boundedString(row.pageKey,`options.${index}.pageKey`,128),definitionVersions=revisionsMap(row.definitionVersions,`options.${index}.definitionVersions`),pinned=new Map<string,FieldGroup>()
     if(optionValueKeys.has(pageKey)||!optionKeys.has(pageKey))fail('validation',`invalid or duplicate options values page ${pageKey}`);optionValueKeys.add(pageKey)
-    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`options values reference missing definition ${groupKey}@${revision}`);pinned.set(groupKey,version.definition)}
+    for(const [groupKey,revision] of Object.entries(definitionVersions)){const version=versions.find((candidate)=>candidate.groupKey===groupKey&&candidate.revision===revision);if(!version)fail('validation',`options values reference missing definition ${groupKey}@${revision}`);pinned.set(groupKey,projectClones(version.definition))}
     options.push(Object.freeze({pageKey,values:entityValues(row.values,`options.${index}.values`,pinned),definitionVersions,revision:positive(row.revision,`options.${index}.revision`)}))
   }
 
@@ -403,9 +407,9 @@ async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unkno
   await remapFields(group.fields,input,out,group.key)
   return Object.freeze(out)
 }
-async function remapEntityValues(values:EntityFieldValueMap,versions:Readonly<Record<string,number>>,manifest:FieldsExportManifest,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string,preserveEmptyLeaves=false):Promise<EntityFieldValueMap>{
+async function remapEntityValues(values:EntityFieldValueMap,versions:Readonly<Record<string,number>>,manifest:FieldsExportManifest,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string,projectClones: (group: FieldGroup) => FieldGroup,preserveEmptyLeaves=false):Promise<EntityFieldValueMap>{
   const out:Record<string,Readonly<Record<string,unknown>>>={}
-  for(const [groupKey,map] of Object.entries(values)){const revision=versions[groupKey];if(!revision)fail('validation',`missing pinned version for ${groupKey}`);const definition=manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===revision)?.definition;if(!definition)fail('integrity',`missing manifest definition ${groupKey}@${revision}`);out[groupKey]=await remapFieldMap(definition,map,remappers,mappings,conflicts,sourceKeyValue,preserveEmptyLeaves)}
+  for(const [groupKey,map] of Object.entries(values)){const revision=versions[groupKey];if(!revision)fail('validation',`missing pinned version for ${groupKey}`);const definition=manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===revision)?.definition;if(!definition)fail('integrity',`missing manifest definition ${groupKey}@${revision}`);out[groupKey]=await remapFieldMap(projectClones(definition),map,remappers,mappings,conflicts,sourceKeyValue,preserveEmptyLeaves)}
   return Object.freeze(out)
 }
 async function remapBlockReusableIds(document:BlockDocument,remappers:FieldsImportRemappers,mappings:Record<string,string>,conflicts:FieldsImportConflict[],sourceKeyValue:string):Promise<BlockDocument>{
@@ -556,6 +560,7 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
   if(parsed.registryVersion!==registry.version)fail('stale-version','field type registry changed since parse')
   await assertCodeRegistry(codeRegistry)
   const mappings:Record<string,string>={},conflicts:FieldsImportConflict[]=[]
+  const projectClones = createPortableCloneProjector(parsed.manifest.definitions.versions)
   const entityOut:NonNullable<FieldsExportManifest['entities']>[number][]=[]
   for(const item of parsed.manifest.entities??[]){
     if(!scope.entityTypes.includes(item.sourceRef.entityType))fail('access-denied','import scope is unavailable')
@@ -563,7 +568,7 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
     if(!scope.entityTypes.includes(mapped.entityType))fail('access-denied','mapped entity falls outside import scope')
     await assertFieldsAuthorized(context,'write',mapped)
     mappings[mappingKey('entity',sourceKey(item.sourceRef))]=sourceKey(mapped)
-    entityOut.push(Object.freeze({sourceRef:mapped,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,sourceKey(item.sourceRef),true),definitionVersions:item.definitionVersions}))
+    entityOut.push(Object.freeze({sourceRef:mapped,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,sourceKey(item.sourceRef),projectClones,true),definitionVersions:item.definitionVersions}))
   }
   const revisionOut:FieldsRevisionExport[]=[]
   for (const item of parsed.manifest.revisions ?? []) {
@@ -583,12 +588,12 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
     mappings[mappingKey('user', item.createdBySourceId)] = user
     revisionOut.push(Object.freeze({
       ...item, sourceRef: mapped, createdBySourceId: user, parentRevisionKey,
-      values: await remapEntityValues(item.values, item.definitionVersions, parsed.manifest, remappers, mappings, conflicts, item.sourceRevisionKey),
+      values: await remapEntityValues(item.values, item.definitionVersions, parsed.manifest, remappers, mappings, conflicts, item.sourceRevisionKey, projectClones),
       ...(item.blockDocument ? { blockDocument: await remapBlockReusableIds(item.blockDocument, remappers, mappings, conflicts, item.sourceRevisionKey) } : {}),
     }))
   }
   const optionOut:NonNullable<FieldsExportManifest['options']>[number][]=[]
-  for(const item of parsed.manifest.options??[]){await assertFieldsAuthorized(context,'write',{entityType:'options',entityId:item.pageKey});optionOut.push(Object.freeze({...item,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,`options:${item.pageKey}`,true)}))}
+  for(const item of parsed.manifest.options??[]){await assertFieldsAuthorized(context,'write',{entityType:'options',entityId:item.pageKey});optionOut.push(Object.freeze({...item,values:await remapEntityValues(item.values,item.definitionVersions,parsed.manifest,remappers,mappings,conflicts,`options:${item.pageKey}`,projectClones,true)}))}
   const blockOut:NonNullable<FieldsExportManifest['blockDocuments']>[number][]=[]
   for(const item of parsed.manifest.blockDocuments??[]){const mapped=await remappers.entity(item.sourceRef);if(!mapped){conflicts.push(Object.freeze({section:'blockDocuments',sourceKey:sourceKey(item.sourceRef),kind:'missingDependency'}));continue}if(!scope.entityTypes.includes(mapped.entityType))fail('access-denied','mapped block document falls outside import scope');await assertFieldsAuthorized(context,'write',mapped);blockOut.push(Object.freeze({...item,sourceRef:mapped,document:await remapBlockReusableIds(item.document,remappers,mappings,conflicts,sourceKey(item.sourceRef))}))}
 
@@ -601,14 +606,26 @@ export async function planFieldsImport(db:FieldsReader,scopeInput:FieldsImportSc
   const optionRows=await execRows<Record<string,unknown>>(db,sql`SELECT key,origin,current_revision AS "currentRevision" FROM field_options_definitions`),destOptions=new Set(optionRows.map((row)=>String(row.key)))
   const blockRows=await execRows<Record<string,unknown>>(db,sql`SELECT key,origin,current_revision AS "currentRevision" FROM field_block_definitions`),destBlocks=new Set(blockRows.map((row)=>String(row.key)))
   const destinationGroupVersions=await execRows<Record<string,unknown>>(db,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash" FROM field_definition_versions ORDER BY group_key,revision`)
-  for(const group of parsed.manifest.definitions.groups){
-    const existing=groupRows.find((row)=>String(row.key)===group.key),sourceVersions=parsed.manifest.definitions.versions.filter((version)=>version.groupKey===group.key).sort((a,b)=>a.revision-b.revision),destVersions=destinationGroupVersions.filter((row)=>String(row.groupKey)===group.key),maxRevision=Math.max(0,...destVersions.map((row)=>Number(row.revision)))
-    let allocated=0
-    for(const sourceVersion of sourceVersions){
-      const match=destVersions.find((row)=>String(row.canonicalHash)===sourceVersion.canonicalHash)
-      const isCodeCollision=codeGroupKeys.has(group.key)
-      if(existing&&policy==='preserveDestination'&&!isCodeCollision){if(match)mappings[mappingKey('grouprev',`${group.key}@${sourceVersion.revision}`)]=String(Number(match.revision));else conflicts.push(Object.freeze({section:'definitions',sourceKey:`${group.key}@${sourceVersion.revision}`,kind:'incompatibleVersion'}));continue}
-      mappings[mappingKey('grouprev',`${group.key}@${sourceVersion.revision}`)]=String(maxRevision+(++allocated))
+  const activeGroupKeys = new Set(parsed.manifest.definitions.groups.map(group => group.key))
+  const versionGroupKeys = new Set(parsed.manifest.definitions.versions.map(version => version.groupKey))
+  for (const key of versionGroupKeys) {
+    const existing = groupRows.find(row => String(row.key) === key)
+    const sourceVersions = parsed.manifest.definitions.versions.filter(version => version.groupKey === key).sort((a, b) => a.revision - b.revision)
+    const destination = destinationGroupVersions.filter(row => String(row.groupKey) === key)
+    const maxRevision = Math.max(0, ...destination.map(row => Number(row.revision)))
+    let allocated = 0
+    for (const sourceVersion of sourceVersions) {
+      const match = destination.find(row => String(row.canonicalHash) === sourceVersion.canonicalHash)
+      const sourceKey = `${key}@${sourceVersion.revision}`
+      const mapping = mappingKey('grouprev', sourceKey)
+      if (!activeGroupKeys.has(key) && match) {
+        mappings[mapping] = String(Number(match.revision))
+      } else if (activeGroupKeys.has(key) && existing && policy === 'preserveDestination' && !codeGroupKeys.has(key)) {
+        if (match) mappings[mapping] = String(Number(match.revision))
+        else conflicts.push(Object.freeze({ section: 'definitions', sourceKey, kind: 'incompatibleVersion' }))
+      } else {
+        mappings[mapping] = String(maxRevision + ++allocated)
+      }
     }
   }
   const destinationBlockVersions=await execRows<Record<string,unknown>>(db,sql`SELECT block_key AS "blockKey",revision,canonical_hash AS "canonicalHash" FROM field_block_definition_versions ORDER BY block_key,revision`)
@@ -1182,7 +1199,7 @@ function filterWritableValues(fields:readonly AnyFieldDefinition[],input:Readonl
 }
 async function writeImportedGroupValues(tx:FieldsTransaction,plan:FieldsImportPlan,refValue:EntityRef,groupKey:string,sourceRevision:number,values:Readonly<Record<string,unknown>>,sessionId:string,registry:FieldTypeRegistry,context:FieldsContext):Promise<void>{
   const source=plan.manifest.definitions.versions.find((item)=>item.groupKey===groupKey&&item.revision===sourceRevision);if(!source)fail('integrity',`missing source group definition ${groupKey}@${sourceRevision}`)
-  const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),group=source.definition,writable=importWritableGroup(group),filtered=filterWritableValues(group.fields,values),runtimeContext=Object.freeze({...context,fieldTypeRegistry:registry})
+  const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),group=createPortableCloneProjector(plan.manifest.definitions.versions)(source.definition),writable=importWritableGroup(group),filtered=filterWritableValues(group.fields,values),runtimeContext=Object.freeze({...context,fieldTypeRegistry:registry})
   const validated=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext as FieldsContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`,'stored-values')
   const existing=await execRows<Record<string,unknown>>(tx,sql`SELECT node_id AS "nodeId",path,parent_node_id AS "parentNodeId",field_key AS "fieldKey" FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND group_key=${groupKey} ORDER BY path`),byPath=new Map(existing.map((row)=>[String(row.path),String(row.nodeId)])),byId=new Map(existing.map((row)=>[String(row.nodeId),row])),protectedIds=new Set<string>(),sensitiveKeys=sensitiveFieldKeys(group.fields)
   for(const row of existing)if(sensitiveKeys.has(String(row.fieldKey))){let cursor:Record<string,unknown>|undefined=row;while(cursor){const id=String(cursor.nodeId);if(protectedIds.has(id))break;protectedIds.add(id);const parentId:unknown=cursor.parentNodeId;cursor=parentId===null||parentId===undefined?undefined:byId.get(String(parentId))}}
@@ -1252,8 +1269,9 @@ async function normalizeStagedForPublish(tx:FieldsReader,plan:FieldsImportPlan,i
   if(item.action==='skip')return item
   const after=plain(item.after,'staged.after')
   if(item.kind==='entity'||item.kind==='optionsValues'){
+    const projectClones = createPortableCloneProjector(plan.manifest.definitions.versions)
     const values=plain(after.values,'staged.values'),versions=revisionsMap(after.definitionVersions,'staged.definitionVersions'),normalized:Record<string,unknown>={},refValue=item.kind==='entity'?ref(after.sourceRef,'staged.entity.sourceRef'):{entityType:'options',entityId:boundedString(after.pageKey,'staged.options.pageKey',128)},runtimeContext=Object.freeze({...context,fieldTypeRegistry:registry}) as FieldsContext
-    for(const [groupKey,value] of Object.entries(values)){const revision=versions[groupKey],source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===revision);if(!revision||!source)fail('integrity',`missing source group definition ${groupKey}`);const writable=importWritableGroup(source.definition),filtered=filterWritableValues(source.definition.fields,plain(value,`staged.values.${groupKey}`));normalized[groupKey]=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`,'stored-values')}
+    for(const [groupKey,value] of Object.entries(values)){const revision=versions[groupKey],source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===revision);if(!revision||!source)fail('integrity',`missing source group definition ${groupKey}`);const group=projectClones(source.definition),writable=importWritableGroup(group),filtered=filterWritableValues(group.fields,plain(value,`staged.values.${groupKey}`));normalized[groupKey]=await __fieldBlockLifecycleInternals.validateBlockFieldMap(writable.fields,filtered,runtimeContext,`import.${refValue.entityType}.${refValue.entityId}.${groupKey}`,'stored-values')}
     return Object.freeze({...item,after:snapshotStorage({...after,values:Object.freeze(normalized)},'staged.normalized')})
   }
   if(item.kind==='revision'&&after.blockDocument!==undefined){const parsed=blockDocument(after.blockDocument,DEFAULT_IMPORT_LIMITS,'staged.revision.blockDocument'),document=pinsMapped?parsed:remapBlockPins(plan,parsed),serialized=await validateImportedBlockDocument(tx,document,registry,codeRegistry,context);return Object.freeze({...item,after:snapshotStorage({...after,blockDocument:JSON.parse(serialized)},'staged.normalized')})}
@@ -1318,6 +1336,7 @@ function inFieldsPublicationOrder(staged:readonly {section:FieldsImportSection;o
 async function predictFieldsCorpusFromSnapshot(initial:FieldsValueCorpusSnapshot,journal:FieldsImportJournal,plan:FieldsImportPlan,staged:readonly {section:FieldsImportSection;ordinal:number;item:StagedItem}[]):Promise<string>{
   let snapshot=initial
   const sessionId=journal.staging.hostSessionId
+  const projectClones = createPortableCloneProjector(plan.manifest.definitions.versions)
   for(const {item} of inFieldsPublicationOrder(staged)){
     if(item.action==='skip')continue
     const after=plain(item.after,'staged.after')
@@ -1332,8 +1351,8 @@ async function predictFieldsCorpusFromSnapshot(initial:FieldsValueCorpusSnapshot
     }
     if(item.kind==='entity'||item.kind==='optionsValues'){
       const refValue=item.kind==='entity'?ref(after.sourceRef,'staged.entity.sourceRef'):{entityType:'options',entityId:boundedString(after.pageKey,'staged.options.pageKey',128)},values=plain(after.values,'staged.values'),versions=revisionsMap(after.definitionVersions,'staged.definitionVersions')
-      for(const [groupKey,value] of Object.entries(values)){const sourceRevision=versions[groupKey];if(!sourceRevision)fail('integrity',`value has no pinned revision for ${groupKey}`);const source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===sourceRevision);if(!source)fail('integrity',`missing source group definition ${groupKey}@${sourceRevision}`);const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),beforeRows=Array.isArray(item.before)?item.before.map((raw)=>plain(raw,'staged.before.node')).filter((row)=>row.groupKey===groupKey):[],byId=new Map(beforeRows.map((row)=>[String(row.nodeId),row])),protectedPaths=new Set<string>(),sensitiveKeys=sensitiveFieldKeys(source.definition.fields);for(const row of beforeRows)if(sensitiveKeys.has(String(row.fieldKey))){let cursor:Record<string,unknown>|undefined=row;while(cursor){protectedPaths.add(String(cursor.path));const parentNodeId:unknown=cursor.parentNodeId;cursor=parentNodeId===null||parentNodeId===undefined?undefined:byId.get(String(parentNodeId))}}
-        const retained=snapshot.nodes.filter((raw)=>{const row=plain(raw,'node');return !(row.entityType===refValue.entityType&&row.entityId===refValue.entityId&&row.groupKey===groupKey)||protectedPaths.has(String(row.path))}).map((raw)=>{const row=plain(raw,'node');return row.entityType===refValue.entityType&&row.entityId===refValue.entityId&&row.groupKey===groupKey&&protectedPaths.has(String(row.path))?canonicalNodeRow({...row,definitionRevision:destinationRevision,hostSessionId:sessionId}):raw}),writable=importWritableGroup(source.definition),filtered=filterWritableValues(source.definition.fields,plain(value,`staged.values.${groupKey}`)),rows=encodeFieldValueNodes(writable,filtered,{entityType:refValue.entityType,entityId:refValue.entityId,definitionRevision:destinationRevision,nodeIdForPath:(path)=>path})
+      for(const [groupKey,value] of Object.entries(values)){const sourceRevision=versions[groupKey];if(!sourceRevision)fail('integrity',`value has no pinned revision for ${groupKey}`);const source=plan.manifest.definitions.versions.find((entry)=>entry.groupKey===groupKey&&entry.revision===sourceRevision);if(!source)fail('integrity',`missing source group definition ${groupKey}@${sourceRevision}`);const destinationRevision=mappedRevision(plan,'grouprev',groupKey,sourceRevision),beforeRows=Array.isArray(item.before)?item.before.map((raw)=>plain(raw,'staged.before.node')).filter((row)=>row.groupKey===groupKey):[],byId=new Map(beforeRows.map((row)=>[String(row.nodeId),row])),protectedPaths=new Set<string>(),group=projectClones(source.definition),sensitiveKeys=sensitiveFieldKeys(group.fields);for(const row of beforeRows)if(sensitiveKeys.has(String(row.fieldKey))){let cursor:Record<string,unknown>|undefined=row;while(cursor){protectedPaths.add(String(cursor.path));const parentNodeId:unknown=cursor.parentNodeId;cursor=parentNodeId===null||parentNodeId===undefined?undefined:byId.get(String(parentNodeId))}}
+        const retained=snapshot.nodes.filter((raw)=>{const row=plain(raw,'node');return !(row.entityType===refValue.entityType&&row.entityId===refValue.entityId&&row.groupKey===groupKey)||protectedPaths.has(String(row.path))}).map((raw)=>{const row=plain(raw,'node');return row.entityType===refValue.entityType&&row.entityId===refValue.entityId&&row.groupKey===groupKey&&protectedPaths.has(String(row.path))?canonicalNodeRow({...row,definitionRevision:destinationRevision,hostSessionId:sessionId}):raw}),writable=importWritableGroup(group),filtered=filterWritableValues(group.fields,plain(value,`staged.values.${groupKey}`)),rows=encodeFieldValueNodes(writable,filtered,{entityType:refValue.entityType,entityId:refValue.entityId,definitionRevision:destinationRevision,nodeIdForPath:(path)=>path})
         snapshot={...snapshot,nodes:Object.freeze([...retained,...rows.filter((row)=>!protectedPaths.has(row.path)).map((row)=>canonicalNodeRow({...row,hostSessionId:sessionId}))])}
       }
       continue
@@ -1441,6 +1460,7 @@ async function preparePublishedStagedItems(
   const items: D1BatchItem[] = []
   const pending = new Map<D1PublicationTable, { insert: D1PublicationRow[]; update: D1PublicationRow[]; shadow: D1PublicationRow[] }>()
   const nodeChanges: { statement: SQLWrapper; guard: SQLWrapper }[] = []
+  const projectClones = createPortableCloneProjector(plan.manifest.definitions.versions)
   const sessionId = journal.staging.hostSessionId
   const now = new Date().toISOString()
   function queue(table: D1PublicationTable, row: D1PublicationRow, kind: 'insert' | 'update' | 'shadow' = 'insert') {
@@ -1502,7 +1522,8 @@ async function preparePublishedStagedItems(
         const revision = mappedRevision(plan, 'grouprev', groupKey, sourceRevision)
         const before = Array.isArray(item.before) ? item.before.map(raw => plain(raw, 'before.node')).filter(row => row.groupKey === groupKey) : []
         const byId = new Map(before.map(row => [String(row.nodeId), row]))
-        const sensitive = sensitiveFieldKeys(source.definition.fields)
+        const group = projectClones(source.definition)
+        const sensitive = sensitiveFieldKeys(group.fields)
         const protectedIds = new Set<string>()
         for (const row of before) {
           if (!sensitive.has(String(row.fieldKey))) continue
@@ -1516,8 +1537,8 @@ async function preparePublishedStagedItems(
           }
         }
         const ids = new Map(before.map(row => [String(row.path), String(row.nodeId)]))
-        const writable = importWritableGroup(source.definition)
-        const filtered = filterWritableValues(source.definition.fields, plain(value, `staged.values.${groupKey}`))
+        const writable = importWritableGroup(group)
+        const filtered = filterWritableValues(group.fields, plain(value, `staged.values.${groupKey}`))
         const encoded = encodeFieldValueNodes(writable, filtered, {
           entityType: target.entityType, entityId: target.entityId, definitionRevision: revision,
           nodeIdForPath(path) {
@@ -1783,8 +1804,10 @@ export async function planPublishedFieldsImportReverse(
   await assertRuntimeBindings(tx,plan,registry,codeRegistry,false)
   const publishedValueCorpusVersion=current.payload.publishedValueCorpusVersion
   if(!publishedValueCorpusVersion)fail('integrity','published import has no corpus version')
-  if(await valueCorpusVersion(tx,scope)!==publishedValueCorpusVersion)fail('stale-plan','published corpus changed after import')
+  const published = await readValueCorpus(tx, scope)
+  if(await hashValueCorpus(published)!==publishedValueCorpusVersion)fail('stale-plan','published corpus changed after import')
   const staged=await readVerifiedStaging(tx,current.journal,plan),beforeImageHash=await stagingBeforeImageHash(staged)
+  assertPortableCloneSourcesRetained(published, restoredFieldsCorpusSnapshot(published, staged), registry)
   const material={importId,originalPlanId:plan.planId,manifestHash:plan.manifestHash,publishedValueCorpusVersion,beforeImageHash,counts:plan.counts,scope,requiredAuthority:plan.requiredAuthority,authorizationPolicyVersion,registryVersion:registry.version,codeRegistryVersion:codeRegistry.version,codeRegistryHash:codeRegistry.canonicalHash}
   return Object.freeze({reversePlanId:await fieldsRequestHash(material),importId,originalPlanId:plan.planId,manifestHash:plan.manifestHash,publishedValueCorpusVersion,beforeImageHash,counts:plan.counts,scope,requiredAuthority:plan.requiredAuthority,authorizationPolicyVersion})
 }
@@ -1878,6 +1901,22 @@ function restoredFieldsCorpusSnapshot(published:FieldsValueCorpusSnapshot,staged
   return sortedCorpus(snapshot)
 }
 
+function assertPortableCloneSourcesRetained(before: FieldsValueCorpusSnapshot, after: FieldsValueCorpusSnapshot,
+  registry: FieldTypeRegistry): void {
+  const identities = (rows: readonly FieldStorageValue[]) => new Set(rows.map(raw => {
+    const row = plain(raw, 'group version')
+    return cloneSourceKey({ groupKey: String(row.groupKey), canonicalHash: String(row.canonicalHash) })
+  }))
+  const retained = identities(after.groupVersions)
+  const removed = new Set([...identities(before.groupVersions)].filter(identity => !retained.has(identity)))
+  if (!removed.size) return
+  for (const raw of [...after.groups, ...after.groupVersions]) {
+    const { definition } = plain(raw, 'group definition')
+    if (JSON.stringify(definition).includes('@sha256:') && portableClonePins(parseImportGroup(definition, registry))
+      .some(pin => removed.has(cloneSourceKey(pin)))) fail('stale-plan', 'published reverse would remove a retained clone source')
+  }
+}
+
 async function prepareReversedStagedItems(db:FieldsImportD1PreparationDb,journal:FieldsImportJournal,staged:readonly {item:StagedItem}[]):Promise<readonly D1BatchItem[]>{
   const items:D1BatchItem[]=[],sessionId=journal.staging.hostSessionId,push=(statement:SQLWrapper,expected=1)=>{items.push(db.prepare(statement),db.prepare(d1AssertPreviousChanges(expected)))}
   for(const {item} of [...staged].reverse()){
@@ -1929,7 +1968,7 @@ export async function prepareReversePublishedFieldsImportD1(db:FieldsImportD1Pre
   if(receipt){if(receipt.kind!=='fields:import-reverse'||receipt.principalScope!==principal||receipt.requestHash!==requestHash)fail('operation-conflict','operation id was already used with different input or scope');const result=receiptJournal(receipt.result);return boundedD1Contribution(d1Items(await d1ImportReplayGuard(db,command.operationId,'fields:import-reverse',principal,requestHash,reversePlan.importId,result)),result)}
   const current=await readJournal(db,reversePlan.importId);if(!current)fail('access-denied','import session is unavailable');const plan=current.payload.plan
   await assertPlanIdentity(plan);if(!sameScope(scope,plan.scope)||!sameScope(scope,reverseScope)||command.expectedPlanId!==plan.planId||command.expectedManifestHash!==plan.manifestHash||reversePlan.originalPlanId!==plan.planId||reversePlan.manifestHash!==plan.manifestHash)fail('operation-conflict','reverse command identity differs from import plan');if(scopePolicy!==reversePlan.authorizationPolicyVersion)fail('access-denied','import session is unavailable');if(current.journal.state!=='published'||current.journal.nextSection!==null||current.journal.nextOffset!==0)fail('stale-journal','import is not published');const policy=await authorizePlan(context,plan);if(policy!==reversePlan.authorizationPolicyVersion)fail('access-denied','import session is unavailable');await assertRuntimeBindings(db,plan,registry,codeRegistry,false)
-  const expectedVersion=commandVersion(command.expectedJournalVersion,'command.expectedJournalVersion');if(expectedVersion===null||command.expectedSection!==null||command.expectedOffset!==0||current.journal.version!==command.expectedJournalVersion)fail('stale-journal','import journal coordinate changed');const published=await readValueCorpus(db,scope);if(current.payload.publishedValueCorpusVersion!==reversePlan.publishedValueCorpusVersion||await hashValueCorpus(published)!==reversePlan.publishedValueCorpusVersion)fail('stale-plan','published corpus changed after reverse planning');const staged=await readVerifiedStaging(db,current.journal,plan);if(await stagingBeforeImageHash(staged)!==reversePlan.beforeImageHash)fail('stale-plan','retained before-image ledger changed');const restored=restoredFieldsCorpusSnapshot(published,staged);if(await hashValueCorpus(restored)!==plan.valueCorpusVersion)fail('integrity','published reverse would not restore the original corpus')
+  const expectedVersion=commandVersion(command.expectedJournalVersion,'command.expectedJournalVersion');if(expectedVersion===null||command.expectedSection!==null||command.expectedOffset!==0||current.journal.version!==command.expectedJournalVersion)fail('stale-journal','import journal coordinate changed');const published=await readValueCorpus(db,scope);if(current.payload.publishedValueCorpusVersion!==reversePlan.publishedValueCorpusVersion||await hashValueCorpus(published)!==reversePlan.publishedValueCorpusVersion)fail('stale-plan','published corpus changed after reverse planning');const staged=await readVerifiedStaging(db,current.journal,plan);if(await stagingBeforeImageHash(staged)!==reversePlan.beforeImageHash)fail('stale-plan','retained before-image ledger changed');const restored=restoredFieldsCorpusSnapshot(published,staged);assertPortableCloneSourcesRetained(published,restored,registry);if(await hashValueCorpus(restored)!==plan.valueCorpusVersion)fail('integrity','published reverse would not restore the original corpus')
   const nextVersion=expectedVersion+1,result:FieldsImportJournal=Object.freeze({...current.journal,version:String(nextVersion),state:'reversed',nextSection:null,nextOffset:0}),now=new Date().toISOString(),stagingIdentities=await readVerifiedStagingPrefix(db,current.journal,plan),pending=db.prepare(sql`INSERT INTO fields_operation_receipts (operation_id,kind,principal_scope,request_hash,result,created_at) SELECT ${command.operationId},'fields:import-reverse',${principal},${requestHash},${JSON.stringify({pending:true})},${now} WHERE ${d1ValueCorpusPredicate(published)} AND ${d1StagingPrefixPredicate(current.journal,stagingIdentities)}`),pendingGuard=db.prepare(d1AssertPreviousChanges(1)),reversing=db.prepare(sql`UPDATE fields_import_journal SET version=version+1,state='reversing',updated_at=${now} WHERE import_id=${reversePlan.importId} AND host_session_id=${current.journal.staging.hostSessionId} AND version=${expectedVersion} AND state='published' AND next_section IS NULL AND next_offset=0 AND plan_hash=${plan.planId} AND manifest_hash=${plan.manifestHash} AND high_water_mark=${reversePlan.publishedValueCorpusVersion}`),reversingGuard=db.prepare(d1AssertPreviousChanges(1)),mutations=await prepareReversedStagedItems(db,current.journal,staged),restoredGuard=db.prepare(sql`SELECT CASE WHEN ${d1ValueCorpusPredicate(restored)} THEN 1 ELSE json_extract('not-json','$') END AS ok`),reversed=db.prepare(sql`UPDATE fields_import_journal SET state='reversed',next_section=NULL,next_offset=0,high_water_mark=${plan.valueCorpusVersion},updated_at=${now} WHERE import_id=${reversePlan.importId} AND version=${nextVersion} AND state='reversing'`),reversedGuard=db.prepare(d1AssertPreviousChanges(1)),complete=db.prepare(sql`UPDATE fields_operation_receipts SET result=${JSON.stringify(result)} WHERE operation_id=${command.operationId} AND kind='fields:import-reverse' AND principal_scope=${principal} AND request_hash=${requestHash} AND json(result)=json(${JSON.stringify({pending:true})})`),completeGuard=db.prepare(d1AssertPreviousChanges(1))
   return boundedD1Contribution(d1Items(pending,pendingGuard,reversing,reversingGuard,...mutations,restoredGuard,reversed,reversedGuard,complete,completeGuard),result)
 }
@@ -1963,9 +2002,11 @@ export async function reversePublishedFieldsImport(
   const policy=await authorizePlan(context,plan)
   if(policy!==reversePlan.authorizationPolicyVersion)fail('access-denied','import session is unavailable')
   await assertRuntimeBindings(tx,plan,registry,codeRegistry,false)
-  if(current.payload.publishedValueCorpusVersion!==reversePlan.publishedValueCorpusVersion||await valueCorpusVersion(tx,scope)!==reversePlan.publishedValueCorpusVersion)fail('stale-plan','published corpus changed after reverse planning')
+  const published = await readValueCorpus(tx, scope)
+  if(current.payload.publishedValueCorpusVersion!==reversePlan.publishedValueCorpusVersion||await hashValueCorpus(published)!==reversePlan.publishedValueCorpusVersion)fail('stale-plan','published corpus changed after reverse planning')
   const staged=await readVerifiedStaging(tx,current.journal,plan)
   if(await stagingBeforeImageHash(staged)!==reversePlan.beforeImageHash)fail('stale-plan','retained before-image ledger changed')
+  assertPortableCloneSourcesRetained(published, restoredFieldsCorpusSnapshot(published, staged), registry)
 
   const nextVersion=await casJournal(tx,current,command,{state:'reversed',section:null,offset:0})
   for(const entry of [...staged].reverse())await reverseStagedItem(tx,current.journal.staging.hostSessionId,entry.item)
