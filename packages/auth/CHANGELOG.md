@@ -1,5 +1,24 @@
 # @openprim/auth
 
+## 0.2.0
+
+### Minor Changes
+
+- 1a8e0c5: Make custom-engine sign-in check account state while issuing the session. A confirmed refresh-token replay now revokes all sessions for the account and advances its session version atomically. Direct callers of `rotateRefreshToken` must pass a transactional PostgreSQL adapter or an existing transaction at `READ COMMITTED`.
+- 25ae393: `createCustomEngine` accepts an optional `passwordHasher` with `hash` and `verify` methods. The engine initializes its verification sentinel before looking up an account on the first sign-in. Supply the existing `pepper` binding alongside the port to verify and upgrade built-in hashes on successful sign-in. Both verifiers run on every attempt during that migration. The Auth README explains how to finish the migration and remove the old pepper binding.
+
+### Patch Changes
+
+- 27e6691: Restore guarded session issuance for existing D1 integrations while preserving the PostgreSQL account lock and shared credential checks.
+- 11b440b: Revoke account sessions atomically on D1 after a refresh token replay while preserving the PostgreSQL transaction and shared refresh policy.
+- a92289a: Every export of these packages now also has a `"default"` condition pointing at the same ESM file as `"import"`. CommonJS-based loaders, such as the one drizzle-kit uses to read schema files, can now resolve them (with only `"import"` they failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`). ESM consumers are unaffected.
+- Updated dependencies [c4abba1]
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/util@0.2.0
+  - @openprim/mail@0.2.0
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

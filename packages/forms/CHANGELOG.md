@@ -1,5 +1,20 @@
 # @openprim/forms
 
+## 0.2.0
+
+### Minor Changes
+
+- 8983b84: `createDbSubmissionStore().list` pages by `(createdAt, id)` instead of `createdAt` alone, so submissions that share a millisecond across a page boundary are no longer skipped. `nextCursor` is now an opaque string; pass it back unchanged. Cursors issued by earlier versions (a bare `createdAt` ISO string) are still accepted, and a malformed cursor rejects with `RangeError`. `formsTableSql` creates the index `form_submissions_form_created_id_idx` on `(form_id, created_at DESC, id DESC)` that this query uses; existing databases should create it too (the old `form_submissions_form_created_idx` is then redundant and can be dropped).
+
+### Patch Changes
+
+- a92289a: Every export of these packages now also has a `"default"` condition pointing at the same ESM file as `"import"`. CommonJS-based loaders, such as the one drizzle-kit uses to read schema files, can now resolve them (with only `"import"` they failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`). ESM consumers are unaffected.
+- Updated dependencies [c4abba1]
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/util@0.2.0
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

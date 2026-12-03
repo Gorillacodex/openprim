@@ -1,5 +1,41 @@
 # @openprim/fields
 
+## 0.2.0
+
+### Minor Changes
+
+- 4b4b2a3: Export content and fields through a host-verified D1 read snapshot. Preserve the canonical version of exported field revisions.
+- aaca991: Allow combined transfer hosts to map a field revision's parent to an authorized destination revision during import planning.
+- b7546f9: Prepare a current block document and its scoped receipt for an atomic D1 batch with the host's linked content revision.
+- 51daefd: Prepare guarded fields revision restores for a host-owned D1 batch. Restoring a revision also restores its current block-document state, including a previously absent document.
+- e5e1e0e: Back up and purge a complete Field group corpus in native D1 and restore it with its original immutable history and autosave pins.
+- ee5c15d: Migrate recursive field-group values and current document pins atomically on D1 while preserving immutable history and row identities.
+- b099f9d: Prepare a native D1 restore for verified Options Page backups, including archived revisions and autosaves.
+- 7b83c26: Expose a complete Options Page backup projection that preserves revision and autosave metadata.
+- b054b1c: Add native D1 preview and guarded apply for compatible field-group edits while preserving the current values, historical revisions, and block documents.
+- bfac888: Prepare field group creation, immutable history and the scoped receipt for a native D1 batch.
+- a3ea69e: Support explicit retention and deactivation in native D1 field group changes.
+
+### Patch Changes
+
+- 298659b: Preserve canonical empty optional leaves when importing native entity and Options Page values on D1 and PostgreSQL.
+- ce3b0fa: Make normalized field definitions reparseable when optional settings are omitted, while preserving canonical hashes and input validation.
+- 2adbb70: Compact native D1 Fields publication and verify recursive node replacement without relying on cascade change counts.
+- 36ea523: Compact native Fields corpus preflight and stage bounded definition groups within the D1 invocation budget.
+- 2f3a805: Validate all own properties and bound arrays and strings before parsing immutable field definitions. Preserve canonical hashes for valid stored definitions.
+- 387dd0e: Prepare native Block purge and restore against complete immutable backups of the selected document and revision corpus.
+- 426a8d3: Deactivate native D1 Block definitions while retaining referenced documents and immutable versions under the reviewed retainUnknown strategy.
+- d8b2cdf: Prepare native D1 Block creation with pinned template validation and immutable definition replay.
+- e04f47c: Support native D1 Block definition mapping with guarded current and reusable document updates and preserved historical revisions.
+- d19e8d3: Preview and prepare compatible native D1 Block changes while preserving affected documents and immutable revisions.
+- 531f2b1: Prepare native D1 Options Page deactivation and audited purge using exact corpus evidence and immutable backup verification.
+- d0edcc4: Prepare native D1 Options Page creation and updates with current authorization, hierarchy guards and immutable operation replay.
+- c9b2eaf: Preserve existing Options Page update receipts and distinguish an explicit PostgreSQL field clear from an omitted patch field.
+- 479fcef: Expose the current immutable Block revision and support published-only group reads. Render each existing Block at its saved revision, limit insertion to compatible bindings, and edit registered attributes through labeled controls.
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

@@ -1,5 +1,17 @@
 # @openprim/i18n
 
+## 0.2.0
+
+### Minor Changes
+
+- 13de573: `resolveLocale` accepts an optional third argument, `{ sources }`, that lists which of `'path'`, `'cookie'` and `'accept-language'` to consult and in what order. Pass `{ sources: ['path'] }` on SEO sites so `/` always resolves to the default locale regardless of the visitor's cookie or `Accept-Language`. Calls without the argument behave as before.
+
+### Patch Changes
+
+- Updated dependencies [c4abba1]
+- Updated dependencies [a92289a]
+  - @openprim/util@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

@@ -1,5 +1,17 @@
 # @openprim/i18n-translator
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [a6d86c2]
+- Updated dependencies [a84e4be]
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/jobs@0.2.0
+  - @openprim/db@0.2.0
+  - @openprim/i18n-content@0.1.1
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

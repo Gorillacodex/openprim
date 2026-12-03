@@ -5,7 +5,7 @@
   },
   "modules": {
     "@openprim/affiliate": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/affiliate",
       "deps": [
         "@openprim/billing",
@@ -50,7 +50,7 @@
       ]
     },
     "@openprim/affiliate-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/affiliate-react",
       "deps": [
         "@openprim/affiliate",
@@ -109,7 +109,7 @@
       ]
     },
     "@openprim/audit": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/audit",
       "deps": [
         "@openprim/db"
@@ -127,7 +127,7 @@
       ]
     },
     "@openprim/auth": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/auth",
       "deps": [
         "@openprim/db",
@@ -177,7 +177,7 @@
       ]
     },
     "@openprim/auth-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/auth-react",
       "deps": [
         "@openprim/auth"
@@ -193,7 +193,7 @@
       ]
     },
     "@openprim/billing": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/billing",
       "deps": [
         "@openprim/db",
@@ -249,7 +249,7 @@
       ]
     },
     "@openprim/cache": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/cache",
       "deps": [
         "@openprim/util"
@@ -281,7 +281,7 @@
       ]
     },
     "@openprim/comments": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/comments",
       "deps": [
         "@openprim/ai",
@@ -303,7 +303,7 @@
       ]
     },
     "@openprim/commerce-cart": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-cart",
       "deps": [
         "@openprim/db"
@@ -349,7 +349,7 @@
       ]
     },
     "@openprim/commerce-catalog": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-catalog",
       "deps": [
         "@openprim/db"
@@ -390,7 +390,7 @@
       ]
     },
     "@openprim/commerce-checkout": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-checkout",
       "deps": [
         "@openprim/billing",
@@ -431,7 +431,7 @@
       ]
     },
     "@openprim/commerce-checkout-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-checkout-react",
       "deps": [
         "@openprim/billing-react",
@@ -457,7 +457,7 @@
       ]
     },
     "@openprim/commerce-fulfillment": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-fulfillment",
       "deps": [
         "@openprim/commerce-orders",
@@ -492,7 +492,7 @@
       ]
     },
     "@openprim/commerce-inventory": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-inventory",
       "deps": [
         "@openprim/db"
@@ -513,7 +513,7 @@
       ]
     },
     "@openprim/commerce-marketplace": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-marketplace",
       "deps": [
         "@openprim/commerce-catalog",
@@ -584,7 +584,7 @@
       ]
     },
     "@openprim/commerce-orders": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-orders",
       "deps": [
         "@openprim/billing",
@@ -633,7 +633,7 @@
       ]
     },
     "@openprim/commerce-promotions": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-promotions",
       "deps": [
         "@openprim/db"
@@ -651,7 +651,7 @@
       ]
     },
     "@openprim/commerce-reviews": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-reviews",
       "deps": [
         "@openprim/db"
@@ -690,7 +690,7 @@
       ]
     },
     "@openprim/content": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/content",
       "deps": [
         "@openprim/db",
@@ -733,7 +733,7 @@
       ]
     },
     "@openprim/content-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/content-react",
       "deps": [
         "@openprim/content",
@@ -750,7 +750,7 @@
       ]
     },
     "@openprim/db": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/db",
       "deps": [
         "@openprim/util"
@@ -811,7 +811,7 @@
       ]
     },
     "@openprim/entitlements": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/entitlements",
       "deps": [
         "@openprim/db"
@@ -826,7 +826,7 @@
       ]
     },
     "@openprim/fields": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/fields",
       "deps": [
         "@openprim/db"
@@ -847,7 +847,7 @@
       ]
     },
     "@openprim/fields-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/fields-react",
       "deps": [
         "@openprim/fields",
@@ -864,7 +864,7 @@
       ]
     },
     "@openprim/forms": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/forms",
       "deps": [
         "@openprim/db",
@@ -889,7 +889,7 @@
       ]
     },
     "@openprim/forms-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/forms-react",
       "deps": [
         "@openprim/forms",
@@ -906,7 +906,7 @@
       ]
     },
     "@openprim/helpdesk": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/helpdesk",
       "deps": [
         "@openprim/db"
@@ -924,7 +924,7 @@
       ]
     },
     "@openprim/i18n": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/i18n",
       "deps": [
         "@openprim/util"
@@ -963,7 +963,7 @@
       ]
     },
     "@openprim/i18n-content": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/i18n-content",
       "deps": [
         "@openprim/db"
@@ -984,7 +984,7 @@
       ]
     },
     "@openprim/i18n-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/i18n-react",
       "deps": [
         "@openprim/i18n"
@@ -1006,7 +1006,7 @@
       ]
     },
     "@openprim/i18n-translator": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/i18n-translator",
       "deps": [
         "@openprim/ai",
@@ -1027,7 +1027,7 @@
       ]
     },
     "@openprim/inventory": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/inventory",
       "deps": [
         "@openprim/db",
@@ -1043,7 +1043,7 @@
       ]
     },
     "@openprim/invoicing": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/invoicing",
       "deps": [
         "@openprim/db"
@@ -1078,7 +1078,7 @@
       ]
     },
     "@openprim/jobs": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/jobs",
       "deps": [
         "@openprim/db"
@@ -1116,7 +1116,7 @@
       ]
     },
     "@openprim/ledger": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/ledger",
       "deps": [
         "@openprim/db"
@@ -1146,7 +1146,7 @@
       ]
     },
     "@openprim/mail": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/mail",
       "deps": [
         "@openprim/util"
@@ -1192,7 +1192,7 @@
       ]
     },
     "@openprim/marketing": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/marketing",
       "deps": [
         "@openprim/db",
@@ -1220,7 +1220,7 @@
       ]
     },
     "@openprim/menus": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/menus",
       "deps": [
         "@openprim/db"
@@ -1251,7 +1251,7 @@
       ]
     },
     "@openprim/metering": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/metering",
       "deps": [
         "@openprim/db"
@@ -1271,7 +1271,7 @@
       ]
     },
     "@openprim/notifications": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/notifications",
       "deps": [
         "@openprim/db",
@@ -1300,7 +1300,7 @@
       ]
     },
     "@openprim/notifications-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/notifications-react",
       "deps": [
         "@openprim/notifications",
@@ -1335,7 +1335,7 @@
       ]
     },
     "@openprim/query-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/query-react",
       "deps": [
         "@openprim/util"
@@ -1407,7 +1407,7 @@
       ]
     },
     "@openprim/record-store": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/record-store",
       "deps": [
         "@openprim/db"
@@ -1433,7 +1433,7 @@
       ]
     },
     "@openprim/search": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/search",
       "deps": [
         "@openprim/db",
@@ -1446,7 +1446,7 @@
       ]
     },
     "@openprim/seo": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/seo",
       "deps": [],
       "subpaths": [
@@ -1474,7 +1474,7 @@
       ]
     },
     "@openprim/tax": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/tax",
       "deps": [
         "@openprim/db"
@@ -1492,7 +1492,7 @@
       ]
     },
     "@openprim/tenancy": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/tenancy",
       "deps": [
         "@openprim/db"
@@ -1549,7 +1549,7 @@
       ]
     },
     "@openprim/ui-primitives": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/ui-primitives",
       "deps": [
         "@openprim/ui-tokens",
@@ -1786,7 +1786,7 @@
       ]
     },
     "@openprim/uploads": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/uploads",
       "deps": [
         "@openprim/db"
@@ -1858,7 +1858,7 @@
       ]
     },
     "@openprim/util": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/util",
       "deps": [
         "parse5"
