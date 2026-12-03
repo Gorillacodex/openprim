@@ -1,5 +1,12 @@
 # @openprim/ui-primitives
 
+## 0.2.0
+
+### Minor Changes
+
+- 4b55706: Add an opt-in header-first DashboardShell layout with a labeled navigation landmark, an accessible mobile disclosure, and persistent desktop navigation while main content scrolls.
+- 40114b6: Add page-scoped selection to DataTable and support submitted server search with authoritative result announcements. Pagination can display First and Last controls and announce the current page.
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

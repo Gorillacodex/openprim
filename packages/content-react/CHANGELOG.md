@@ -1,5 +1,37 @@
 # @openprim/content-react
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [e118e71]
+- Updated dependencies [4b4b2a3]
+- Updated dependencies [d5369d2]
+- Updated dependencies [47da44e]
+- Updated dependencies [b1d6eee]
+- Updated dependencies [5ac8095]
+- Updated dependencies [3042f9c]
+- Updated dependencies [92cdaf0]
+- Updated dependencies [ab9a1c5]
+- Updated dependencies [0483c62]
+- Updated dependencies [60637af]
+- Updated dependencies [219b53d]
+- Updated dependencies [0d4615e]
+- Updated dependencies [97740ad]
+- Updated dependencies [7f8a89e]
+- Updated dependencies [ec3462a]
+- Updated dependencies [914c3b5]
+- Updated dependencies [c09bf34]
+- Updated dependencies [50d7745]
+- Updated dependencies [4b1cd71]
+- Updated dependencies [a4d2631]
+- Updated dependencies [8013085]
+- Updated dependencies [46ea767]
+- Updated dependencies [a92289a]
+- Updated dependencies [d178fd2]
+- Updated dependencies [ec1a59c]
+  - @openprim/content@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

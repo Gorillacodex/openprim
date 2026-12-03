@@ -1,5 +1,15 @@
 # @openprim/marketing
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [c4abba1]
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/mail@0.2.0
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

@@ -1,5 +1,17 @@
 # @openprim/comments
 
+## 0.2.0
+
+### Minor Changes
+
+- 95f057e: Add actor-scoped per-target batch counts and a grouped query for sorting authorized targets by comment count on D1 and Postgres.
+
+### Patch Changes
+
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

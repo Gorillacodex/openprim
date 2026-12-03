@@ -1,5 +1,16 @@
 # @openprim/notifications-react
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [4b55706]
+- Updated dependencies [40114b6]
+- Updated dependencies [c4abba1]
+- Updated dependencies [a92289a]
+  - @openprim/ui-primitives@0.2.0
+  - @openprim/notifications@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.
