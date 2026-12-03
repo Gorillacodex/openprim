@@ -1,5 +1,14 @@
 # @openprim/commerce-orders
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+  - @openprim/billing@0.1.1
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

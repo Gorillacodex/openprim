@@ -1,5 +1,12 @@
 # @openprim/i18n-react
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [13de573]
+  - @openprim/i18n@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

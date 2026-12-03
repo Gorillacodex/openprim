@@ -1,5 +1,23 @@
 # @openprim/jobs
 
+## 0.2.0
+
+### Minor Changes
+
+- a6d86c2: `JobRunnerDO`: `nudge(at)` makes sure an alarm is pending no later than `at`, and `alarm()` re-arms at the new overridable
+  `nextDueAt()` (default unchanged: `REARM_DELAY_MS` from now while any backlog remains). A runner whose backlog holds work due
+  later returns its earliest due time and sleeps until then, instead of waking every `REARM_DELAY_MS` to find nothing due.
+- a84e4be: Add `@openprim/jobs/retry` for transactional job insertion, fenced attempts, and event-driven
+  wakes. A handler can persist an explicit retry deadline or use the existing attempt-based backoff.
+  The next wake is the earliest pending deadline or lease expiry.
+
+### Patch Changes
+
+- a92289a: Every export of these packages now also has a `"default"` condition pointing at the same ESM file as `"import"`. CommonJS-based loaders, such as the one drizzle-kit uses to read schema files, can now resolve them (with only `"import"` they failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`). ESM consumers are unaffected.
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

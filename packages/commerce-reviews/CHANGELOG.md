@@ -1,5 +1,14 @@
 # @openprim/commerce-reviews
 
+## 0.1.1
+
+### Patch Changes
+
+- badb956: `pushReviewsSchema` no longer drops an existing `review` table. If the current schema already has a `review` table without `purchase_id` (for example an unrelated table of the host's), it now throws `ReviewsMigrateError` with detail `'incompatible-existing-table'` and leaves the table, its rows and anything that depends on it untouched. Previously it ran `DROP TABLE review CASCADE`. A `review` table in another schema is ignored.
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.
