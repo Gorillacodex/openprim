@@ -66,7 +66,60 @@ const MAX_DEPTH = 12, MAX_NODES = 1_000, MAX_INPUT_NODES = 10_000, MAX_STRING = 
 type Budget = { nodes: number; bytes: number };
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
 function fail(field: string, detail: string): never { throw new FieldDefinitionVersionError(field, detail); }
-function preflight(value: unknown, budget: Budget, depth = 0, seen = new Set<object>()): void { if (depth > 64) fail("fieldDefinitionVersion", "exceeds maximum depth"); if (value === null || typeof value === "boolean") { budget.bytes += 5; return; } if (typeof value === "string") { budget.bytes += new TextEncoder().encode(value).byteLength; if (value.length > MAX_STRING) fail("fieldDefinitionVersion", "contains an oversized string"); return; } if (typeof value === "number") { if (!Number.isFinite(value)) fail("fieldDefinitionVersion", "contains a non-finite number"); budget.bytes += 8; return; } if (value instanceof Date) { if (Object.getOwnPropertyNames(value).length !== 0 || Object.getOwnPropertySymbols(value).length !== 0 || Number.isNaN(Date.prototype.getTime.call(value))) fail("fieldDefinitionVersion", "contains an invalid Date"); budget.bytes += 24; return; } if (typeof value !== "object" || value === null || seen.has(value)) fail("fieldDefinitionVersion", "must be an acyclic data graph"); if (++budget.nodes > MAX_INPUT_NODES || budget.bytes > MAX_BYTES) fail("fieldDefinitionVersion", "exceeds maximum input size"); seen.add(value); const isArray = Array.isArray(value); if ((!isArray && Object.getPrototypeOf(value) !== Object.prototype) || Object.getOwnPropertySymbols(value).length) fail("fieldDefinitionVersion", "must contain only plain data objects and arrays"); const descriptors = Object.getOwnPropertyDescriptors(value); const keys = Object.keys(value); if (keys.length > MAX_ITEMS) fail("fieldDefinitionVersion", "contains an oversized collection"); for (const key of keys) { const d = descriptors[key]!; if (forbidden.has(key) || !d.enumerable || !("value" in d)) fail(`fieldDefinitionVersion.${key}`, "contains a forbidden key or accessor"); budget.bytes += new TextEncoder().encode(key).byteLength; preflight(d.value, budget, depth + 1, seen); } seen.delete(value); if (budget.bytes > MAX_BYTES) fail("fieldDefinitionVersion", "exceeds maximum input size"); }
+function chargeBytes(budget: Budget, bytes: number): void {
+  budget.bytes += bytes;
+  if (budget.bytes > MAX_BYTES) fail("fieldDefinitionVersion", "exceeds maximum input size");
+}
+
+function preflight(value: unknown, budget: Budget, depth = 0, seen = new Set<object>()): void {
+  if (depth > 64) fail("fieldDefinitionVersion", "exceeds maximum depth");
+  if (value === null || typeof value === "boolean") return chargeBytes(budget, 5);
+  if (typeof value === "string") {
+    if (value.length > MAX_STRING) fail("fieldDefinitionVersion", "contains an oversized string");
+    return chargeBytes(budget, new TextEncoder().encode(value).byteLength);
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) fail("fieldDefinitionVersion", "contains a non-finite number");
+    return chargeBytes(budget, 8);
+  }
+  if (value instanceof Date) {
+    let time: number;
+    try {
+      time = Date.prototype.getTime.call(value);
+    } catch {
+      fail("fieldDefinitionVersion", "contains an invalid Date");
+    }
+    if (Reflect.ownKeys(value).length || !Number.isFinite(time)) fail("fieldDefinitionVersion", "contains an invalid Date");
+    return chargeBytes(budget, 24);
+  }
+  if (typeof value !== "object" || seen.has(value)) fail("fieldDefinitionVersion", "must be an acyclic data graph");
+  if (++budget.nodes > MAX_INPUT_NODES) fail("fieldDefinitionVersion", "exceeds maximum input size");
+
+  const isArray = Array.isArray(value);
+  if (Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype)) {
+    fail("fieldDefinitionVersion", "must contain only plain data objects and arrays");
+  }
+  if (isArray && value.length > MAX_ITEMS) fail("fieldDefinitionVersion", "contains an oversized array");
+  const keys = Reflect.ownKeys(value);
+  if (isArray && (keys.length !== value.length + 1 || keys.pop() !== "length")) {
+    fail("fieldDefinitionVersion", "must be a dense array");
+  }
+  if (keys.length > MAX_ITEMS) fail("fieldDefinitionVersion", "contains an oversized collection");
+
+  seen.add(value);
+  for (const [index, key] of keys.entries()) {
+    if (isArray && key !== String(index)) fail("fieldDefinitionVersion", "must be a dense array");
+    if (typeof key !== "string") fail("fieldDefinitionVersion", "contains a symbol key");
+    if (key.length > MAX_STRING) fail("fieldDefinitionVersion", "contains an oversized key");
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (forbidden.has(key) || !descriptor?.enumerable || !("value" in descriptor)) {
+      fail(`fieldDefinitionVersion.${key}`, "contains a forbidden key or accessor");
+    }
+    chargeBytes(budget, new TextEncoder().encode(key).byteLength);
+    preflight(descriptor.value, budget, depth + 1, seen);
+  }
+  seen.delete(value);
+}
 function cloneData(value: unknown): unknown { if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value; if (Array.isArray(value)) return Object.freeze(value.map(cloneData)); const source = obj(value, "defaultValue"); const output: Record<string, unknown> = {}; for (const key of Object.keys(source)) output[key] = cloneData(source[key]); return Object.freeze(output); }
 function obj(value: unknown, path: string): Record<string, unknown> { if (typeof value !== "object" || value === null || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) fail(path, "must be a plain object"); return value as Record<string,unknown>; }
 function keys(v: Record<string,unknown>, allowed: readonly string[], path: string): void { for (const k of Object.keys(v)) if (!allowed.includes(k)) fail(`${path}.${k}`, "is not allowed"); }
