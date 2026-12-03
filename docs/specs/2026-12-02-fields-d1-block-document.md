@@ -9,3 +9,5 @@ Require a trusted host preparation callback to reprove current authority, defini
 Match D1's bound-value limit. Reject an oversized operation or missing required guard before returning any contribution. Keep Postgres callback identity and behavior.
 
 Block validation uses the host's optional `FieldsContext.mediaMetadata` resolver for media references in pinned field groups, including nested values. A reference requires trusted metadata and must satisfy the field's existing MIME, byte size, and dimension constraints. Hosts may omit the resolver for documents without non-null media values. Hosts that prepare native D1 writes supply metadata through their guarded reader when a media reference affects validation.
+
+PostgreSQL Block definition changes use the same prospective template graph and pinned document validation as native D1. Preview checks the candidate against the current graph and immutable definitions. Apply repeats validation inside the definition transaction using the candidate registry before recording the receipt. A template with unavailable media or other invalid values cannot become current.
