@@ -354,8 +354,11 @@ function validateDefinitionGraph(blocks: ReadonlyMap<string, ResolvedFieldBlock>
 }
 export function defineFieldBlock(definition: FieldBlockDefinition): CodeFieldBlock { return Object.freeze({ ...normalizeDefinition(definition), origin: 'code' }) }
 export async function resolveFieldBlocks(db: FieldsReader, input: { codeBlocks?: readonly CodeFieldBlock[] } = {}): Promise<ResolvedFieldBlockRegistry> {
-  const rows = await readCurrentRows(db)
-  const merged = mergeCurrent(rows, input.codeBlocks ?? [])
+  return resolveFieldBlockRows(db, await readCurrentRows(db), input.codeBlocks ?? [])
+}
+
+async function resolveFieldBlockRows(db: FieldsReader, rows: readonly CurrentBlockRow[], codeBlocks: readonly CodeFieldBlock[]): Promise<ResolvedFieldBlockRegistry> {
+  const merged = mergeCurrent(rows, codeBlocks)
   validateDefinitionGraph(merged.blocks)
   const snapshot = [...merged.blocks.values()].map((block) => ({ ...block })).sort((a, b) => a.key.localeCompare(b.key))
   const version = await fieldsRequestHash(snapshot)
@@ -373,6 +376,11 @@ export async function resolveFieldBlocks(db: FieldsReader, input: { codeBlocks?:
     }),
   })
   return attachRegistryReader(registry, db)
+}
+
+function validateDefinitionTemplate(definition: FieldBlockDefinition, registry: ResolvedFieldBlockRegistry, context: FieldsContext) {
+  if (!definition.template) return
+  return validateBlockDocument({ version: 1, roots: definition.template }, registry, { resolve: async () => null }, context, DEFAULT_BLOCK_POLICY)
 }
 async function readCurrentBlock(db: FieldsReader, blockKey: string): Promise<{ row: CurrentBlockRow; block: ResolvedFieldBlock } | null> {
   const rows = await executeRows<CurrentBlockRow>(db, sql`SELECT key, origin, version, active, current_revision AS "currentRevision", canonical_hash AS "canonicalHash", definition, shadowed_db_version AS "shadowedDbVersion" FROM field_block_definitions WHERE key = ${blockKey} LIMIT 1`)
@@ -420,7 +428,7 @@ export async function createFieldBlock(tx: FieldsTransaction, definition: FieldB
   await tx.execute(insertBlockVersion(normalized, 1, canonicalHash, now))
   if (normalized.template) {
     const registry = await resolveFieldBlocks(tx, { codeBlocks: input.codeBlocks })
-    await validateBlockDocument({ version: 1, roots: normalized.template }, registry, { resolve: async () => null }, context, DEFAULT_BLOCK_POLICY)
+    await validateDefinitionTemplate(normalized, registry, context)
   }
   const result: ResolvedFieldBlock = Object.freeze({ ...normalized, origin: 'db', version: 1, active: true })
   await writeFieldsReceipt(tx, { operationId: input.operationId, kind: 'fields:create-field-block', context: authorized, requestHash, result: Object.freeze({ key: normalized.key, version: 1 }) })
@@ -555,7 +563,7 @@ async function verifyBlockTemplateD1(db: D1BlockReader, definition: FieldBlockDe
     fieldVersions.set(identity, retained.version)
     return retained.version
   })
-  await validateBlockDocument({ version: 1, roots: definition.template }, registry, { resolve: async () => null }, context, DEFAULT_BLOCK_POLICY)
+  await validateDefinitionTemplate(definition, registry, context)
   return evidence
 }
 
@@ -1422,18 +1430,25 @@ export async function previewFieldBlockChange(
   db: FieldsReader,
   context: FieldsContext,
   input: { key: string; expectedVersion: number; patch?: FieldBlockDefinitionPatch; deactivate?: boolean; delete?: boolean; strategy: FieldBlockChangeStrategy },
+  options: { codeBlocks?: readonly CodeFieldBlock[] } = {},
 ): Promise<FieldBlockDefinitionImpact> {
   const blockKey = key(input.key, 'key')
   await assertFieldsAuthorized(context, 'manageDefinitions', definitionRef(blockKey))
   const current = await readCurrentBlock(db, blockKey)
   if (!current) throw new FieldsLifecycleError('not-found', 'block definition is unavailable')
-  if (current.block.origin === 'code') throw new FieldsLifecycleError('validation', 'code-owned block changes require registry reconciliation')
+  if (current.block.origin === 'code' || (options.codeBlocks ?? []).some((block) => block.key === blockKey)) {
+    throw new FieldsLifecycleError('validation', 'code-owned block changes require registry reconciliation')
+  }
   if (current.block.version !== input.expectedVersion) throw new FieldsLifecycleError('stale-version', 'block definition version changed')
   const deactivate = input.deactivate === true, deleting = input.delete === true
   if (!input.patch && !deactivate && !deleting) throw new FieldsLifecycleError('validation', 'block change must patch, deactivate, or delete')
   if (deactivate && deleting) throw new FieldsLifecycleError('validation', 'block change cannot deactivate and delete simultaneously')
   const proposed = input.patch ? normalizeDefinition({ ...current.block, ...input.patch, key: blockKey }) : null
   if (proposed) await assertGroupDependencies(db, proposed)
+  if (proposed?.template && !deleting) {
+    const rows = (await readCurrentRows(db)).map((row) => row.key === blockKey ? { ...row, definition: proposed } : row)
+    await validateDefinitionTemplate(proposed, await resolveFieldBlockRows(db, rows, options.codeBlocks ?? []), context)
+  }
   const strategy = normalizeBlockStrategy(input.strategy)
   const corpus = await blockCorpus(db, blockKey)
   const migration = await assertDefinitionMigration(context, corpus.entityTypes.length ? corpus.entityTypes : ['fields-definition'])
@@ -2051,6 +2066,7 @@ export async function applyFieldBlockChange(
     }
     const active = deactivate ? false : current.block.active
     await tx.execute(sql`UPDATE field_block_definitions SET version = ${nextVersion}, active = ${active}, current_revision = ${currentRevision}, canonical_hash = ${canonicalHash}, definition = ${JSON.stringify(definition)}, updated_at = ${new Date().toISOString()} WHERE key = ${blockKey} AND version = ${current.block.version}`)
+    if (proposed?.template) await validateDefinitionTemplate(proposed, await resolveFieldBlocks(tx, { codeBlocks: options.codeBlocks }), context)
     result = Object.freeze({
       ...definition,
       origin: 'db',

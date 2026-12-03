@@ -124,6 +124,19 @@ describe('native field blocks', () => {
     await expect(validate({ ...context(), mediaMetadata: {
       resolve: async () => ({ ...metadata, width: 39 }),
     } })).rejects.toMatchObject({ field: 'value' })
+
+    await db.transaction((tx) => createFieldBlock(tx, { ...card, supports: { innerBlocks: true } }, context(), { operationId: 'block:card' }))
+    const patch = { template: document.roots, templateLock: 'all' as const }
+    const change = { key: card.key, expectedVersion: 1, patch, strategy: { kind: 'reject' as const } }
+    await expect(previewFieldBlockChange(db, context(), change)).rejects.toMatchObject({ field: 'mediaMetadata' })
+    const available = { ...context(), mediaMetadata: { resolve: async () => metadata } }
+    const preview = await previewFieldBlockChange(db, available, change)
+    const apply = { impactToken: preview.token, operationId: 'block:template-media', strategy: change.strategy }
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, context(), apply, {}))).rejects.toMatchObject({ field: 'mediaMetadata' })
+    const current = await resolveFieldBlocks(db)
+    expect(current.blocks.get(card.key)).toMatchObject({ version: 1 })
+    expect(current.blocks.get(card.key)?.template).toBeUndefined()
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, available, apply, {}))).resolves.toMatchObject({ version: 2, ...patch })
   })
 
   it('keeps the D1 document, parent revision and exact replay guarded in one native batch', async () => {
