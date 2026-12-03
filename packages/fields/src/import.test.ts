@@ -89,7 +89,9 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
     const selection = { entities: [sourceRef], includeOptions: true }
     const original = await manifest()
     const text = { key: 'text', name: 'text', label: 'Text', type: 'text', settings: {} } as const
-    const cloneSource: FieldGroup = { ...group, key: 'source', fields: [text] }
+    const cloneSource: FieldGroup = { ...group, key: 'source', fields: [text, {
+      key: 'link', name: 'link', label: 'Link', type: 'entity', settings: { return: 'ref' },
+    }] }
     const canonicalHash = await canonicalFieldGroupHash(cloneSource)
     const definition: FieldGroup = {
       ...group,
@@ -104,7 +106,7 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
           layouts: [{ key: 'section', name: 'section', label: 'Section', fields: [text] }],
         } },
         { key: 'copied', name: 'copied', label: 'Copied', type: 'clone', settings: {
-          sourceFieldKeys: [`source@sha256:${canonicalHash}/text`], prefixNames: true,
+          sourceFieldKeys: [`source@sha256:${canonicalHash}/text`, `source@sha256:${canonicalHash}/link`], prefixNames: true,
         } },
       ],
     }
@@ -114,7 +116,7 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
       nested: { text: null, related: null },
       items: [{ rowId: 'row-1', values: { text: null } }],
       sections: [{ rowId: 'row-2', layoutKey: 'section', values: { text: null } }],
-      copied: { copied_text: 'Cloned value' },
+      copied: { copied_text: 'Cloned value', copied_link: { entityType: 'content', id: 'source-dependency' } },
     } }
     const definitions = {
       ...original.definitions,
@@ -123,13 +125,20 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
         { ...original.definitions.versions[0]!, groupKey: cloneSource.key, revision: 7, definition: cloneSource, canonicalHash }],
       optionsPages: [{ key: 'site', title: 'Site', readCapability: 'read', writeCapability: 'write', manageCapability: 'manage' }],
     }
+    const retained: FieldGroup = { ...group, key: 'retained_clone', active: false, fields: [definition.fields.at(-1)!] }
+    const retainedHash = await canonicalFieldGroupHash(retained)
+    await db.execute(sql`INSERT INTO field_definition_versions (group_key, revision, canonical_hash, definition, origin, created_at)
+      VALUES (${retained.key}, 1, ${retainedHash}, ${JSON.stringify(retained)}, 'db', '2026-08-22T00:00:00.000Z')`)
+    const mappedRef = { entityType: 'content', id: 'destination-dependency' }
+    const cloneRemappers: FieldsImportRemappers = { ...remappers,
+      entity: async ref => ref.entityId === 'source-dependency' ? { entityType: mappedRef.entityType, entityId: mappedRef.id } : ref }
 
     async function start(inputValues: Readonly<Record<string, Readonly<Record<string, unknown>>>>) {
       const input = { ...original, definitions, entities: [{ sourceRef, values: inputValues, definitionVersions }],
         options: [{ pageKey: 'site', values, definitionVersions, revision: 1 }] }
       const parsed = await parseFieldsImport(new TextEncoder().encode(JSON.stringify(input)), limits, registry)
-      const plan = d1 ? await planFieldsImportD1(d1, scope, parsed, 'replaceMapped', remappers, registry, code, auth)
-        : await planFieldsImport(pg!, scope, parsed, 'replaceMapped', remappers, registry, code, auth)
+      const plan = d1 ? await planFieldsImportD1(d1, scope, parsed, 'replaceMapped', cloneRemappers, registry, code, auth)
+        : await planFieldsImport(pg!, scope, parsed, 'replaceMapped', cloneRemappers, registry, code, auth)
       const staging = { hostSessionId: crypto.randomUUID(), visibility: 'hiddenUntilPublish' } as const
       const startCommand = command(`start:${staging.hostSessionId}`, plan)
       if (d1) {
@@ -172,6 +181,7 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
     }
 
     const started = await start(values)
+    expect(started.plan.mappings['grouprev:source@7']).toBe('1')
     let journal = started.journal
     while (journal.state !== 'staged') journal = await resume(started.plan, journal)
     const read = d1 ? exportFieldsD1 : exportFields
@@ -188,8 +198,14 @@ describe.each(['D1', 'PostgreSQL'] as const)('native fields values on %s', (engi
       expect(published.state).toBe('published')
     }
     const exported = await read(db, selection, auth)
-    expect(exported.entities).toEqual([expect.objectContaining({ sourceRef, values })])
-    expect(exported.options).toEqual([expect.objectContaining({ pageKey: 'site', values })])
+    const mappedValues = { profile: { ...values.profile, copied: { ...values.profile.copied, copied_link: mappedRef } } }
+    expect(exported.entities).toEqual([expect.objectContaining({ sourceRef, values: mappedValues })])
+    expect(exported.options).toEqual([expect.objectContaining({ pageKey: 'site', values: mappedValues })])
+    expect(exported.definitions.groups.map(candidate => candidate.key)).toEqual(['profile'])
+    expect(exported.definitions.versions).toContainEqual(expect.objectContaining({ groupKey: 'source', revision: 1, canonicalHash }))
+    const planReverse = d1 ? planPublishedFieldsImportReverseD1 : planPublishedFieldsImportReverse
+    await expect(planReverse(db, journal.importId, scope, registry, code, auth))
+      .rejects.toMatchObject({ code: 'stale-plan', message: 'published reverse would remove a retained clone source' })
   })
 })
 
