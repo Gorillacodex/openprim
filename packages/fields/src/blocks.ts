@@ -713,6 +713,7 @@ async function validateBlockFieldMap(fields: readonly import('./schema.js').AnyF
   const auth = authorizedFieldsContext(context)
   const valueContext = {
     sanitizer: context.sanitizer,
+    mediaMetadata: context.mediaMetadata,
     ...(context.cloneResolver ? { cloneResolver: { resolve: (definition: import('./schema.js').AnyFieldDefinition) => context.cloneResolver!.resolve(definition) } } : {}),
     authorization: {
       assertTarget: async (target: { entityType: string; id: string }, action: 'readTarget' | 'writeReverseTarget') => {

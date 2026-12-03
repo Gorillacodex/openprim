@@ -1,6 +1,7 @@
 import { FieldValidationError } from './errors.js'
 import type { AnyFieldDefinition, FieldKey, FieldStorageValue, FieldType } from './schema.js'
 import { createBuiltinFieldTypeDescriptors } from './values.js'
+import type { FieldMediaMetadataResolver } from './values.js'
 
 export interface DefinitionLimits { maxBytes: number; maxDepth: number; maxChildren: number }
 export interface ValueLimits { maxBytes: number; maxDepth: number; maxNodes: number }
@@ -31,6 +32,7 @@ export interface FieldsAuthorization {
 }
 export interface FieldsContext {
   readonly sanitizer?: { sanitizeHtml(input: string): Promise<string> | string }
+  readonly mediaMetadata?: FieldMediaMetadataResolver
   readonly fieldTypeRegistry?: FieldTypeRegistry
   readonly cloneResolver?: { resolve(definition: AnyFieldDefinition): readonly AnyFieldDefinition[] }
   readonly principal?: FieldsPrincipal

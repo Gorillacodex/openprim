@@ -50,7 +50,6 @@ export interface FieldProjectionResolvers {
 export interface CloneDefinitionResolver { resolve(definition: FieldDefinition<'clone'>): readonly AnyFieldDefinition[] }
 export interface FieldValueContext extends FieldsContext {
   readonly authorization?: FieldValueAuthorization
-  readonly mediaMetadata?: FieldMediaMetadataResolver
   readonly cloneResolver?: CloneDefinitionResolver
 }
 
