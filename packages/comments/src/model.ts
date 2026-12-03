@@ -4,7 +4,7 @@ import type { CommentAuthor, CommentInput, CommentTarget } from './types.js'
 /** Maximum raw body length (cheap-DoS floor, spec §3). */
 export const MAX_BODY_LEN = 10_000
 
-function validateTarget(target: unknown): asserts target is CommentTarget {
+export function validateTarget(target: unknown): asserts target is CommentTarget {
   if (
     typeof target !== 'object' ||
     target === null ||

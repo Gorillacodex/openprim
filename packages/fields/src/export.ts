@@ -1,5 +1,6 @@
 import { sql, type SQLWrapper } from 'drizzle-orm'
 import type { EntityRef } from './model.js'
+import { parseTransferRevisionSourceVersion } from './transfer-revision.js'
 import {
   FIELD_DEFINITION_LIMITS,
   createFieldTypeRegistry,
@@ -17,10 +18,15 @@ import {
   type FieldValueNodeRow,
 } from './schema.js'
 import { decodeFieldValueNodes, redactFieldValueForRevision } from './values.js'
-import { assertFieldsAuthorized, fieldsRequestHash } from './definition-lifecycle.js'
+import {
+  FieldsLifecycleError, assertDefinitionMigration, assertFieldsAuthorized, assertPrincipalCapability, fieldsRequestHash,
+  type FieldsBackupPayload, type FieldsBackupRevisionSnapshot, type GroupCorpus,
+} from './definition-lifecycle.js'
 import { __optionsLifecycleInternals, type FieldsReader, type OptionsPageDefinition } from './options.js'
-import { __fieldBlockLifecycleInternals, parseBlockDocument, DEFAULT_BLOCK_POLICY, type BlockDocument, type FieldBlockDefinition } from './blocks.js'
-import type { FieldsExportManifest, FieldsRevisionExport, FieldDefinitionVersionExport, FieldBlockDefinitionVersionExport } from './import.js'
+import { __fieldBlockLifecycleInternals, createReusableBlockResolver, parseBlockDocument, resolveFieldBlocks,
+  validateBlockDocument, DEFAULT_BLOCK_POLICY, type FieldBlockDefinition } from './blocks.js'
+import { resolveFieldDefinitionVersion } from './definitions.js'
+import { FieldsImportError, type FieldsExportManifest, type FieldsRevisionExport, type FieldDefinitionVersionExport, type FieldBlockDefinitionVersionExport } from './import.js'
 
 export interface FieldsExportSelection {
   readonly groups?: readonly string[]
@@ -37,7 +43,7 @@ interface NodeRow extends Record<string, unknown> {
 }
 interface GroupVersionRow extends Record<string,unknown>{groupKey:string;revision:number|string;canonicalHash:string;definition:unknown;createdAt:Date|string;origin:'code'|'db'|'import'}
 interface GroupCurrentRow extends Record<string,unknown>{key:string;definition:unknown;currentRevision:number|string}
-interface RevisionRow extends Record<string,unknown>{id:string;entityType:string;entityId:string;parentRevisionId:string;definitionVersions:unknown;values:unknown;blockDocument:unknown|null;createdAt:Date|string;createdBy:string;sourceVersion:string|number}
+interface RevisionRow extends Record<string,unknown>{id:string;entityType:string;entityId:string;parentRevisionId:string;parentAutosaveId:string|null;kind:string;retentionClass:string|null;definitionVersions:unknown;values:unknown;blockDocument:unknown|null;createdAt:Date|string;createdBy:string;sourceVersion:string|number}
 interface OptionCurrentRow extends Record<string,unknown>{key:string;definition:unknown}
 interface BlockCurrentRow extends Record<string,unknown>{key:string;definition:unknown}
 interface BlockVersionRow extends Record<string,unknown>{blockKey:string;revision:number|string;canonicalHash:string;definition:unknown;createdAt:Date|string;origin:'code'|'db'|'import'}
@@ -91,50 +97,493 @@ function redactedGroupValues(group:FieldGroup,input:Readonly<Record<string,unkno
   walk(group.fields,input,output,base)
   return Object.freeze(output)
 }
-async function readGroupVersion(db:FieldsReader,groupKey:string,revision:number,registry:FieldTypeRegistry):Promise<{definition:FieldGroup;row:GroupVersionRow}>{const rows=await execute<GroupVersionRow>(db,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",definition,created_at AS "createdAt",origin FROM field_definition_versions WHERE group_key=${groupKey} AND revision=${revision} AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_definition_versions.host_session_id AND j.state='published')) LIMIT 1`),row=rows[0];if(!row)throw new Error(`immutable field definition missing: ${groupKey}@${revision}`);const definition=parseGroup(row.definition,registry);return {definition,row}}
-async function readEntityValues(db:FieldsReader,refValue:EntityRef,registry:FieldTypeRegistry,omissions:{sourceRef:EntityRef;fieldPath:FieldPath;reason:'sensitive'|'unauthorized'}[]):Promise<{values:Readonly<Record<string,Readonly<Record<string,unknown>>>>;definitionVersions:Readonly<Record<string,number>>}>{
-  const rows=await execute<NodeRow>(db,sql`SELECT node_id AS "nodeId",entity_type AS "entityType",entity_id AS "entityId",group_key AS "groupKey",definition_revision AS "definitionRevision",field_key AS "fieldKey",path,parent_node_id AS "parentNodeId",row_id AS "rowId",layout_key AS "layoutKey",node_kind AS "nodeKind",ordinal,is_null AS "isNull",value_text AS "valueText",value_number AS "valueNumber",value_boolean AS "valueBoolean",value_date_time AS "valueDateTime",value_ref AS "valueRef",value_json AS "valueJson" FROM field_value_nodes WHERE entity_type=${refValue.entityType} AND entity_id=${refValue.entityId} AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_value_nodes.host_session_id AND j.state='published')) ORDER BY group_key,path`)
-  const buckets=new Map<string,NodeRow[]>();for(const row of rows){const bucket=buckets.get(row.groupKey)??[];bucket.push(row);buckets.set(row.groupKey,bucket)}
-  const values:Record<string,Readonly<Record<string,unknown>>>={},versions:Record<string,number>={}
-  for(const [groupKey,bucket] of [...buckets].sort(([a],[b])=>a.localeCompare(b))){const revisions=[...new Set(bucket.map((row)=>Number(row.definitionRevision)))];if(revisions.length!==1)throw new Error(`entity group mixes immutable revisions: ${groupKey}`);const revision=revisions[0]!,resolved=await readGroupVersion(db,groupKey,revision,registry),decoded=decodeFieldValueNodes(resolved.definition,bucket.map(node),{definitionRevision:revision});values[groupKey]=redactedGroupValues(resolved.definition,decoded,registry,refValue,Object.freeze([groupKey]) as FieldPath,omissions);versions[groupKey]=revision}
-  return {values:Object.freeze(values),definitionVersions:Object.freeze(versions)}
+type ExportOmission = FieldsExportManifest['omissions'][number]
+type ResolveGroupVersion = (key: string, revision: number) => Promise<FieldGroup>
+
+const groupVersionColumns = sql`group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",
+  definition,created_at AS "createdAt",origin`
+const visibleGroupVersions = sql`(host_session_id IS NULL OR EXISTS (
+  SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_definition_versions.host_session_id AND j.state = 'published'
+))`
+
+function refKey(ref: EntityRef): string {
+  return JSON.stringify([ref.entityType, ref.entityId])
 }
 
-export async function exportFields(db:FieldsReader,selection:FieldsExportSelection,context:FieldsContext):Promise<FieldsExportManifest>{
-  const authorized=requireAuthorizedFieldsContext(context),registry=context.fieldTypeRegistry??createFieldTypeRegistry(),omissions:{sourceRef:EntityRef;fieldPath:FieldPath;reason:'sensitive'|'unauthorized'}[]=[]
-  const requestedGroups=selection.groups===undefined?null:Object.freeze([...new Set(selection.groups.map(normalizedGroupKey))].sort())
-  if(requestedGroups)for(const key of requestedGroups)await assertFieldsAuthorized(context,'manageDefinitions',{entityType:'fields-group-definition',entityId:key});else await assertFieldsAuthorized(context,'manageDefinitions',{entityType:'fields-group-definition',entityId:'*'})
-  const entities=Object.freeze((selection.entities??[]).map(normalizedRef));if(entities.length>10000)throw new Error('too many export entities')
-  const readable:EntityRef[]=[]
-  for(const entity of entities){try{await assertFieldsAuthorized(context,'read',entity);readable.push(entity)}catch{omissions.push(Object.freeze({sourceRef:entity,fieldPath:Object.freeze(['*']) as FieldPath,reason:'unauthorized'}))}}
-  if(selection.includeOptions)await assertFieldsAuthorized(context,'manageDefinitions',{entityType:'fields-options-definition',entityId:'*'})
-  if(selection.includeBlocks)await assertFieldsAuthorized(context,'manageDefinitions',{entityType:'fields-block-definition',entityId:'*'})
+function oneRef(ref: EntityRef): SQLWrapper {
+  return sql`entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}`
+}
 
-  const groupClause=requestedGroups&&requestedGroups.length?sql`AND key IN (${sql.join(requestedGroups.map((key)=>sql`${key}`),sql`, `)})`:requestedGroups?sql`AND FALSE`:sql``
-  const currentRows=await execute<GroupCurrentRow>(db,sql`SELECT key,definition,current_revision AS "currentRevision" FROM field_group_definitions WHERE (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_group_definitions.host_session_id AND j.state='published')) ${groupClause} ORDER BY key`)
-  const groups=currentRows.map((row)=>parseGroup(row.definition,registry)),keys=groups.map((group)=>group.key)
-  const versions:FieldDefinitionVersionExport[]=[]
-  if(keys.length){const versionRows=await execute<GroupVersionRow>(db,sql`SELECT group_key AS "groupKey",revision,canonical_hash AS "canonicalHash",definition,created_at AS "createdAt",origin FROM field_definition_versions WHERE group_key IN (${sql.join(keys.map((key)=>sql`${key}`),sql`, `)}) AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_definition_versions.host_session_id AND j.state='published')) ORDER BY group_key,revision`);for(const row of versionRows)versions.push(Object.freeze({groupKey:row.groupKey,revision:positive(row.revision,'revision'),canonicalHash:String(row.canonicalHash),definition:parseGroup(row.definition,registry),createdAt:iso(row.createdAt,'createdAt'),origin:row.origin}))}
+function d1KeySet(values: readonly unknown[]): string {
+  const bound = JSON.stringify(values)
+  if (new TextEncoder().encode(bound).byteLength > 1_000_000) {
+    throw new FieldsImportError('limit', 'fields export exceeds the D1 bound-value budget', 'd1BoundValueBytes')
+  }
+  return bound
+}
 
-  const optionPages:OptionsPageDefinition[]=[]
-  if(selection.includeOptions){const rows=await execute<OptionCurrentRow>(db,sql`SELECT key,definition FROM field_options_definitions WHERE active=true AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_options_definitions.host_session_id AND j.state='published')) ORDER BY key`);for(const row of rows)optionPages.push(__optionsLifecycleInternals.normalizeOptionsPage(parseJson(row.definition,'options definition') as never))}
-  const blocks:FieldBlockDefinition[]=[],blockVersions:FieldBlockDefinitionVersionExport[]=[]
-  if(selection.includeBlocks){const current=await execute<BlockCurrentRow>(db,sql`SELECT key,definition FROM field_block_definitions WHERE active=true AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_block_definitions.host_session_id AND j.state='published')) ORDER BY key`);for(const row of current)blocks.push(__fieldBlockLifecycleInternals.normalizeDefinition(parseJson(row.definition,'block definition') as never));const rows=await execute<BlockVersionRow>(db,sql`SELECT block_key AS "blockKey",revision,canonical_hash AS "canonicalHash",definition,created_at AS "createdAt",origin FROM field_block_definition_versions WHERE (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_block_definition_versions.host_session_id AND j.state='published')) ORDER BY block_key,revision`);for(const row of rows)blockVersions.push(Object.freeze({blockKey:row.blockKey,revision:positive(row.revision,'block revision'),canonicalHash:String(row.canonicalHash),definition:__fieldBlockLifecycleInternals.normalizeDefinition(parseJson(row.definition,'block version') as never),createdAt:iso(row.createdAt,'block createdAt'),origin:row.origin}))}
+function refSet(refs: readonly EntityRef[]): SQLWrapper {
+  const pairs = d1KeySet(refs.map(({ entityType, entityId }) => [entityType, entityId]))
+  return sql`(entity_type, entity_id) IN (
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${pairs})
+  )`
+}
 
-  const entityExports:NonNullable<FieldsExportManifest['entities']>[number][]=[]
-  for(const entity of readable){const snapshot=await readEntityValues(db,entity,registry,omissions);entityExports.push(Object.freeze({sourceRef:entity,values:snapshot.values,definitionVersions:snapshot.definitionVersions}))}
+function groupRowsByEntity<Row extends EntityRef>(rows: readonly Row[]): ReadonlyMap<string, readonly Row[]> {
+  const grouped = new Map<string, Row[]>()
+  for (const row of rows) {
+    const key = refKey(row)
+    const current = grouped.get(key)
+    if (current) current.push(row)
+    else grouped.set(key, [row])
+  }
+  return grouped
+}
 
-  const revisions:FieldsRevisionExport[]=[]
-  if(selection.includeRevisions&&readable.length){for(const entity of readable){const rows=await execute<RevisionRow>(db,sql`SELECT id,entity_type AS "entityType",entity_id AS "entityId",parent_revision_id AS "parentRevisionId",definition_versions AS "definitionVersions","values" AS "values",block_document AS "blockDocument",created_at AS "createdAt",created_by AS "createdBy",source_version AS "sourceVersion" FROM field_revisions WHERE entity_type=${entity.entityType} AND entity_id=${entity.entityId} AND kind='revision' AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_revisions.host_session_id AND j.state='published')) ORDER BY created_at,id`);for(const row of rows){const pinned=definitionVersions(row.definitionVersions),sourceValues=record(row.values,'revision values'),clean:Record<string,Readonly<Record<string,unknown>>>={};for(const [groupKey,value] of Object.entries(sourceValues)){const revision=pinned[groupKey];if(!revision)continue;const resolved=await readGroupVersion(db,groupKey,revision,registry);clean[groupKey]=redactedGroupValues(resolved.definition,record(value,`revision.${groupKey}`),registry,entity,Object.freeze([groupKey]) as FieldPath,omissions)}const block=row.blockDocument===null?undefined:parseBlockDocument(JSON.stringify(parseJson(row.blockDocument,'revision block')),DEFAULT_BLOCK_POLICY);revisions.push(Object.freeze({sourceRevisionKey:row.id,sourceRef:entity,parentRevisionKey:row.parentRevisionId,definitionVersions:pinned,values:Object.freeze(clean),...(block?{blockDocument:block}:{}),createdAt:iso(row.createdAt,'revision createdAt'),createdBySourceId:row.createdBy,sourceVersion:positive(row.sourceVersion,'revision sourceVersion')}))}}}
+async function readNodes(db: FieldsReader, scope: SQLWrapper, limit?: number): Promise<readonly NodeRow[]> {
+  return execute<NodeRow>(db, sql`SELECT node_id AS "nodeId",entity_type AS "entityType",entity_id AS "entityId",
+    group_key AS "groupKey",definition_revision AS "definitionRevision",field_key AS "fieldKey",path,
+    parent_node_id AS "parentNodeId",row_id AS "rowId",layout_key AS "layoutKey",node_kind AS "nodeKind",
+    ordinal,is_null AS "isNull",value_text AS "valueText",value_number AS "valueNumber",value_boolean AS "valueBoolean",
+    value_date_time AS "valueDateTime",value_ref AS "valueRef",value_json AS "valueJson"
+    FROM field_value_nodes WHERE ${scope} AND (host_session_id IS NULL OR EXISTS (
+      SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_value_nodes.host_session_id AND j.state = 'published'
+    )) ORDER BY entity_type,entity_id,group_key,path ${limit === undefined ? sql.empty() : sql`LIMIT ${limit}`}`)
+}
 
-  const options:NonNullable<FieldsExportManifest['options']>[number][]=[]
-  if(selection.includeOptions){for(const page of optionPages){try{await assertFieldsAuthorized(context,'read',{entityType:'options',entityId:page.key})}catch{omissions.push(Object.freeze({sourceRef:Object.freeze({entityType:'options',entityId:page.key}),fieldPath:Object.freeze(['*']) as FieldPath,reason:'unauthorized'}));continue}const snapshot=await readEntityValues(db,{entityType:'options',entityId:page.key},registry,omissions);options.push(Object.freeze({pageKey:page.key,values:snapshot.values,definitionVersions:snapshot.definitionVersions,revision:1}))}}
+async function readRevisions(db: FieldsReader, scope: SQLWrapper, backupLimit?: number): Promise<readonly RevisionRow[]> {
+  const backup = backupLimit === undefined ? sql.empty() : sql`, parent_autosave_id AS "parentAutosaveId", kind, retention_class AS "retentionClass"`
+  const revisionOnly = backupLimit === undefined ? sql`AND kind = 'revision'` : sql.empty()
+  return execute<RevisionRow>(db, sql`SELECT id,entity_type AS "entityType",entity_id AS "entityId",
+    parent_revision_id AS "parentRevisionId",definition_versions AS "definitionVersions","values" AS "values",
+    block_document AS "blockDocument",created_at AS "createdAt",created_by AS "createdBy",source_version AS "sourceVersion" ${backup}
+    FROM field_revisions WHERE ${scope} ${revisionOnly} AND (host_session_id IS NULL OR EXISTS (
+      SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_revisions.host_session_id AND j.state = 'published'
+    )) ORDER BY entity_type,entity_id,created_at,id ${backupLimit === undefined ? sql.empty() : sql`LIMIT ${backupLimit}`}`)
+}
 
-  const blockDocuments:NonNullable<FieldsExportManifest['blockDocuments']>[number][]=[]
-  if(selection.includeBlocks){for(const entity of readable){const rows=await execute<BlockDocumentRow>(db,sql`SELECT entity_type AS "entityType",entity_id AS "entityId",version,document,definition_versions AS "definitionVersions" FROM field_block_documents WHERE entity_type=${entity.entityType} AND entity_id=${entity.entityId} AND (host_session_id IS NULL OR EXISTS (SELECT 1 FROM fields_import_journal j WHERE j.host_session_id=field_block_documents.host_session_id AND j.state='published')) LIMIT 1`),row=rows[0];if(row)blockDocuments.push(Object.freeze({sourceRef:entity,document:parseBlockDocument(JSON.stringify(parseJson(row.document,'block document')),DEFAULT_BLOCK_POLICY),version:String(row.version),definitionVersions:definitionVersions(row.definitionVersions)}))}}
+async function readDocuments(db: FieldsReader, scope: SQLWrapper): Promise<readonly BlockDocumentRow[]> {
+  return execute<BlockDocumentRow>(db, sql`SELECT entity_type AS "entityType",entity_id AS "entityId",version,document,
+    definition_versions AS "definitionVersions" FROM field_block_documents WHERE ${scope}
+    AND (host_session_id IS NULL OR EXISTS (
+      SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_block_documents.host_session_id AND j.state = 'published'
+    )) ORDER BY entity_type,entity_id`)
+}
 
-  void authorized
-  return Object.freeze({version:1,definitions:Object.freeze({groups:Object.freeze(groups),versions:Object.freeze(versions),optionsPages:Object.freeze(optionPages),blocks:Object.freeze(blocks),blockVersions:Object.freeze(blockVersions)}),...(entityExports.length?{entities:Object.freeze(entityExports)}:{}),...(revisions.length?{revisions:Object.freeze(revisions)}:{}),...(options.length?{options:Object.freeze(options)}:{}),...(blockDocuments.length?{blockDocuments:Object.freeze(blockDocuments)}:{}),omissions:Object.freeze(omissions)})
+async function exportEntityValues(
+  rows: readonly NodeRow[],
+  ref: EntityRef,
+  registry: FieldTypeRegistry,
+  resolve: ResolveGroupVersion,
+  omissions: ExportOmission[],
+) {
+  const buckets = new Map<string, NodeRow[]>()
+  for (const row of rows) {
+    const bucket = buckets.get(row.groupKey) ?? []
+    bucket.push(row)
+    buckets.set(row.groupKey, bucket)
+  }
+  const values: Record<string, Readonly<Record<string, unknown>>> = {}
+  const definitionVersions: Record<string, number> = {}
+  for (const [key, bucket] of [...buckets].sort(([a], [b]) => a.localeCompare(b))) {
+    const revisions = new Set(bucket.map((row) => positive(row.definitionRevision, 'node definition revision')))
+    if (revisions.size !== 1) throw new Error(`entity group mixes immutable revisions: ${key}`)
+    const revision = revisions.values().next().value!
+    const definition = await resolve(key, revision)
+    const decoded = decodeFieldValueNodes(definition, bucket.map(node), { definitionRevision: revision })
+    values[key] = redactedGroupValues(definition, decoded, registry, ref, Object.freeze([key]) as FieldPath, omissions)
+    definitionVersions[key] = revision
+  }
+  return { values: Object.freeze(values), definitionVersions: Object.freeze(definitionVersions) }
+}
+
+async function readRevisionValues(
+  row: RevisionRow, ref: EntityRef, registry: FieldTypeRegistry, resolve: ResolveGroupVersion, omissions: ExportOmission[],
+  allowPrefixedPins = false,
+) {
+  const pinned = definitionVersions(row.definitionVersions)
+  const source = record(row.values, 'revision values')
+  const values: Record<string, Readonly<Record<string, unknown>>> = {}
+  for (const [key, value] of Object.entries(source)) {
+    const revision = pinned[key] ?? (allowPrefixedPins ? pinned[`group:${key}`] : undefined)
+    if (!revision) continue
+    const group = await resolve(key, revision)
+    values[key] = redactedGroupValues(group, record(value, `revision.${key}`), registry, ref, Object.freeze([key]) as FieldPath, omissions)
+  }
+  const block = row.blockDocument === null ? undefined
+    : parseBlockDocument(JSON.stringify(parseJson(row.blockDocument, 'revision block')), DEFAULT_BLOCK_POLICY)
+  return { pinned, source, values: Object.freeze(values), block }
+}
+
+function backupText(value: unknown, field: string, max = 512): string {
+  if (typeof value !== 'string' || value.length < 1 || value.length > max) {
+    throw new FieldsLifecycleError('backup-invalid', 'fields backup metadata is malformed', field)
+  }
+  return value
+}
+
+export async function projectFieldGroupBackup(db: FieldsReader, group: FieldGroup, revision: number, corpus: GroupCorpus,
+  context: FieldsContext): Promise<FieldsBackupPayload> {
+  const { key } = group
+  if (corpus.nodes.length + corpus.revisions.length + corpus.documents.length > 20_000) {
+    throw new FieldsLifecycleError('capability-unavailable', 'field group backup exceeds the row limit')
+  }
+  const refs = new Map<string, EntityRef>()
+  for (const row of [...corpus.nodes, ...corpus.revisions]) {
+    const ref = normalizedRef(row)
+    refs.set(refKey(ref), ref)
+  }
+  for (const row of corpus.documents) {
+    const ref = normalizedRef({ entityType: row.entityType, entityId: row.entityId ?? row.identity })
+    refs.set(refKey(ref), ref)
+  }
+  for (const ref of refs.values()) await assertFieldsAuthorized(context, 'read', ref)
+  const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
+  const known = new Map<string, FieldGroup>()
+  const resolve: ResolveGroupVersion = async (groupKey, pin) => {
+    const identity = JSON.stringify([groupKey, pin])
+    const existing = known.get(identity)
+    if (existing) return existing
+    const pinned = await resolveFieldDefinitionVersion(db, groupKey, pin)
+    known.set(identity, pinned.definition)
+    return pinned.definition
+  }
+  if (await fieldsRequestHash(await resolve(key, revision)) !== await fieldsRequestHash(group)) {
+    throw new FieldsLifecycleError('backup-invalid', 'field group backup definition is unavailable')
+  }
+  const omitted: ExportOmission[] = []
+  const values: NonNullable<FieldsBackupPayload['values']>[number][] = []
+  for (const bucket of groupRowsByEntity(corpus.nodes).values()) {
+    const ref = normalizedRef(bucket[0]!)
+    const node = await exportEntityValues(bucket, ref, registry, resolve, omitted)
+    values.push(Object.freeze({ ref, groupKey: key, definitionRevision: node.definitionVersions[key]!, values: node.values[key] as FieldStorageValue }))
+  }
+  const data = await projectBackupDocuments(db, corpus.revisions, corpus.documents, context, registry, resolve, omitted)
+  return Object.freeze({ version: 1, groupDefinitions: Object.freeze([Object.freeze({ key, definition: group, revision })]),
+    values: Object.freeze(values), ...data })
+}
+
+type BackupDocumentRow = Record<string, unknown> & { section: 'current' | 'reusable'; identity: string; entityType: string }
+
+export async function projectBlockBackupData(db: FieldsReader, revisions: readonly Record<string, unknown>[],
+  documents: readonly BackupDocumentRow[], context: FieldsContext): Promise<Pick<FieldsBackupPayload, 'blockDocuments' | 'reusableBlocks' | 'revisions'>> {
+  const refs = new Map<string, EntityRef>()
+  for (const row of [...revisions, ...documents.map(row => ({ ...row, entityId: row.entityId ?? row.identity }))]) {
+    const ref = normalizedRef({ entityType: backupText(row.entityType, 'entityType'), entityId: backupText(row.entityId, 'entityId') })
+    refs.set(refKey(ref), ref)
+  }
+  for (const ref of refs.values()) await assertFieldsAuthorized(context, 'read', ref)
+  const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
+  const pins = new Map<string, FieldGroup>()
+  const resolve: ResolveGroupVersion = async (key, revision) => {
+    const identity = JSON.stringify([key, revision])
+    const existing = pins.get(identity)
+    if (existing) return existing
+    const { definition } = await resolveFieldDefinitionVersion(db, key, revision)
+    pins.set(identity, definition)
+    return definition
+  }
+  return projectBackupDocuments(db, revisions, documents, context, registry, resolve, [], true)
+}
+
+async function projectBackupDocuments(db: FieldsReader, historyRows: readonly Record<string, unknown>[],
+  documentRows: readonly BackupDocumentRow[], context: FieldsContext, registry: FieldTypeRegistry,
+  resolve: ResolveGroupVersion, omitted: ExportOmission[], preserveMetadata = false) {
+  const revisions: FieldsBackupRevisionSnapshot[] = []
+  const blockRegistry = documentRows.length > 0 || historyRows.some(row => row.blockDocument !== null) ? await resolveFieldBlocks(db) : undefined
+  const reusableResolver = createReusableBlockResolver(db)
+  async function validatedDocument(value: unknown) {
+    const document = parseBlockDocument(JSON.stringify(parseJson(value, 'backup document')), DEFAULT_BLOCK_POLICY)
+    await validateBlockDocument(document, blockRegistry!, reusableResolver, context,
+      preserveMetadata ? { ...DEFAULT_BLOCK_POLICY, allowUnknownPreserved: true } : DEFAULT_BLOCK_POLICY)
+    return document as unknown as FieldStorageValue
+  }
+  for (const row of historyRows) {
+    const ref = normalizedRef({ entityType: backupText(row.entityType, 'entityType'), entityId: backupText(row.entityId, 'entityId') })
+    const { pinned, source, values: history, block } = await readRevisionValues(row as RevisionRow, ref, registry, resolve, omitted, true)
+    if ((row.kind !== 'revision' && row.kind !== 'autosave') || await fieldsRequestHash(source) !== await fieldsRequestHash(history)) {
+      throw new FieldsLifecycleError('backup-invalid', 'fields history cannot be preserved completely')
+    }
+    revisions.push(Object.freeze({ id: backupText(row.id, 'id'), ref, kind: row.kind, parentRevisionId: backupText(row.parentRevisionId, 'parentRevisionId'),
+      ...(row.parentAutosaveId == null ? {} : { parentAutosaveId: backupText(row.parentAutosaveId, 'parentAutosaveId') }),
+      ...(row.retentionClass == null ? {} : { retentionClass: backupText(row.retentionClass, 'retentionClass', 128) }),
+      definitionVersions: pinned, values: history as FieldStorageValue,
+      ...(block === undefined ? {} : { blockDocument: await validatedDocument(block) }),
+      createdAt: iso(row.createdAt, 'createdAt'), createdBy: backupText(row.createdBy, 'createdBy'), sourceVersion: backupText(row.sourceVersion, 'sourceVersion'),
+    }))
+  }
+  const blockDocuments: NonNullable<FieldsBackupPayload['blockDocuments']>[number][] = []
+  const reusableBlocks: NonNullable<FieldsBackupPayload['reusableBlocks']>[number][] = []
+  for (const row of documentRows) {
+    const pins = definitionVersions(row.definitionVersions)
+    const document = await validatedDocument(row.document)
+    const ref = normalizedRef({ entityType: row.entityType, entityId: backupText(row.entityId ?? row.identity, 'entityId') })
+    const native = preserveMetadata ? Object.freeze({ version: positive(row.version, 'version'),
+      updatedAt: iso(row.updatedAt, 'updatedAt'), updatedBy: backupText(row.updatedBy, 'updatedBy') }) : undefined
+    if (row.section === 'current') {
+      blockDocuments.push(Object.freeze({ ref, document, definitionVersions: pins, parentRevisionId: backupText(row.parentRevisionId, 'parentRevisionId'), ...(native ? { native } : {}) }))
+    } else {
+      reusableBlocks.push(Object.freeze({ id: row.identity, document, definitionVersions: pins,
+        deletedAt: row.deletedAt === null ? null : iso(row.deletedAt, 'deletedAt'), ...(native ? { native } : {}) }))
+    }
+  }
+  if (omitted.length) throw new FieldsLifecycleError('backup-invalid', 'fields backup would omit protected values')
+  return Object.freeze({ revisions: Object.freeze(revisions), blockDocuments: Object.freeze(blockDocuments), reusableBlocks: Object.freeze(reusableBlocks) })
+}
+
+/** Read the complete visible Options Page backup for an adopter-owned snapshot. */
+export async function exportOptionsPageBackup(db: FieldsReader, key: string, context: FieldsContext): Promise<FieldsBackupPayload> {
+  if (typeof key !== 'string' || !/^[a-z][a-z0-9_-]{0,127}$/.test(key)) {
+    throw new FieldsLifecycleError('validation', 'options page key must be normalized', 'key')
+  }
+  const ref = Object.freeze({ entityType: 'options', entityId: key })
+  const authorized = await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-options-definition', entityId: key })
+  await assertFieldsAuthorized(context, 'read', ref)
+  await assertDefinitionMigration(context, ['options'])
+  const [page] = await execute<OptionCurrentRow>(db, sql`SELECT key, definition FROM field_options_definitions
+    WHERE key = ${key} AND active = true AND origin IN ('db', 'import') AND (host_session_id IS NULL OR EXISTS (
+      SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_options_definitions.host_session_id AND j.state = 'published'
+    )) LIMIT 1`)
+  if (!page) throw new FieldsLifecycleError('not-found', 'options page is unavailable')
+  const definition = __optionsLifecycleInternals.normalizeOptionsPage(parseJson(page.definition, 'options definition') as OptionsPageDefinition)
+  if (definition.key !== key) throw new FieldsLifecycleError('backup-invalid', 'options definition key is inconsistent')
+  assertPrincipalCapability(authorized, definition.manageCapability)
+
+  const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
+  const definitions = new Map<string, FieldGroup>()
+  const resolve: ResolveGroupVersion = async (groupKey, revision) => {
+    const pin = JSON.stringify([groupKey, revision])
+    const known = definitions.get(pin)
+    if (known) return known
+    const [row] = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
+      WHERE group_key = ${groupKey} AND revision = ${revision} AND ${visibleGroupVersions} LIMIT 1`)
+    if (!row) throw new FieldsLifecycleError('backup-invalid', 'options backup has an unavailable immutable group')
+    const group = parseGroup(row.definition, registry)
+    definitions.set(pin, group)
+    return group
+  }
+  const maxRows = 20_000
+  const [nodes, history] = await Promise.all([readNodes(db, oneRef(ref), maxRows + 1), readRevisions(db, oneRef(ref), maxRows + 1)])
+  if (nodes.length > maxRows || history.length > maxRows) throw new FieldsLifecycleError('capability-unavailable', 'options backup exceeds the row limit')
+  const omissions: ExportOmission[] = []
+  const current = await exportEntityValues(nodes, ref, registry, resolve, omissions)
+  const values = Object.entries(current.values).map(([groupKey, value]) => Object.freeze({
+    ref, groupKey, definitionRevision: current.definitionVersions[groupKey]!, values: value as FieldStorageValue,
+  }))
+  const revisions: FieldsBackupRevisionSnapshot[] = []
+  for (const row of history) {
+    const { pinned, source, values: revisionValues, block } = await readRevisionValues(row, ref, registry, resolve, omissions)
+    if ((row.kind !== 'revision' && row.kind !== 'autosave') || await fieldsRequestHash(source) !== await fieldsRequestHash(revisionValues)) {
+      throw new FieldsLifecycleError('backup-invalid', 'options revision cannot be preserved completely')
+    }
+    revisions.push(Object.freeze({
+      id: backupText(row.id, 'id'), ref, parentRevisionId: backupText(row.parentRevisionId, 'parentRevisionId'), kind: row.kind,
+      ...(row.parentAutosaveId === null ? {} : { parentAutosaveId: backupText(row.parentAutosaveId, 'parentAutosaveId') }),
+      ...(row.retentionClass === null ? {} : { retentionClass: backupText(row.retentionClass, 'retentionClass', 128) }),
+      definitionVersions: pinned, values: revisionValues as FieldStorageValue,
+      ...(block === undefined ? {} : { blockDocument: block as unknown as FieldStorageValue }),
+      createdAt: iso(row.createdAt, 'createdAt'), createdBy: backupText(row.createdBy, 'createdBy'),
+      sourceVersion: backupText(String(row.sourceVersion), 'sourceVersion'),
+    }))
+  }
+  if (omissions.length > 0) throw new FieldsLifecycleError('backup-invalid', 'options backup would omit protected values')
+  return Object.freeze({ version: 1, optionsDefinitions: Object.freeze([Object.freeze({ key, definition, active: true })]),
+    values: Object.freeze(values), revisions: Object.freeze(revisions) })
+}
+
+export async function exportFields(db: FieldsReader, selection: FieldsExportSelection, context: FieldsContext): Promise<FieldsExportManifest> {
+  return readFields(db, selection, context, false)
+}
+
+/** Format an official D1 corpus from a host-owned, verified read snapshot. */
+export async function exportFieldsD1(db: FieldsReader, selection: FieldsExportSelection, context: FieldsContext): Promise<FieldsExportManifest> {
+  return readFields(db, selection, context, true)
+}
+
+async function readFields(
+  db: FieldsReader,
+  selection: FieldsExportSelection,
+  context: FieldsContext,
+  d1: boolean,
+): Promise<FieldsExportManifest> {
+  requireAuthorizedFieldsContext(context)
+  const registry = context.fieldTypeRegistry ?? createFieldTypeRegistry()
+  const omissions: ExportOmission[] = []
+  const requested = selection.groups === undefined ? null : [...new Set(selection.groups.map(normalizedGroupKey))].sort()
+  for (const key of requested ?? ['*']) {
+    await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-group-definition', entityId: key })
+  }
+  const entities = (selection.entities ?? []).map(normalizedRef)
+  if (entities.length > 10_000) throw new Error('too many export entities')
+  const readable: EntityRef[] = []
+  for (const entity of entities) {
+    try {
+      await assertFieldsAuthorized(context, 'read', entity)
+      readable.push(entity)
+    } catch {
+      omissions.push(Object.freeze({ sourceRef: entity, fieldPath: Object.freeze(['*']) as FieldPath, reason: 'unauthorized' }))
+    }
+  }
+  if (selection.includeOptions) await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-options-definition', entityId: '*' })
+  if (selection.includeBlocks) await assertFieldsAuthorized(context, 'manageDefinitions', { entityType: 'fields-block-definition', entityId: '*' })
+
+  const list = d1
+    ? (keys: readonly string[]) => sql`SELECT value FROM json_each(${d1KeySet(keys)})`
+    : (keys: readonly string[]) => sql.join(keys.map((key) => sql`${key}`), sql`, `)
+  const groupClause = requested === null ? sql`` : sql`AND key IN (${requested.length ? list(requested) : sql`SELECT NULL`})`
+  const currentRows = await execute<GroupCurrentRow>(db, sql`SELECT key,definition,current_revision AS "currentRevision"
+    FROM field_group_definitions WHERE (host_session_id IS NULL OR EXISTS (
+      SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_group_definitions.host_session_id AND j.state = 'published'
+    )) ${groupClause} ORDER BY key`)
+  const groups = currentRows.map((row) => parseGroup(row.definition, registry))
+  const keys = groups.map(({ key }) => key)
+  const versionRows = keys.length ? await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns}
+    FROM field_definition_versions WHERE group_key IN (${list(keys)}) AND ${visibleGroupVersions} ORDER BY group_key,revision`) : []
+  const versions: FieldDefinitionVersionExport[] = versionRows.map((row) => Object.freeze({
+    groupKey: row.groupKey, revision: positive(row.revision, 'revision'), canonicalHash: String(row.canonicalHash),
+    definition: parseGroup(row.definition, registry), createdAt: iso(row.createdAt, 'createdAt'), origin: row.origin,
+  }))
+
+  const optionPages: OptionsPageDefinition[] = []
+  if (selection.includeOptions) {
+    const rows = await execute<OptionCurrentRow>(db, sql`SELECT key,definition FROM field_options_definitions
+      WHERE active = true AND (host_session_id IS NULL OR EXISTS (
+        SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_options_definitions.host_session_id AND j.state = 'published'
+      )) ORDER BY key`)
+    for (const row of rows) optionPages.push(__optionsLifecycleInternals.normalizeOptionsPage(parseJson(row.definition, 'options definition') as never))
+  }
+
+  const blocks: FieldBlockDefinition[] = []
+  const blockVersions: FieldBlockDefinitionVersionExport[] = []
+  if (selection.includeBlocks) {
+    const current = await execute<BlockCurrentRow>(db, sql`SELECT key,definition FROM field_block_definitions
+      WHERE active = true AND (host_session_id IS NULL OR EXISTS (
+        SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_block_definitions.host_session_id AND j.state = 'published'
+      )) ORDER BY key`)
+    for (const row of current) blocks.push(__fieldBlockLifecycleInternals.normalizeDefinition(parseJson(row.definition, 'block definition') as never))
+    const rows = await execute<BlockVersionRow>(db, sql`SELECT block_key AS "blockKey",revision,canonical_hash AS "canonicalHash",
+      definition,created_at AS "createdAt",origin FROM field_block_definition_versions WHERE (host_session_id IS NULL OR EXISTS (
+        SELECT 1 FROM fields_import_journal j WHERE j.host_session_id = field_block_definition_versions.host_session_id AND j.state = 'published'
+      )) ORDER BY block_key,revision`)
+    for (const row of rows) blockVersions.push(Object.freeze({
+      blockKey: row.blockKey, revision: positive(row.revision, 'block revision'), canonicalHash: String(row.canonicalHash),
+      definition: __fieldBlockLifecycleInternals.normalizeDefinition(parseJson(row.definition, 'block version') as never),
+      createdAt: iso(row.createdAt, 'block createdAt'), origin: row.origin,
+    }))
+  }
+
+  const optionRefs = new Map<string, EntityRef>()
+  const deniedOptions = new Map<string, ExportOmission>()
+  for (const page of optionPages) {
+    const ref = Object.freeze({ entityType: 'options', entityId: page.key })
+    try {
+      await assertFieldsAuthorized(context, 'read', ref)
+      optionRefs.set(page.key, ref)
+    } catch {
+      deniedOptions.set(page.key, Object.freeze({ sourceRef: ref, fieldPath: Object.freeze(['*']) as FieldPath, reason: 'unauthorized' }))
+    }
+  }
+
+  const allRefs = [...readable, ...optionRefs.values()]
+  const d1Nodes = d1 && allRefs.length ? await readNodes(db, refSet(allRefs)) : []
+  const d1Revisions = d1 && selection.includeRevisions && readable.length ? await readRevisions(db, refSet(readable)) : []
+  const d1Documents = d1 && selection.includeBlocks && readable.length ? await readDocuments(db, refSet(readable)) : []
+  const nodesByEntity = groupRowsByEntity(d1Nodes)
+  const revisionsByEntity = groupRowsByEntity(d1Revisions)
+  const documentsByEntity = groupRowsByEntity(d1Documents)
+
+  const pinKey = (key: string, revision: number) => JSON.stringify([key, revision])
+  const definitions = new Map(versions.map((item) => [pinKey(item.groupKey, item.revision), item.definition]))
+  if (d1) {
+    const pins = new Set<string>()
+    for (const row of d1Nodes) pins.add(pinKey(row.groupKey, positive(row.definitionRevision, 'node definition revision')))
+    for (const row of d1Revisions) {
+      for (const [key, revision] of Object.entries(definitionVersions(row.definitionVersions))) pins.add(pinKey(key, revision))
+    }
+    const missing = [...pins].filter((key) => !definitions.has(key))
+    if (missing.length) {
+      const rows = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
+        WHERE (group_key, revision) IN (
+          SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+          FROM json_each(${d1KeySet(missing.map((key) => JSON.parse(key) as unknown))})
+        ) AND ${visibleGroupVersions} ORDER BY group_key,revision`)
+      for (const row of rows) definitions.set(pinKey(row.groupKey, Number(row.revision)), parseGroup(row.definition, registry))
+    }
+  }
+
+  const resolve: ResolveGroupVersion = async (key, revision) => {
+    const pin = pinKey(key, revision)
+    const known = definitions.get(pin)
+    if (known) return known
+    if (!d1) {
+      const [row] = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
+        WHERE group_key = ${key} AND revision = ${revision} AND ${visibleGroupVersions} LIMIT 1`)
+      if (row) {
+        const definition = parseGroup(row.definition, registry)
+        definitions.set(pin, definition)
+        return definition
+      }
+    }
+    throw new Error(`immutable field definition missing: ${key}@${revision}`)
+  }
+
+  const readValues = async (ref: EntityRef) => {
+    const rows = d1 ? nodesByEntity.get(refKey(ref)) ?? [] : await readNodes(db, oneRef(ref))
+    return exportEntityValues(rows, ref, registry, resolve, omissions)
+  }
+  const entityExports: NonNullable<FieldsExportManifest['entities']>[number][] = []
+  for (const ref of readable) entityExports.push(Object.freeze({ sourceRef: ref, ...await readValues(ref) }))
+
+  const revisions: FieldsRevisionExport[] = []
+  if (selection.includeRevisions) {
+    for (const entity of readable) {
+      const rows = d1 ? revisionsByEntity.get(refKey(entity)) ?? [] : await readRevisions(db, oneRef(entity))
+      for (const row of rows) {
+        const { pinned, values, block } = await readRevisionValues(row, entity, registry, resolve, omissions)
+        const sourceVersion = parseTransferRevisionSourceVersion(row.sourceVersion)
+        if (sourceVersion === undefined) throw new Error('revision sourceVersion is invalid')
+        revisions.push(Object.freeze({
+          sourceRevisionKey: row.id, sourceRef: entity, parentRevisionKey: row.parentRevisionId, definitionVersions: pinned,
+          values, ...(block ? { blockDocument: block } : {}), createdAt: iso(row.createdAt, 'revision createdAt'),
+          createdBySourceId: row.createdBy, sourceVersion,
+        }))
+      }
+    }
+  }
+
+  const options: NonNullable<FieldsExportManifest['options']>[number][] = []
+  for (const page of optionPages) {
+    const ref = optionRefs.get(page.key)
+    if (ref) options.push(Object.freeze({ pageKey: page.key, ...await readValues(ref), revision: 1 }))
+    else {
+      const denied = deniedOptions.get(page.key)
+      if (denied) omissions.push(denied)
+    }
+  }
+
+  const blockDocuments: NonNullable<FieldsExportManifest['blockDocuments']>[number][] = []
+  if (selection.includeBlocks) {
+    for (const entity of readable) {
+      const [row] = d1 ? documentsByEntity.get(refKey(entity)) ?? [] : await readDocuments(db, oneRef(entity))
+      if (row) blockDocuments.push(Object.freeze({
+        sourceRef: entity, document: parseBlockDocument(JSON.stringify(parseJson(row.document, 'block document')), DEFAULT_BLOCK_POLICY),
+        version: String(row.version), definitionVersions: definitionVersions(row.definitionVersions),
+      }))
+    }
+  }
+
+  return Object.freeze({
+    version: 1,
+    definitions: Object.freeze({
+      groups: Object.freeze(groups), versions: Object.freeze(versions), optionsPages: Object.freeze(optionPages),
+      blocks: Object.freeze(blocks), blockVersions: Object.freeze(blockVersions),
+    }),
+    ...(entityExports.length ? { entities: Object.freeze(entityExports) } : {}),
+    ...(revisions.length ? { revisions: Object.freeze(revisions) } : {}),
+    ...(options.length ? { options: Object.freeze(options) } : {}),
+    ...(blockDocuments.length ? { blockDocuments: Object.freeze(blockDocuments) } : {}),
+    omissions: Object.freeze(omissions),
+  })
 }
 
 export async function fieldsExportManifestHash(manifest:FieldsExportManifest):Promise<string>{return fieldsRequestHash(manifest)}

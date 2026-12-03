@@ -8,6 +8,12 @@ The root exports the store, schema, types and typed errors. `@openprim/comments/
 
 The decision bridge replaces the pre-1.0 `AiClassifyClient` and `aiModerator` exports. Existing custom rules-based moderators remain valid and do not need AI. One-argument classify implementations continue to work; a second optional control argument supplies cancellation and the classification deadline.
 
+## Scoped aggregate reads
+
+`countCommentsByTargets(db, targets, actor, { scope })` reads up to 100 exact target pairs in one query. Look up each result with `commentAggregateKey(target)`. Missing and scope-denied targets both return zero counts. Published comments count for every actor, and pending comments count for moderators.
+
+Build `scope` on the server as a trusted Drizzle SQL predicate over the comments table using the host's target-access rules. The predicate applies before grouping. To sort targets by comment count, use `buildCommentAggregateSubquery(targetType, actor, { scope })` as a left join in the host's authorized target query. Join its `target_id` to the target ID, coalesce missing counts to zero, then order and paginate. Return only rows authorized by the target query.
+
 ## Bind host policy explicitly
 
 ```ts

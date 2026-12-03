@@ -9,6 +9,8 @@ import {
   listContentRevisions,
   readProtectedContent,
   restoreContentAutosave,
+  restoreContentRevision,
+  setContentDate,
   transitionContent,
   updateContentEntry,
   verifyContentPassword,
@@ -25,6 +27,36 @@ const passwordAdapter={
 }
 
 describe('content lifecycle',()=>{
+  it('updates the declared editorial date only and keeps the PostgreSQL optimistic version independent', async () => {
+    const fx = await lifecycleFixture()
+    try {
+      const deps = writeDeps()
+      const draft = await fx.db.transaction((tx) => createContentEntry(tx, {
+        operationId: 'date:create', slug: 'dated', type: 'book', title: 'Dated', body: '',
+      }, admin, deps))
+      const date = new Date('2026-01-12T03:04:05.000Z')
+      await expect(fx.db.transaction((tx) => setContentDate(tx, draft.id, {
+        operationId: 'date:draft', expectedUpdatedAt: draft.updatedAt, date,
+      }, admin, deps))).rejects.toMatchObject({ code: 'validation', field: 'date' })
+      const published = await fx.db.transaction(async (tx) => transitionContent(tx, draft.id, {
+        operationId: 'date:publish', expectedUpdatedAt: draft.updatedAt, to: 'published',
+      }, admin, {
+        types: [await resolveContentType(tx, 'book')], statuses: await resolveContentStatuses(tx),
+        rules: [{ from: 'draft', to: 'published', capability: 'publish' }], outbox: deps.outbox,
+      }))
+      const input = { operationId: 'date:edit', expectedUpdatedAt: published.updatedAt, date }
+      const edited = await fx.db.transaction((tx) => setContentDate(tx, draft.id, input, admin, deps))
+      expect(edited).toMatchObject({ status: 'published', publishedAt: date, createdAt: draft.createdAt })
+      expect(edited.updatedAt.getTime()).toBeGreaterThan(published.updatedAt.getTime())
+      expect(await fx.db.transaction((tx) => setContentDate(tx, draft.id, input, admin, deps))).toEqual(edited)
+      await expect(fx.db.transaction((tx) => setContentDate(tx, draft.id, {
+        ...input, operationId: 'date:stale',
+      }, admin, deps))).rejects.toMatchObject({ code: 'stale-version' })
+    } finally {
+      await fx.stop()
+    }
+  }, 90_000)
+
   it('creates, updates, revisions, autosaves, transitions, and protects content transactionally',async()=>{
     const fx=await lifecycleFixture(),events:unknown[]=[]
     try{
@@ -62,6 +94,36 @@ describe('content lifecycle',()=>{
     }finally{await fx.stop()}
   },90_000)
 
+
+  it('restores enabled fields for a minimal Blocks type and preserves dormant values', async () => {
+    const fx = await lifecycleFixture()
+    try {
+      const deps = writeDeps()
+      const created = await fx.db.transaction((tx) => createContentEntry(tx, {
+        operationId: 'restore:minimal-block:create', slug: 'restore-block', type: 'book',
+        title: 'Previous title', body: 'Previous Block body', excerpt: 'Historic excerpt',
+      }, admin, deps))
+      await fx.db.transaction(async (tx) => {
+        await tx.execute(sql`UPDATE content_type_definitions SET definition = jsonb_set(definition,
+          '{supports}', '["title","editor","blocks","revisions"]'::jsonb) WHERE key = 'book'`)
+      })
+      const saved = await fx.db.transaction((tx) => updateContentEntry(tx, created.id, {
+        operationId: 'restore:minimal-block:update', expectedUpdatedAt: created.updatedAt,
+        patch: { title: 'Current title', body: 'Current Block body' },
+      }, admin, deps))
+      const source = await fx.db.transaction((tx) => listContentRevisions(tx, created.id, admin))
+      await fx.db.transaction(async (tx) => {
+        await tx.execute(sql`UPDATE content_entries SET excerpt = 'Dormant excerpt' WHERE id = ${created.id}`)
+      })
+      const input = { operationId: 'restore:minimal-block', expectedUpdatedAt: saved.updatedAt }
+      const restore = () => fx.db.transaction((tx) => restoreContentRevision(tx, created.id, source.items[0]!.id, input, admin, deps))
+      const restored = await restore()
+      expect(restored).toMatchObject({ title: 'Previous title', body: 'Previous Block body', excerpt: 'Dormant excerpt' })
+      expect(await restore()).toEqual(restored)
+    } finally {
+      await fx.stop()
+    }
+  }, 90_000)
 
   it('runs beforeCommit before revisions or credentials become durable',async()=>{
     const fx=await lifecycleFixture()
@@ -124,6 +186,35 @@ describe('content lifecycle',()=>{
     }finally{await fx.stop()}
   },90_000)
 
+
+  it('advances the optimistic entry version on password set and clear even when the clock is behind', async () => {
+    const fx = await lifecycleFixture()
+    try {
+      const deps = writeDeps()
+      const created = await fx.db.transaction(tx => createContentEntry(tx, {
+        operationId: 'password:version:create', slug: 'password-version', type: 'book', title: 'Password version', body: '',
+      }, admin, deps))
+      const expected = new Date('2099-01-01T00:00:00.000Z')
+      await fx.db.execute(sql`UPDATE content_entries SET updated_at = ${expected.toISOString()} WHERE id = ${created.id}`)
+      const passwordDeps = { passwords: passwordAdapter, outbox: deps.outbox }
+      const protectedEntry = await fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'set', password: 'test-password', operationId: 'password:version:set', expectedUpdatedAt: expected,
+      }, admin, passwordDeps))
+      expect(protectedEntry.updatedAt.getTime()).toBe(expected.getTime() + 1)
+
+      await expect(fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'clear', operationId: 'password:version:stale', expectedUpdatedAt: expected,
+      }, admin, passwordDeps))).rejects.toMatchObject({ code: 'stale-version' })
+
+      const cleared = await fx.db.transaction(tx => changeContentPassword(tx, created.id, {
+        operation: 'clear', operationId: 'password:version:clear', expectedUpdatedAt: protectedEntry.updatedAt,
+      }, admin, passwordDeps))
+      expect(cleared.updatedAt.getTime()).toBe(expected.getTime() + 2)
+      expect(cleared.passwordProtected).toBe(false)
+    } finally {
+      await fx.stop()
+    }
+  }, 90_000)
 
   it('rejects plain database handles and rolls back mutation/revision/outbox together',async()=>{
     const fx=await lifecycleFixture()

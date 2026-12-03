@@ -6,6 +6,7 @@ export default defineConfig(
     entry: [
       'src/index.ts',
       'src/api-keys/index.ts',
+      'src/email-ownership.ts',
       'src/engine-custom/index.ts',
       'src/engine-better-auth.ts',
       'src/oidc-client.ts',
@@ -15,6 +16,7 @@ export default defineConfig(
     ],
     neverBundle: [
       '@openprim/db',
+      '@openprim/db/sqlite/d1',
       '@openprim/util',
       '@openprim/util/crypto',
       '@openprim/util/tokens',

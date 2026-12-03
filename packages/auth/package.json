@@ -1,6 +1,6 @@
 {
   "name": "@openprim/auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -33,6 +33,11 @@
       "types": "./dist/engine-custom/index.d.ts",
       "import": "./dist/engine-custom/index.js",
       "default": "./dist/engine-custom/index.js"
+    },
+    "./email-ownership": {
+      "types": "./dist/email-ownership.d.ts",
+      "import": "./dist/email-ownership.js",
+      "default": "./dist/email-ownership.js"
     },
     "./engine-better-auth": {
       "types": "./dist/engine-better-auth.d.ts",
@@ -97,6 +102,7 @@
     "@tooling/vitest-config": "workspace:^",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
+    "miniflare": "4.20260730.0",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "@types/node": "22.20.1",

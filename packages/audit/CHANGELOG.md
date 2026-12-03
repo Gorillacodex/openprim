@@ -1,5 +1,14 @@
 # @openprim/audit
 
+## 0.1.1
+
+### Patch Changes
+
+- a92289a: Every export of these packages now also has a `"default"` condition pointing at the same ESM file as `"import"`. CommonJS-based loaders, such as the one drizzle-kit uses to read schema files, can now resolve them (with only `"import"` they failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`). ESM consumers are unaffected.
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

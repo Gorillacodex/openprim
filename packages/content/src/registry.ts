@@ -1,4 +1,4 @@
-import { sql, type SQLWrapper } from 'drizzle-orm'
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import type { ContentSchemaValue } from './schema.js'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
 import type {
@@ -157,6 +157,7 @@ export type ContentDefinitionErrorCode =
   | 'backup-mismatch'
   | 'strategy-conflict'
   | 'authorization-drift'
+  | 'unsupported-capability'
 
 export class ContentDefinitionError extends Error {
   override readonly name = 'ContentDefinitionError'
@@ -211,6 +212,7 @@ function finitePosition(value: unknown, field: string): number | undefined {
 }
 
 function uniqueSorted(values: readonly string[], field: string): readonly string[] {
+  if (!Array.isArray(values)) invalid('must be an array', field)
   const normalized = values.map((value, index) => bounded(value, `${field}[${index}]`, 128))
   return Object.freeze([...new Set(normalized)].sort())
 }
@@ -235,6 +237,11 @@ function normalizeTemplateValue(value: ContentTemplateValue, path: string, depth
 
 function normalizeTemplateBlock(block: ContentTemplateBlock, path: string, depth = 0): ContentTemplateBlock {
   if (depth > 32) invalid('template nesting exceeds 32 levels', path)
+  if (!block || typeof block !== 'object' || Array.isArray(block)) invalid('must be an object', path)
+  if (block.attributes !== undefined && (!block.attributes || typeof block.attributes !== 'object' || Array.isArray(block.attributes))) {
+    invalid('must be an object', `${path}.attributes`)
+  }
+  if (block.children !== undefined && !Array.isArray(block.children)) invalid('must be an array', `${path}.children`)
   const type = bounded(block.type, `${path}.type`, 128)
   const attributes = block.attributes
     ? Object.freeze(Object.fromEntries(Object.keys(block.attributes).sort().map((key) => [key, normalizeTemplateValue(block.attributes![key]!, `${path}.attributes.${key}`)])))
@@ -246,7 +253,7 @@ function normalizeTemplateBlock(block: ContentTemplateBlock, path: string, depth
 }
 
 export function normalizeContentTypeDefinition(definition: ContentTypeDefinition): ContentTypeDefinition {
-  if (!TYPE_KEY.test(definition.key)) invalid('must be a stable lowercase machine key', 'key')
+  if (typeof definition?.key !== 'string' || !TYPE_KEY.test(definition.key)) invalid('must be a stable lowercase machine key', 'key')
   const labels = Object.fromEntries(LABEL_KEYS.map((key) => [key, bounded(definition.labels?.[key], `labels.${key}`, 256)])) as unknown as ContentTypeLabels
   const capabilities = Object.fromEntries(CAPABILITY_KEYS.map((key) => [key, bounded(definition.capabilities?.[key], `capabilities.${key}`, 128)])) as unknown as ContentTypeCapabilities
   if (!Array.isArray(definition.supports)) invalid('must be an array', 'supports')
@@ -258,6 +265,13 @@ export function normalizeContentTypeDefinition(definition: ContentTypeDefinition
   const statusKeys = definition.statusKeys === undefined ? undefined : uniqueSorted(definition.statusKeys, 'statusKeys')
   const defaultTemplateKey = bounded(definition.defaultTemplateKey, 'defaultTemplateKey', 128)
 
+  if (definition.rewrite !== false && (!definition.rewrite || typeof definition.rewrite !== 'object' || Array.isArray(definition.rewrite))) {
+    invalid('must be false or an object', 'rewrite')
+  }
+  if (definition.rest !== false && (!definition.rest || typeof definition.rest !== 'object' || Array.isArray(definition.rest))) {
+    invalid('must be false or an object', 'rest')
+  }
+  if (definition.template !== undefined && !Array.isArray(definition.template)) invalid('must be an array', 'template')
   if (definition.hasArchive !== false && !definition.publiclyQueryable) invalid('archive requires publiclyQueryable', 'hasArchive')
   if (definition.rewrite !== false && !definition.publiclyQueryable) invalid('rewrite requires publiclyQueryable', 'rewrite')
   if (definition.template !== undefined && !supports.includes('blocks')) invalid('template requires blocks support', 'template')
@@ -353,7 +367,13 @@ export async function resolveContentTypes(
   db: ContentDefinitionExecutor,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<ResolvedContentType[]> {
-  const rows = await definitionRows(db, 'type')
+  return resolveTypeRows(await definitionRows(db, 'type'), opts)
+}
+
+async function resolveTypeRows(
+  rows: readonly DefinitionRow[],
+  opts: { codeTypes?: readonly CodeContentType[] },
+): Promise<ResolvedContentType[]> {
   const code = new Map((opts.codeTypes ?? []).map((definition) => [definition.key, defineContentType(definition)]))
   const dbRows = new Map(rows.map((row) => [row.key, row]))
   const resolved: ResolvedContentType[] = []
@@ -395,9 +415,11 @@ export async function resolveContentType(
   key: string,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<ResolvedContentType> {
-  const found = (await resolveContentTypes(db, opts)).find((definition) => definition.key === key)
-  if (!found) throw new ContentDefinitionError('definition-not-found', 'content type is not registered')
-  return found
+  const [type] = await resolveTypeRows(await definitionRows(db, 'type', key), {
+    codeTypes: opts.codeTypes?.filter(definition => definition.key === key),
+  })
+  if (!type || type.key !== key) throw new ContentDefinitionError('definition-not-found', 'content type is not registered')
+  return type
 }
 
 export interface DefinitionReceiptPayload {
@@ -410,10 +432,18 @@ export function principalScope(principal: ContentPrincipal): string {
   return `${principal.tenantId ?? ''}:${principal.id}`
 }
 
-export async function readDefinitionReceipt(db: ContentDefinitionExecutor, operationId: string): Promise<DefinitionReceiptPayload | undefined> {
-  const rows = await db.execute<{ payload: unknown }>(sql`SELECT payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`)
-  const raw = rows[0]?.payload
-  if (raw === undefined) return undefined
+export async function readDefinitionReceipt(db: ContentDefinitionExecutor, operationId: string, expectedKind?: string): Promise<DefinitionReceiptPayload | undefined> {
+  const rows = await db.execute<{ payload: unknown; kind?: string; state?: string }>(sql`SELECT payload${expectedKind ? sql`, kind, state` : sql.empty()}
+    FROM content_lifecycle_journal WHERE operation_id = ${operationId}`)
+  const receipt = rows[0]
+  if (!receipt || receipt.payload === undefined) return undefined
+  if (expectedKind && (receipt.kind !== expectedKind || receipt.state !== 'committed')) {
+    throw new ContentDefinitionError('operation-conflict', 'operation id was already used for a different definition action')
+  }
+  return parseDefinitionReceipt(receipt.payload)
+}
+
+function parseDefinitionReceipt(raw: unknown): DefinitionReceiptPayload {
   const payload = typeof raw === 'string' ? JSON.parse(raw) as DefinitionReceiptPayload : raw as DefinitionReceiptPayload
   if (!payload || typeof payload.requestHash !== 'string' || typeof payload.principalScope !== 'string') {
     throw new ContentDefinitionError('invalid-receipt', 'operation receipt is malformed')
@@ -425,18 +455,128 @@ export async function writeDefinitionReceipt(
   db: ContentDefinitionExecutor,
   input: { operationId: string; kind: string; payload: DefinitionReceiptPayload },
 ): Promise<void> {
+  await db.execute(definitionReceiptInsert(input))
+}
+
+export function definitionReceiptInsert(
+  input: { operationId: string; kind: string; payload: DefinitionReceiptPayload },
+): SQL {
   const now = new Date().toISOString()
-  await db.execute(sql`INSERT INTO content_lifecycle_journal (id, operation_id, kind, state, payload, created_at, updated_at)
-    VALUES (${crypto.randomUUID()}, ${input.operationId}, ${input.kind}, 'committed', ${JSON.stringify(input.payload)}, ${now}, ${now})`)
+  return sql`INSERT INTO content_lifecycle_journal (id, operation_id, kind, state, payload, created_at, updated_at)
+    VALUES (${crypto.randomUUID()}, ${input.operationId}, ${input.kind}, 'committed', ${JSON.stringify(input.payload)}, ${now}, ${now})`
 }
 
 export async function writeDefinitionVersion(
   db: ContentDefinitionExecutor,
   input: { kind: 'type' | 'status'; key: string; revision: number; canonicalHash: string; definition: ContentSchemaValue; origin: 'code' | 'db' | 'import' },
 ): Promise<void> {
+  await db.execute(definitionVersionInsert(input))
+}
+
+export function definitionVersionInsert(
+  input: { kind: 'type' | 'status'; key: string; revision: number; canonicalHash: string; definition: ContentSchemaValue; origin: 'code' | 'db' | 'import' },
+): SQL {
   const now = new Date().toISOString()
-  await db.execute(sql`INSERT INTO content_definition_versions (definition_kind, definition_key, revision, canonical_hash, definition, origin, created_at)
-    VALUES (${input.kind}, ${input.key}, ${input.revision}, ${input.canonicalHash}, ${JSON.stringify(input.definition)}, ${input.origin}, ${now})`)
+  return sql`INSERT INTO content_definition_versions (definition_kind, definition_key, revision, canonical_hash, definition, origin, created_at)
+    VALUES (${input.kind}, ${input.key}, ${input.revision}, ${input.canonicalHash}, ${JSON.stringify(input.definition)}, ${input.origin}, ${now})`
+}
+
+export type ContentDefinitionCreation<T> = {
+  result: T
+  condition: SQL
+  mutation?: { statements: readonly SQL[]; event: ContentDefinitionEvent }
+}
+
+export async function planCreateContentDefinition<T extends { key: string }, R>(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: { definition: T; operationId: string; kind: 'type' | 'status'; code?: readonly { key: string }[] },
+  authorization: ContentDefinitionAuthorization,
+  resolveResult: (definition: T, canonicalHash: string) => R,
+): Promise<ContentDefinitionCreation<R>> {
+  const { definition, operationId, kind } = input
+  const { key } = definition
+  if (typeof operationId !== 'string' || !operationId.trim() || operationId.length > 256) {
+    throw new ContentDefinitionError('invalid-definition', 'operation id must be a bounded string', 'operationId')
+  }
+  const { policyVersion } = await authorization.assert(db, principal, kind === 'type' ? 'createType' : 'createStatus', key)
+  if (input.code?.some(candidate => candidate.key === key)) {
+    throw new ContentDefinitionError('definition-conflict', 'database definition cannot shadow a code-owned key', 'key')
+  }
+
+  const requestHash = await canonicalContentMigrationHash({ definition, operationId })
+  const scope = principalScope(principal)
+  const journalKind = `definition:create:${kind}`
+  const claim = sql`SELECT kind, state, payload FROM content_lifecycle_journal WHERE operation_id = ${operationId}`
+  const [journal] = await db.execute<{ kind: string; state: string; payload: unknown }>(claim)
+  if (journal) {
+    if (journal.kind !== journalKind || journal.state !== 'committed') {
+      throw new ContentDefinitionError('operation-conflict', 'operation id was already used for a different operation')
+    }
+    const replay = parseDefinitionReceipt(journal.payload)
+    if (replay.requestHash !== requestHash || replay.principalScope !== scope) {
+      throw new ContentDefinitionError('operation-conflict', 'operation id was already used for different bytes or scope')
+    }
+    return {
+      result: Object.freeze(replay.result as R),
+      condition: sql`EXISTS (SELECT 1 FROM (${claim}) AS receipt
+        WHERE kind = ${journalKind} AND state = 'committed' AND payload = ${journal.payload})`,
+    }
+  }
+
+  const table = kind === 'type' ? sql`content_type_definitions` : sql`content_status_definitions`
+  const takenKey = sql`SELECT 1 FROM ${table} WHERE key = ${key}
+    UNION ALL SELECT 1 FROM content_definition_versions WHERE definition_kind = ${kind} AND definition_key = ${key}
+    LIMIT 1`
+  if ((await db.execute(takenKey)).length !== 0) {
+    throw new ContentDefinitionError('definition-conflict', 'content definition key already exists', 'key')
+  }
+
+  const canonicalHash = await canonicalContentMigrationHash(definition)
+  const now = new Date().toISOString()
+  const result = Object.freeze(resolveResult(definition, canonicalHash))
+  const event: ContentDefinitionEvent = {
+    id: crypto.randomUUID(), version: 1, kind: 'dbDefinitionCreated', operationId, principalId: principal.id,
+    definitionKind: kind, definitionKey: key, definitionHash: canonicalHash, revision: 1, authorizationPolicyVersion: policyVersion,
+  }
+  return {
+    result,
+    condition: sql`NOT EXISTS (${claim}) AND NOT EXISTS (${takenKey})`,
+    mutation: {
+      statements: [
+        sql`INSERT INTO ${table} (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at)
+          VALUES (${key}, 'db', 1, ${true}, 1, ${canonicalHash}, ${JSON.stringify(definition)}, ${now}, ${now})`,
+        definitionVersionInsert({ kind, key, revision: 1, canonicalHash, definition: definition as unknown as ContentSchemaValue, origin: 'db' }),
+        definitionReceiptInsert({ operationId, kind: journalKind, payload: { requestHash, principalScope: scope, result: result as ContentSchemaValue } }),
+      ],
+      event,
+    },
+  }
+}
+
+export async function executeContentDefinitionCreation<T>(
+  db: ContentDefinitionExecutor,
+  plan: ContentDefinitionCreation<T>,
+  effects: ContentDefinitionEffects,
+): Promise<T> {
+  if (plan.mutation) {
+    for (const statement of plan.mutation.statements) await db.execute(statement)
+    await effects.audit.record(db, plan.mutation.event)
+    await effects.outbox.enqueue(db, plan.mutation.event)
+  }
+  return plan.result
+}
+
+export function planCreateContentType(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: { definition: ContentTypeDefinition; operationId: string },
+  authorization: ContentDefinitionAuthorization,
+  opts: { codeTypes?: readonly CodeContentType[] },
+): Promise<ContentDefinitionCreation<ResolvedContentType>> {
+  const definition = normalizeContentTypeDefinition({ ...input.definition, active: true })
+  return planCreateContentDefinition(db, principal, { ...input, kind: 'type', definition, code: opts.codeTypes }, authorization,
+    (normalized, canonicalHash) => ({ ...normalized, origin: 'db', version: 1, revision: 1, canonicalHash }))
 }
 
 export async function createContentType(
@@ -447,39 +587,7 @@ export async function createContentType(
   effects: ContentDefinitionEffects,
   opts: { codeTypes?: readonly CodeContentType[] } = {},
 ): Promise<ResolvedContentType> {
-  const normalized = normalizeContentTypeDefinition({ ...input.definition, active: true })
-  const { policyVersion } = await authorization.assert(db, principal, 'createType', normalized.key)
-  if ((opts.codeTypes ?? []).some((definition) => definition.key === normalized.key)) {
-    throw new ContentDefinitionError('definition-conflict', 'database definition cannot shadow a code-owned key', 'key')
-  }
-  const requestHash = await canonicalContentMigrationHash({ definition: normalized, operationId: input.operationId })
-  const scope = principalScope(principal)
-  const replay = await readDefinitionReceipt(db, input.operationId)
-  if (replay) {
-    if (replay.requestHash !== requestHash || replay.principalScope !== scope) {
-      throw new ContentDefinitionError('operation-conflict', 'operation id was already used for different bytes or scope')
-    }
-    return Object.freeze(replay.result as unknown as ResolvedContentType)
-  }
-  if ((await definitionRows(db, 'type', normalized.key)).length !== 0) {
-    throw new ContentDefinitionError('definition-conflict', 'content type key already exists', 'key')
-  }
-
-  const canonicalHash = await canonicalContentMigrationHash(normalized)
-  const now = new Date().toISOString()
-  await db.execute(sql`INSERT INTO content_type_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at)
-    VALUES (${normalized.key}, 'db', 1, ${true}, 1, ${canonicalHash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
-  await writeDefinitionVersion(db, { kind: 'type', key: normalized.key, revision: 1, canonicalHash, definition: normalized as unknown as ContentSchemaValue, origin: 'db' })
-  const result: ResolvedContentType = Object.freeze({ ...normalized, origin: 'db', version: 1, revision: 1, canonicalHash })
-  await writeDefinitionReceipt(db, { operationId: input.operationId, kind: 'definition:create:type', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } })
-  const event: ContentDefinitionEvent = {
-    id: crypto.randomUUID(), version: 1, kind: 'dbDefinitionCreated', operationId: input.operationId,
-    principalId: principal.id, definitionKind: 'type', definitionKey: normalized.key,
-    definitionHash: canonicalHash, revision: 1, authorizationPolicyVersion: policyVersion,
-  }
-  await effects.audit.record(db, event)
-  await effects.outbox.enqueue(db, event)
-  return result
+  return executeContentDefinitionCreation(db, await planCreateContentType(db, principal, input, authorization, opts), effects)
 }
 
 export const __contentRegistryInternals = Object.freeze({

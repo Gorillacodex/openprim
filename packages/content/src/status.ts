@@ -1,18 +1,15 @@
 import { sql } from 'drizzle-orm'
 import { canonicalContentMigrationHash } from './migrations/content-model.js'
-import type { ContentSchemaValue } from './schema.js'
 import {
   ContentDefinitionError,
-  principalScope,
-  readDefinitionReceipt,
-  writeDefinitionReceipt,
-  writeDefinitionVersion,
+  executeContentDefinitionCreation,
+  planCreateContentDefinition,
+  type ContentDefinitionCreation,
   type ContentDefinitionExecutor,
 } from './registry.js'
 import type {
   ContentDefinitionAuthorization,
   ContentDefinitionEffects,
-  ContentDefinitionEvent,
 } from './definition-lifecycle.js'
 import type { ContentPrincipal } from './authz.js'
 
@@ -61,7 +58,7 @@ function bounded(value: unknown, field: string, max = 256): string {
 }
 
 export function normalizeContentStatusDefinition(definition: ContentStatusDefinition): ContentStatusDefinition {
-  if (!STATUS_KEY.test(definition.key)) invalid('must be a stable lowercase machine key', 'key')
+  if (typeof definition?.key !== 'string' || !STATUS_KEY.test(definition.key)) invalid('must be a stable lowercase machine key', 'key')
   if (!DATE_LABELS.has(definition.dateLabel)) invalid('unknown date label', 'dateLabel')
   if (!TRANSITION_INPUTS.has(definition.transitionInput)) invalid('unknown transition input', 'transitionInput')
   if (definition.transitionInput === 'scheduleAt' && definition.key !== 'scheduled') {
@@ -124,7 +121,13 @@ export async function resolveContentStatuses(
   db: ContentDefinitionExecutor,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
 ): Promise<ResolvedContentStatus[]> {
-  const rows = await statusRows(db)
+  return resolveStatusRows(await statusRows(db), opts)
+}
+
+async function resolveStatusRows(
+  rows: readonly StatusRow[],
+  opts: { codeStatuses?: readonly CodeContentStatus[] },
+): Promise<ResolvedContentStatus[]> {
   const code = new Map((opts.codeStatuses ?? []).map((definition) => [definition.key, defineContentStatus(definition)]))
   const dbRows = new Map(rows.map((row) => [row.key, row]))
   const resolved: ResolvedContentStatus[] = []
@@ -166,9 +169,26 @@ export async function resolveContentStatus(
   key: string,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
 ): Promise<ResolvedContentStatus> {
-  const status = (await resolveContentStatuses(db, opts)).find((item) => item.key === key)
-  if (!status) throw new ContentDefinitionError('definition-not-found', 'content status is not registered')
+  const [status] = await resolveStatusRows(await statusRows(db, key), {
+    codeStatuses: opts.codeStatuses?.filter(definition => definition.key === key),
+  })
+  if (!status || status.key !== key) throw new ContentDefinitionError('definition-not-found', 'content status is not registered')
   return status
+}
+
+export function planCreateContentStatus(
+  db: ContentDefinitionExecutor,
+  principal: ContentPrincipal,
+  input: { definition: ContentStatusDefinition; operationId: string },
+  authorization: ContentDefinitionAuthorization,
+  opts: { codeStatuses?: readonly CodeContentStatus[] },
+): Promise<ContentDefinitionCreation<ResolvedContentStatus>> {
+  if (!input.definition || typeof input.definition !== 'object' || Array.isArray(input.definition)) {
+    invalid('must be an object', 'definition')
+  }
+  const definition = normalizeContentStatusDefinition(input.definition)
+  return planCreateContentDefinition(db, principal, { ...input, kind: 'status', definition, code: opts.codeStatuses }, authorization,
+    (normalized, canonicalHash) => ({ ...normalized, origin: 'db', version: 1, revision: 1, active: true, canonicalHash }))
 }
 
 export async function createContentStatus(
@@ -179,39 +199,7 @@ export async function createContentStatus(
   effects: ContentDefinitionEffects,
   opts: { codeStatuses?: readonly CodeContentStatus[] } = {},
 ): Promise<ResolvedContentStatus> {
-  const normalized = normalizeContentStatusDefinition(input.definition)
-  const { policyVersion } = await authorization.assert(db, principal, 'createStatus', normalized.key)
-  if ((opts.codeStatuses ?? []).some((definition) => definition.key === normalized.key)) {
-    throw new ContentDefinitionError('definition-conflict', 'database status cannot shadow a code-owned key', 'key')
-  }
-  const requestHash = await canonicalContentMigrationHash({ definition: normalized, operationId: input.operationId })
-  const scope = principalScope(principal)
-  const replay = await readDefinitionReceipt(db, input.operationId)
-  if (replay) {
-    if (replay.requestHash !== requestHash || replay.principalScope !== scope) {
-      throw new ContentDefinitionError('operation-conflict', 'operation id was already used for different bytes or scope')
-    }
-    return Object.freeze(replay.result as unknown as ResolvedContentStatus)
-  }
-  if ((await statusRows(db, normalized.key)).length !== 0) {
-    throw new ContentDefinitionError('definition-conflict', 'content status key already exists', 'key')
-  }
-
-  const canonicalHash = await canonicalContentMigrationHash(normalized)
-  const now = new Date().toISOString()
-  await db.execute(sql`INSERT INTO content_status_definitions (key, origin, version, active, current_revision, canonical_hash, definition, created_at, updated_at)
-    VALUES (${normalized.key}, 'db', 1, ${true}, 1, ${canonicalHash}, ${JSON.stringify(normalized)}, ${now}, ${now})`)
-  await writeDefinitionVersion(db, { kind: 'status', key: normalized.key, revision: 1, canonicalHash, definition: normalized as unknown as ContentSchemaValue, origin: 'db' })
-  const result: ResolvedContentStatus = Object.freeze({ ...normalized, origin: 'db', version: 1, revision: 1, active: true, canonicalHash })
-  await writeDefinitionReceipt(db, { operationId: input.operationId, kind: 'definition:create:status', payload: { requestHash, principalScope: scope, result: result as unknown as ContentSchemaValue } })
-  const event: ContentDefinitionEvent = {
-    id: crypto.randomUUID(), version: 1, kind: 'dbDefinitionCreated', operationId: input.operationId,
-    principalId: principal.id, definitionKind: 'status', definitionKey: normalized.key,
-    definitionHash: canonicalHash, revision: 1, authorizationPolicyVersion: policyVersion,
-  }
-  await effects.audit.record(db, event)
-  await effects.outbox.enqueue(db, event)
-  return result
+  return executeContentDefinitionCreation(db, await planCreateContentStatus(db, principal, input, authorization, opts), effects)
 }
 
 export const __contentStatusInternals = Object.freeze({ statusRows, parseStatus, bool })

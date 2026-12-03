@@ -149,10 +149,38 @@ export {
   type ContentStatusChangeStrategy,
 } from './status.js'
 export {
+  prepareCreateContentTypeD1,
+  prepareCreateContentStatusD1,
+  type ContentDefinitionD1CreationDependencies,
+} from './definition-creation-d1.js'
+export {
+  preparePreviewContentStatusChangeD1,
+  prepareApplyContentStatusChangeD1,
+  type ContentStatusD1Dependencies,
+} from './definition-status-d1.js'
+export {
+  preparePreviewContentTypeChangeD1,
+  prepareApplyContentTypeChangeD1,
+  type ContentTypeD1Dependencies,
+} from './definition-type-d1.js'
+export type { ContentTypeReassignmentCompatibility } from './type-reassignment.js'
+export {
+  preparePreviewContentBackupRestoreD1,
+  prepareRestoreContentBackupD1,
+  type ContentBackupRestoreD1Dependencies,
+} from './definition-restore-d1.js'
+export {
+  prepareReadContentCodeRegistryVersionD1,
+  preparePreviewContentCodeReconciliationD1,
+  prepareApplyContentCodeReconciliationD1,
+  type ContentCodeReconciliationD1Dependencies,
+} from './definition-code-d1.js'
+export {
   previewContentTypeChange,
   applyContentTypeChange,
   previewContentStatusChange,
   applyContentStatusChange,
+  readContentCodeRegistryVersion,
   previewContentCodeReconciliation,
   applyContentCodeReconciliation,
   restoreContentBackup,
@@ -160,7 +188,11 @@ export {
   type ContentDefinitionAction,
   type ContentDefinitionAuthorization,
   type ContentDefinitionImpact,
+  type ContentStatusPreviewInput,
+  type ContentStatusApplyInput,
   type ContentTypeChangeStrategy,
+  type ContentTypePreviewInput,
+  type ContentTypeApplyInput,
   type ContentDefinitionEvent,
   type ContentDefinitionAudit,
   type ContentDefinitionOutbox,
@@ -170,6 +202,8 @@ export {
   type ContentBackupStore,
   type ContentDestructiveDependencies,
   type ContentBackupRestoreResult,
+  type ContentBackupRestoreInput,
+  type ContentBackupRestorePreview,
   type ContentBackupEntrySnapshot,
   type ContentBackupTypeDefinitionSnapshot,
   type ContentBackupStatusDefinitionSnapshot,
@@ -181,14 +215,19 @@ export {
 export {
   validateContentParent,
   preparePermanentContentDelete,
+  preparePermanentContentDeleteD1,
   ContentHierarchyError,
   type ContentPermanentDeleteItem,
   type ContentPermanentDeletePlan,
 } from './hierarchy.js'
 export {
   createContentEntry,
+  prepareCreateContentEntryD1,
   prepareContentRevisionD1,
+  prepareContentCommandD1,
+  prepareRestoreContentRevisionD1,
   updateContentEntry,
+  setContentDate,
   transitionContent,
   trashContent,
   restoreContent,
@@ -196,6 +235,7 @@ export {
   verifyContentPassword,
   readProtectedContent,
   applyPermanentContentDelete,
+  prepareApplyPermanentContentDeleteD1,
   listContentRevisions,
   getContentRevision,
   restoreContentRevision,
@@ -204,7 +244,13 @@ export {
   restoreContentAutosave,
   ContentLifecycleError,
   type ContentLifecycleErrorCode,
+  type ContentCreateEntryInput,
+  type ContentD1CreateDependencies,
+  type ContentD1CreateResult,
   type ContentD1RevisionContributionResult,
+  type ContentD1CommandInput,
+  type ContentD1CommandResult,
+  type ContentD1CommandDependencies,
   type ContentD1RevisionInput,
   type ContentAuthorAuthority,
   type ContentMutationContext,
@@ -213,8 +259,10 @@ export {
   type ContentCapabilityAdapters,
   type ContentWriteDependencies,
   type ContentTransitionRule,
+  type ContentEntryTransitionInput,
   type ContentTransitionDependencies,
   type ContentPermanentDeleteDependencies,
+  type ContentD1PermanentDeleteDependencies,
   type ContentPermanentDeleteResult,
   type ContentAutosave,
   type ContentPasswordDependencies,
@@ -224,6 +272,7 @@ export {
   buildContentQueryPredicate,
   decodeContentListQuery,
   listPage,
+  prepareContentListD1,
   countByStatus,
   count,
   ContentQueryError,
@@ -234,6 +283,8 @@ export {
   type ContentCountByStatusQuery,
   type ContentSearchAdapter,
   type ContentQueryErrorCode,
+  type ContentD1ListSnapshot,
+  type PreparedContentListD1,
 } from './query.js'
 export {
   compileContentRoutes,
@@ -325,6 +376,9 @@ export {
 
 export {
   exportContent,
+  exportContentD1,
+  type ContentExportSelection,
+  type ContentExportSnapshotReader,
   ContentExportError,
   isContentExportError,
   type ContentExportOverride,

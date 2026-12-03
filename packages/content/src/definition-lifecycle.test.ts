@@ -1,9 +1,16 @@
 import { sql } from 'drizzle-orm'
 import { Miniflare } from 'miniflare'
 import { describe, expect, it } from 'vitest'
-import { createD1Client } from '@openprim/db/sqlite/d1'
+import { createD1Client, type D1Client } from '@openprim/db/sqlite/d1'
+import {
+  prepareApplyContentCodeReconciliationD1,
+  preparePreviewContentCodeReconciliationD1,
+  prepareReadContentCodeRegistryVersionD1,
+  type ContentCodeReconciliationD1Dependencies,
+} from './index.js'
 import { startPg } from './pg-harness.js'
 import { canonicalContentMigrationHash, contentModelForwardMigrationSql } from './migrations/content-model.js'
+import { validateContentParent } from './hierarchy.js'
 import { contentSchema } from './schema.js'
 import {
   applyContentCodeReconciliation,
@@ -11,6 +18,7 @@ import {
   applyContentTypeChange,
   contentBackupDestinationHash,
   previewContentCodeReconciliation,
+  readContentCodeRegistryVersion,
   previewContentStatusChange,
   previewContentTypeChange,
   restoreContentBackup,
@@ -70,7 +78,7 @@ interface Fixture {
   close(): Promise<void>
 }
 
-async function d1Fixture(): Promise<Fixture> {
+async function d1Fixture(): Promise<Fixture & { db: D1Client<typeof contentSchema> }> {
   const mf = new Miniflare({
     modules: true,
     script: `export default { fetch() { return new Response('ok') } }`,
@@ -83,7 +91,7 @@ async function d1Fixture(): Promise<Fixture> {
   return { name: 'd1', db, close: () => mf.dispose() }
 }
 
-async function pgFixture(): Promise<Fixture> {
+async function pgFixture() {
   const pg = await startPg()
   await pg.db.execute(sql.raw(LEGACY_PG_DDL))
   for (const statement of contentModelForwardMigrationSql('postgres')) await pg.db.execute(sql.raw(statement))
@@ -91,7 +99,105 @@ async function pgFixture(): Promise<Fixture> {
     execute: <Row extends Record<string, unknown> = Record<string, unknown>>(query: import('drizzle-orm').SQLWrapper) =>
       pg.db.transaction((tx) => tx.execute<Row>(query)),
   }
-  return { name: 'postgres', db, close: () => pg.stop() }
+  return { name: 'postgres' as const, db, transaction: pg.db.transaction, close: () => pg.stop() }
+}
+
+async function waitForRestoreWriteBarrier(db: ContentDefinitionExecutor, key: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [row] = await db.execute<{ waiting: boolean }>(sql`SELECT EXISTS (
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = ${key} AND NOT granted
+    ) AS waiting`)
+    if (row?.waiting) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error('restore did not reach its guarded PostgreSQL write')
+}
+
+async function exercisePostgresRestoreAncestry() {
+  const pg = await startPg()
+  try {
+    await pg.db.execute(sql.raw(LEGACY_PG_DDL))
+    for (const statement of contentModelForwardMigrationSql('postgres')) await pg.db.execute(sql.raw(statement))
+    const child = '22222222-2222-4222-8222-222222222222'
+    const parent = '11111111-1111-4111-8111-111111111111'
+    const ancestor = '33333333-3333-4333-8333-333333333333'
+    const today = '2026-08-21T12:00:00.000Z'
+    const fx = effects()
+    await pg.db.transaction(async db => {
+      await seedDefinitions({ name: 'postgres', db, close: pg.stop }, fx)
+      await seedEntries(db)
+      await db.execute(sql`UPDATE content_entries SET parent_id = NULL WHERE id = ${child}`)
+      await db.execute(sql`UPDATE content_entries SET parent_id = ${child} WHERE id = ${parent}`)
+      await db.execute(sql`INSERT INTO content_entries
+        (id,slug,type,title,body,status,visibility,author,created_at,updated_at,last_edited_by)
+        VALUES (${ancestor},'ancestor','book','Ancestor','','review','private','author-a',${today},${today},'author-a')`)
+    })
+    const payload: ContentBackupPayload = {
+      version: 1, entries: [{ id: child, parentId: parent }, { id: parent, parentId: ancestor }],
+    }
+    const backups = restorableBackups(payload)
+    const manifest = await pg.db.transaction(db => backups.verify(db, 'ancestry-backup', 'scope', 'v1', 'hash', { entries: 2 }))
+    const destinationCorpusHash = await pg.db.transaction(db => contentBackupDestinationHash(db, payload))
+    const input = { manifest, destinationCorpusHash, operationId: 'postgres:restore-ancestry' }
+    await pg.db.execute(sql`UPDATE content_entries SET parent_id = ${child} WHERE id = ${ancestor}`)
+    await expect(pg.db.transaction(db => contentBackupDestinationHash(db, payload)))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('cyclic') })
+    await expect(pg.db.transaction(db => restoreContentBackup(db, principal, input, authorization(), fx, { backups })))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('cyclic') })
+    await pg.db.execute(sql`UPDATE content_entries SET parent_id = NULL, type = 'other' WHERE id = ${ancestor}`)
+    await expect(pg.db.transaction(db => contentBackupDestinationHash(db, payload)))
+      .rejects.toMatchObject({ code: 'backup-mismatch', detail: expect.stringContaining('live ancestor') })
+    await pg.db.execute(sql`UPDATE content_entries SET type = 'book' WHERE id = ${ancestor}`)
+    const barrierKey = 719813
+    await pg.db.execute(sql.raw(`CREATE FUNCTION pause_restore_parent_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(${barrierKey});
+        RETURN NEW;
+      END
+    $$`))
+    await pg.db.execute(sql`CREATE TRIGGER restore_parent_write BEFORE UPDATE OF parent_id ON content_entries
+      FOR EACH ROW WHEN (NEW.slug = 'child-book') EXECUTE FUNCTION pause_restore_parent_write()`)
+    await pg.db.execute(sql.raw(`CREATE FUNCTION try_restore_ancestor_edit(target_id uuid, new_parent uuid)
+      RETURNS boolean LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE content_entries SET parent_id = new_parent WHERE id = target_id;
+        RETURN TRUE;
+      EXCEPTION WHEN lock_not_available THEN
+        RETURN FALSE;
+      END
+    $$`))
+
+    const type = await pg.db.transaction(db => resolveContentType(db, 'book'))
+    const pending: { restore?: ReturnType<typeof restoreContentBackup> } = {}
+    try {
+      await expect(pg.dbB.transaction(async writer => {
+        await writer.execute(sql`SELECT pg_advisory_xact_lock(${barrierKey})`)
+        pending.restore = pg.db.transaction(async db => {
+          await db.execute(sql`SET LOCAL deadlock_timeout = '5s'`)
+          return restoreContentBackup(db, principal, input, authorization(), fx, { backups })
+        })
+        void pending.restore.catch(() => {})
+        await waitForRestoreWriteBarrier(writer, barrierKey)
+        await writer.execute(sql`SET LOCAL lock_timeout = '500ms'`)
+        expect(await writer.execute(sql`SELECT try_restore_ancestor_edit(${ancestor}, ${child}) AS applied`))
+          .toEqual([{ applied: false }])
+        return validateContentParent(writer, { entryId: ancestor, type, parentId: child })
+      })).rejects.toMatchObject({ cause: { code: '55P03' } })
+    } finally {
+      await pending.restore?.catch(() => {})
+    }
+    if (!pending.restore) throw new Error('PostgreSQL restore did not start')
+    const restored = await pending.restore
+    expect(restored.restoredCounts).toEqual({ entries: 2 })
+    await expect(pg.dbB.transaction(writer => validateContentParent(writer, { entryId: ancestor, type, parentId: child })))
+      .rejects.toMatchObject({ code: 'cycle' })
+    expect(await pg.db.transaction(db => db.execute(sql`SELECT id, parent_id FROM content_entries ORDER BY id`))).toEqual([
+      { id: parent, parent_id: ancestor }, { id: child, parent_id: parent }, { id: ancestor, parent_id: null },
+    ])
+    expect(fx.events.filter(event => event.kind === 'backupRestored')).toHaveLength(1)
+  } finally {
+    await pg.stop()
+  }
 }
 
 function labels(name = 'Book'): ContentTypeLabels {
@@ -265,19 +371,24 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
   const fx = effects()
   await seedDefinitions(fixture, fx)
   await seedEntries(fixture.db)
+  await createContentStatus(fixture.db, principal, { definition: statusDefinition('final_review'), operationId: `${fixture.name}:create:final-review` }, authorization(), fx)
+  await fixture.db.execute(sql`UPDATE content_entries SET status = 'draft' WHERE slug = 'child-book'`)
   const nextBook = defineContentType(typeDefinition('book', {
     labels: labels('Code Book'),
     hierarchical: false,
-    statusKeys: ['draft'],
+    statusKeys: ['draft', 'final_review'],
     supports: ['title', 'editor', 'pageAttributes'],
   }))
   const nextDraft = defineContentStatus(statusDefinition('draft', { label: 'Code Draft' }))
+  const nextReview = defineContentStatus(statusDefinition('review', { label: 'Code Review' }))
+  const nextFinal = defineContentStatus(statusDefinition('final_review', { label: 'Code Final Review' }))
   const next = Object.freeze({
     version: 'deploy-2026-08-21.1',
     types: Object.freeze([nextBook]),
-    statuses: Object.freeze([nextDraft]),
+    statuses: Object.freeze([nextDraft, nextReview, nextFinal]),
   })
-  const expectedCurrentVersion = await canonicalContentMigrationHash({ types: [], statuses: [] })
+  const expectedCurrentVersion = await readContentCodeRegistryVersion(fixture.db, principal, authorization())
+  expect(expectedCurrentVersion).toBe(await canonicalContentMigrationHash({ types: [], statuses: [] }))
   const typeStrategies = Object.freeze({
     book: Object.freeze([
       { kind: 'mapStatus', mappings: { review: 'draft' } },
@@ -285,7 +396,10 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
       { kind: 'retainDormantFeatureData', features: ['excerpt'] },
     ] as const),
   })
-  const statusStrategies = Object.freeze({})
+  const statusStrategies = Object.freeze({
+    review: { kind: 'map', targetStatusKey: 'draft' },
+    draft: { kind: 'map', targetStatusKey: 'final_review' },
+  } as const)
   const plan = await previewContentCodeReconciliation(fixture.db, principal, {
     expectedCurrentVersion,
     next,
@@ -293,7 +407,7 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
     statusStrategies,
   }, authorization())
   expect(plan.typeImpacts).toHaveLength(1)
-  expect(plan.typeImpacts.find((impact) => impact.definitionKey === 'book')?.affectedCounts).toMatchObject({ entries: 2, 'status:review': 2, hierarchy: 1 })
+  expect(plan.typeImpacts.find((impact) => impact.definitionKey === 'book')?.affectedCounts).toMatchObject({ entries: 2, 'status:review': 1, hierarchy: 1 })
 
   const result = await applyContentCodeReconciliation(fixture.db, principal, {
     planToken: plan.token,
@@ -307,13 +421,17 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
   expect(resolvedBook).toMatchObject({ origin: 'code', labels: { name: 'Code Books' }, shadowedDbVersion: 1 })
   const resolvedDraft = await resolveContentStatus(fixture.db, 'draft')
   expect(resolvedDraft).toMatchObject({ origin: 'code', label: 'Code Draft', shadowedDbVersion: 1 })
-  const rows = await fixture.db.execute<{ status: string; parentId: string | null; excerpt: string }>(sql`SELECT status, parent_id AS "parentId", excerpt FROM content_entries WHERE type = 'book' ORDER BY id`)
-  expect(rows.every((row) => row.status === 'draft' && row.parentId === null)).toBe(true)
+  const rows = await fixture.db.execute<{ status: string; revision: number; parentId: string | null; excerpt: string }>(sql`SELECT status,
+    status_definition_revision AS revision, parent_id AS "parentId", excerpt FROM content_entries WHERE type = 'book' ORDER BY id`)
+  expect(rows).toMatchObject([
+    { status: 'draft', revision: 2, parentId: null },
+    { status: 'final_review', revision: 2, parentId: null },
+  ])
   expect(rows.some((row) => row.excerpt === 'purge me')).toBe(true)
   const event = fx.events.find((item) => item.kind === 'codeRegistryReconciled')
   expect(event).toMatchObject({ kind: 'codeRegistryReconciled', toVersion: next.version })
   if (event?.kind === 'codeRegistryReconciled') {
-    expect(event.affectedCounts['type:book:status:review']).toBe(2)
+    expect(event.affectedCounts['type:book:status:review']).toBe(1)
     expect(event.changedKeys).toEqual(expect.arrayContaining(['type:book', 'status:draft']))
   }
 
@@ -333,6 +451,168 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
   }
 }
 
+
+async function exerciseNativeCodeReconciliation() {
+  const fixture = await d1Fixture()
+  const { db } = fixture
+  try {
+    await seedDefinitions(fixture, effects())
+    await seedEntries(db)
+    await db.execute(sql`CREATE TABLE code_authority (scope TEXT PRIMARY KEY, allowed INTEGER NOT NULL)`)
+    await db.execute(sql`INSERT INTO code_authority VALUES ('registry', 1), ('book', 1)`)
+    await db.execute(sql`CREATE TABLE code_audit (id TEXT PRIMARY KEY, payload TEXT NOT NULL)`)
+    await db.execute(sql`CREATE TABLE code_outbox (id TEXT PRIMARY KEY, payload TEXT NOT NULL)`)
+    let failOutbox = false
+    let reads = 0
+    const metered: Pick<typeof db, 'execute' | 'prepare'> = {
+      prepare: db.prepare,
+      execute(query) {
+        reads++
+        return db.execute(query)
+      },
+    }
+    const dependencies: ContentCodeReconciliationD1Dependencies = {
+      async authorize(reader, _principal, key) {
+        const scope = key ?? 'registry'
+        const [authority] = await reader.execute<{ allowed: number }>(sql`SELECT allowed FROM code_authority WHERE scope = ${scope}`)
+        if (!authority?.allowed) throw new ContentDefinitionError('authorization-drift', 'deployment authority is unavailable')
+        return {
+          policyVersion: 'deployment-v1',
+          items: [reader.prepare(sql`SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM code_authority WHERE scope = ${scope} AND allowed = 1
+          ) THEN 1 ELSE json_extract('deployment authority changed', '$') END AS ok`)],
+        }
+      },
+      prepareAudit(reader, event) {
+        return reader.prepare(sql`INSERT INTO code_audit VALUES (${event.id}, ${JSON.stringify(event)})`)
+      },
+      prepareOutbox(reader, event) {
+        if (failOutbox) return reader.prepare(sql`SELECT json_extract('outbox failure', '$')`)
+        return reader.prepare(sql`INSERT INTO code_outbox VALUES (${event.id}, ${JSON.stringify(event)})`)
+      },
+    }
+
+    async function currentVersion() {
+      const read = await prepareReadContentCodeRegistryVersionD1(metered, principal, dependencies)
+      await db.batch(read.items)
+      return read.result
+    }
+    const initialVersion = await currentVersion()
+    const initial = {
+      next: {
+        version: 'editorial-v1',
+        types: [defineContentType(typeDefinition())],
+        statuses: [defineContentStatus(statusDefinition('draft')), defineContentStatus(statusDefinition('review'))],
+      },
+      typeStrategies: {},
+      statusStrategies: {},
+    }
+    const adopt = await preparePreviewContentCodeReconciliationD1(metered, principal, {
+      ...initial, expectedCurrentVersion: initialVersion,
+    }, dependencies)
+    expect((await resolveContentType(db, 'book')).origin).toBe('db')
+    await db.batch(adopt.items)
+    const adopted = await prepareApplyContentCodeReconciliationD1(metered, principal, {
+      ...initial, planToken: adopt.result.token, operationId: 'native-code:adopt',
+    }, dependencies)
+    await db.batch(adopted.items)
+    expect(await resolveContentType(db, 'book')).toMatchObject({ origin: 'code', shadowedDbVersion: 1, revision: 2 })
+    expect(await resolveContentStatus(db, 'review')).toMatchObject({ origin: 'code', shadowedDbVersion: 1, revision: 2 })
+
+    const nextVersion = await currentVersion()
+    const proposal = {
+      next: {
+        version: 'editorial-v2',
+        types: [defineContentType(typeDefinition('book', {
+          hierarchical: false, statusKeys: ['draft'], supports: ['title', 'editor', 'pageAttributes'],
+        }))],
+        statuses: [defineContentStatus(statusDefinition('draft', { label: 'Editorial Draft' }))],
+      },
+      typeStrategies: { book: [
+        { kind: 'mapStatus', mappings: { review: 'draft' } },
+        { kind: 'flattenHierarchy' },
+        { kind: 'purgeFeatureData', features: ['excerpt'], backupId: 'editorial-backup' },
+      ] },
+      statusStrategies: { review: { kind: 'map', targetStatusKey: 'draft' } },
+    } as const
+
+    const draft = await preparePreviewContentCodeReconciliationD1(metered, principal, {
+      ...proposal, expectedCurrentVersion: nextVersion,
+    }, dependencies)
+    expect(draft.result.typeImpacts).toEqual([
+      expect.objectContaining({ affectedCounts: { entries: 2, 'status:review': 2, hierarchy: 1, 'feature:excerpt': 1 } }),
+    ])
+    expect(draft.result.statusImpacts).toContainEqual(expect.objectContaining({
+      definitionKey: 'review', affectedCounts: { entries: 2 }, incompatibilities: ['status-in-use'],
+    }))
+    await db.batch(draft.items)
+    const reread = await preparePreviewContentCodeReconciliationD1(metered, principal, {
+      ...proposal, expectedCurrentVersion: nextVersion,
+    }, dependencies)
+    expect(reread.result).toEqual(draft.result)
+    await db.batch(reread.items)
+
+    const input = { ...proposal, planToken: draft.result.token, operationId: 'native-code:update' }
+    const backups = matchingBackups()
+    await expect(prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies))
+      .rejects.toMatchObject({ code: 'backup-required' })
+    await db.execute(sql`UPDATE code_authority SET allowed = 0 WHERE scope = 'book'`)
+    await expect(prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups }))
+      .rejects.toMatchObject({ code: 'authorization-drift' })
+    await db.execute(sql`UPDATE code_authority SET allowed = 1 WHERE scope = 'book'`)
+
+    reads = 0
+    const stale = await prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups })
+    expect(reads + stale.items.length).toBeLessThanOrEqual(50)
+    const state = () => db.execute(sql`SELECT status, status_definition_revision AS revision, excerpt, parent_id AS parent
+      FROM content_entries WHERE type = 'book' ORDER BY id`)
+    const original = await state()
+    await db.execute(sql`UPDATE content_entries SET status_definition_revision = 99 WHERE slug = 'child-book'`)
+    await expect(db.batch(stale.items)).rejects.toThrow()
+    await db.execute(sql`UPDATE content_entries SET status_definition_revision = 1 WHERE slug = 'child-book'`)
+    expect(await state()).toEqual(original)
+
+    failOutbox = true
+    const failing = await prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups })
+    await expect(db.batch(failing.items)).rejects.toThrow()
+    failOutbox = false
+    expect(await state()).toEqual(original)
+    expect((await resolveContentStatus(db, 'review')).active).toBe(true)
+    expect(await db.execute(sql`SELECT COUNT(*) AS count FROM code_audit`)).toEqual([{ count: 1 }])
+    expect(await db.execute(sql`SELECT COUNT(*) AS count FROM content_lifecycle_journal WHERE operation_id = ${input.operationId}`))
+      .toEqual([{ count: 0 }])
+
+    const commit = await prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups })
+    await db.batch(commit.items)
+    expect(await state()).toEqual([
+      { status: 'draft', revision: 3, excerpt: '', parent: null },
+      { status: 'draft', revision: 3, excerpt: '', parent: null },
+    ])
+    expect(await resolveContentStatus(db, 'review')).toMatchObject({
+      active: false, origin: 'code', shadowedDbVersion: 1, revision: 3,
+    })
+    expect(await db.execute(sql`SELECT origin, revision FROM content_definition_versions
+      WHERE definition_kind = 'status' AND definition_key = 'review' ORDER BY revision`)).toEqual([
+      { origin: 'db', revision: 1 }, { origin: 'code', revision: 2 }, { origin: 'code', revision: 3 },
+    ])
+    const audit = await db.execute<{ payload: string }>(sql`SELECT payload FROM code_audit WHERE json_extract(payload, '$.operationId') = ${input.operationId}`)
+    expect(JSON.parse(audit[0]!.payload)).toMatchObject({
+      impactToken: draft.result.token, nextCanonicalHash: draft.result.nextCanonicalHash,
+      affectedCounts: { 'type:book:feature:excerpt': 1, 'status:review:entries': 2 }, backupIds: ['editorial-backup'],
+    })
+
+    const replay = await prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups })
+    expect(replay.result).toEqual(commit.result)
+    await db.execute(sql`UPDATE content_lifecycle_journal SET payload = payload || ' ' WHERE operation_id = ${input.operationId}`)
+    await expect(db.batch(replay.items)).rejects.toThrow()
+    await db.execute(sql`UPDATE code_authority SET allowed = 0 WHERE scope = 'book'`)
+    await expect(prepareApplyContentCodeReconciliationD1(metered, principal, input, dependencies, { backups }))
+      .rejects.toMatchObject({ code: 'authorization-drift' })
+    expect(await db.execute(sql`SELECT COUNT(*) AS count FROM code_outbox`)).toEqual([{ count: 2 }])
+  } finally {
+    await fixture.close()
+  }
+}
 
 function restorableBackups(payload: ContentBackupPayload): ContentBackupStore & {
   verified: number
@@ -467,6 +747,61 @@ async function exerciseRevocation(fixture: Fixture) {
 }
 
 describe('content definition lifecycle', () => {
+  it('commits native D1 code reconciliation with guarded authority, replay, immutable history, and effects', exerciseNativeCodeReconciliation, 90_000)
+  it('binds native code type moves to an unchanged target and reauthorizes that target on replay', async () => {
+    const fixture = await d1Fixture()
+    const { db } = fixture
+    try {
+      await db.execute(sql`CREATE TABLE content_terms (id TEXT PRIMARY KEY, taxonomy TEXT NOT NULL)`)
+      await db.execute(sql`CREATE TABLE content_entry_terms (entry_id TEXT NOT NULL, term_id TEXT NOT NULL)`)
+      const allowed = new Set(['book', 'library'])
+      const deps: ContentCodeReconciliationD1Dependencies = {
+        async authorize(reader, _principal, key) {
+          if (key && !allowed.has(key)) throw new ContentDefinitionError('authorization-drift', 'unavailable')
+          return { policyVersion: 'p1', items: [reader.prepare(sql`SELECT 1 AS ok`)] }
+        },
+        prepareAudit: reader => reader.prepare(sql`SELECT 1 AS audited`),
+        prepareOutbox: reader => reader.prepare(sql`SELECT 1 AS enqueued`),
+      }
+      const source = defineContentType(typeDefinition())
+      const target = defineContentType(typeDefinition('library'))
+      const initial = { version: 'move-initial', types: [source, target],
+        statuses: [defineContentStatus(statusDefinition('draft')), defineContentStatus(statusDefinition('review'))] }
+      async function currentVersion() {
+        const value = await prepareReadContentCodeRegistryVersionD1(db, principal, deps)
+        await db.batch(value.items)
+        return value.result
+      }
+      const setup = { next: initial, typeStrategies: {}, statusStrategies: {} }
+      const before = await preparePreviewContentCodeReconciliationD1(db, principal,
+        { ...setup, expectedCurrentVersion: await currentVersion() }, deps)
+      await db.batch(before.items)
+      const created = await prepareApplyContentCodeReconciliationD1(db, principal,
+        { ...setup, planToken: before.result.token, operationId: 'code-move-setup' }, deps)
+      await db.batch(created.items)
+      await seedEntries(db)
+      const move = { next: { ...initial, version: 'move-reviewed', types: [target] },
+        typeStrategies: { book: [{ kind: 'reassignType', targetTypeKey: 'library' }] as const }, statusStrategies: {} }
+      const expectedCurrentVersion = await currentVersion()
+      await expect(preparePreviewContentCodeReconciliationD1(db, principal,
+        { ...move, expectedCurrentVersion, next: { ...move.next, types: [{ ...target, description: 'A changed target' }] } }, deps))
+        .rejects.toMatchObject({ code: 'strategy-conflict' })
+      const preview = await preparePreviewContentCodeReconciliationD1(db, principal, { ...move, expectedCurrentVersion }, deps)
+      await db.batch(preview.items)
+      const request = { ...move, planToken: preview.result.token, operationId: 'code-move-apply' }
+      const apply = await prepareApplyContentCodeReconciliationD1(db, principal, request, deps)
+      await db.batch(apply.items)
+      expect(await db.execute(sql`SELECT DISTINCT type, type_definition_revision AS revision FROM content_entries`))
+        .toEqual([{ type: 'library', revision: 1 }])
+      expect(await resolveContentType(db, 'book')).toMatchObject({ active: false, revision: 2 })
+      allowed.delete('library')
+      await expect(prepareApplyContentCodeReconciliationD1(db, principal, request, deps)).rejects.toMatchObject({ code: 'authorization-drift' })
+    } finally {
+      await fixture.close()
+    }
+  }, 90_000)
+  it('validates the prospective ancestry in a PostgreSQL restore transaction', exercisePostgresRestoreAncestry, 90_000)
+
   it('keeps authorization ahead of registry lookup on denied creation', async () => {
     let queried = false
     const db: ContentDefinitionExecutor = { execute: async () => { queried = true; return [] } }
@@ -504,7 +839,10 @@ describe('content definition lifecycle', () => {
     const d1 = await d1Fixture()
     const pg = await pgFixture()
     try {
-      const [d1Result, pgResult] = await Promise.all([exerciseCodeReconciliation(d1), exerciseCodeReconciliation(pg)])
+      const [d1Result, pgResult] = await Promise.all([
+        exerciseCodeReconciliation(d1),
+        pg.transaction(db => exerciseCodeReconciliation({ ...pg, db })),
+      ])
       expect(pgResult).toEqual(d1Result)
     } finally {
       await pg.close()

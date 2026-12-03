@@ -19,7 +19,7 @@ async function insertProtectedEntry(db:Awaited<ReturnType<typeof fixture>>){
   await db.execute(sql`INSERT INTO content_entries (id,slug,type,title,body,status,visibility,published_at,author,created_at,updated_at,parent_id,menu_order,template_key,excerpt,featured_media,comment_status,ping_status,sticky,format,deleted_at,last_edited_by,type_definition_revision,status_definition_revision)
     VALUES (${entryId},'exported-book','book','Exported Book','Body','draft','public',NULL,'admin',${fixed},${fixed},NULL,0,'default','Excerpt',NULL,'open','closed',false,NULL,NULL,'admin',1,1)`)
   await db.execute(sql`INSERT INTO content_password_credentials (entry_id,credential_version,credential,created_at,updated_at) VALUES (${entryId},'cred-v1','HASH-SECRET-MUST-NOT-EXPORT',${fixed},${fixed})`)
-  await db.execute(sql`INSERT INTO content_revisions (id,entry_id,title,body,slug,type,term_ids,snapshot,editor,created_at) VALUES (${revisionId},${entryId},'Exported Book','Body','exported-book','book',${JSON.stringify([])},${JSON.stringify({title:'Exported Book',body:'Body',visibility:'public'})},'admin',${fixed})`)
+  await db.execute(sql`INSERT INTO content_revisions (id,entry_id,title,body,slug,type,term_ids,snapshot,editor,created_at) VALUES (${revisionId},${entryId},'Exported Book','Body','exported-book','book',${JSON.stringify([])},${JSON.stringify({title:'Exported Book',body:'Body',visibility:'public',passwordProtected:true})},'admin',${fixed})`)
 }
 async function advanceType(db:Awaited<ReturnType<typeof fixture>>,canExport:boolean){
   const definition=normalizeContentTypeDefinition({...bookType(),canExport,description:canExport?'Revision two':'Revision two export disabled'}),hash=await canonicalContentMigrationHash(definition)
@@ -35,8 +35,18 @@ describe('native content export',()=>{
     expect(bundle.types).toHaveLength(1);expect(bundle.statuses.length).toBeGreaterThan(0);expect(bundle.entries).toHaveLength(1);expect(bundle.revisions).toHaveLength(1)
     const type=bundle.types[0] as Record<string,unknown>,versions=type.versions as readonly Record<string,unknown>[],entry=bundle.entries[0] as Record<string,unknown>
     expect(type).toMatchObject({key:'book',revision:2,version:2});expect(versions.map((item)=>item.revision)).toEqual([1,2]);expect(entry).toMatchObject({id:entryId,typeDefinitionRevision:1,statusDefinitionRevision:1});expect(entry).not.toHaveProperty('passwordProtected')
+    expect(bundle.revisions[0]).toMatchObject({ id: revisionId, snapshot: { passwordProtected: true } })
     const serialized=JSON.stringify(bundle);expect(serialized).not.toContain('HASH-SECRET-MUST-NOT-EXPORT');expect(serialized.toLowerCase()).not.toContain('credential')
     const parsed=await parseContentImport(new TextEncoder().encode(serialized),limits);expect(parsed).toEqual(bundle)
+  })
+
+  it('rejects a credential in a stored revision even when valid protection state is present', async () => {
+    const db = await fixture()
+    await insertProtectedEntry(db)
+    const snapshot = JSON.stringify({ passwordProtected: false, metadata: { credential: 'blocked' } })
+    await db.execute(sql`UPDATE content_revisions SET snapshot = ${snapshot} WHERE id = ${revisionId}`)
+    await expect(db.transaction((tx) => exportContent(tx, admin, { typeKeys: ['book'], includeRevisions: true, limits }, { audit })))
+      .rejects.toMatchObject({ code: 'integrity', field: 'revision.snapshot.metadata.credential' })
   })
 
   it('preflights read authority before entry lookup and requires audited manageType override for canExport=false',async()=>{

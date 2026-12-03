@@ -11,6 +11,7 @@ import type {
   UserAdminEngine,
 } from '../index.js'
 import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } from '../index.js'
+import { hasD1Storage } from './d1-session-storage.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
 import {
@@ -321,7 +322,16 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
         eq(users.roles, user.roles),
         ne(users.status, 'disabled'),
       )
-      const result = await config.db.execute(sql`
+      const result = hasD1Storage(config.db) ? await config.db.execute(sql`
+        insert into ${sessions} (
+          ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
+          ${column(sessions.expiresAt)}, ${column(sessions.status)}
+        )
+        select ${sessionId}, ${users.id}, ${refreshTokenHash}, ${expiresAt}, 'active'
+        from ${users}
+        where ${matches}
+        returning ${column(sessions.id)}
+      `) : await config.db.execute(sql`
         insert into ${sessions} (
           ${column(sessions.id)}, ${column(sessions.userId)}, ${column(sessions.refreshTokenHash)},
           ${column(sessions.expiresAt)}, ${column(sessions.status)}

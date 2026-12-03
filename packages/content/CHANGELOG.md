@@ -1,5 +1,44 @@
 # @openprim/content
 
+## 0.2.0
+
+### Minor Changes
+
+- 4b4b2a3: Export content and fields through a host-verified D1 read snapshot. Preserve the canonical version of exported field revisions.
+- ab9a1c5: Add the `@openprim/content/schema` subpath, which exports `contentSchema`, its tables and the `ContentSchema` type on their own, so hosts (and drizzle-kit configs) can import the schema without loading the whole package barrel. The barrel still exports them.
+- 0483c62: Add native D1 Content backup preview and atomic restore with current scoped authority, an immutable receipt, and compact typed entry updates.
+- 60637af: Prepare scoped content type migrations and verified Content-owned feature purges for atomic D1 execution.
+- 0d4615e: Add prepared D1 content creation with canonical validation, parent and registry fences, atomic host effects, and authorized replay. Callback creation also checks current parent and replay read authority.
+- 97740ad: Prepare native D1 content type and status creation with scoped replay, current host authority, immutable definition history, and atomic audit and outbox effects.
+- 7f8a89e: Prepare authorized content revision restores and their undo parent revision for a host-owned D1 batch.
+- ec3462a: Prepare authorized content status previews, changes and exact replays for native D1 batches.
+- 914c3b5: Prepare compatible content type previews and changes for native D1 with exact scoped impact, receipt and authorization evidence and atomic revision, audit and outbox writes.
+- 50d7745: Prepare authorized updates, editorial dates, status changes, trash, and restore commands for a host-owned native D1 batch. Apply canonical validation, optimistic versions, revisions, and replay receipts with host-supplied effects. PostgreSQL can edit an explicitly enabled editorial date while retaining the independent optimistic version.
+- 4b1cd71: Prepare counted content pages and guarded permanent hierarchy deletes for one native Cloudflare D1 batch. Counted pages share the canonical authorization predicate and include term projections and status counts. Permanent deletes compose host effects, reparenting, tombstones, and replay receipts atomically. Taxonomy filters use SQL valid on both PostgreSQL and SQLite.
+
+### Patch Changes
+
+- e118e71: Prepare atomic D1 code reconciliation for Content type and status registries with guarded preview, migration, audit, and replay.
+- d5369d2: Use one native D1 resume assertion for the semantic corpus and exact definition before-images when both fit.
+- 47da44e: Reduce native D1 publication statements for term and entry replacements whose full results are already verified by the exact corpus guard.
+- b1d6eee: Compact the exact D1 corpus guards for native Content imports and reversals so installed editorial registries can fit within the invocation budget.
+- 5ac8095: Pin reviewed Content code deployment status mappings to the prospective immutable revisions and prevent mapping cascades in callback transactions.
+- 3042f9c: Reuse guarded definition evidence during D1 import resume to keep installed status histories within the invocation budget.
+- af9eac0: Keep the Content registry, route compiler, and headless schema bundle free of unused lifecycle planners and the import journal.
+- 92cdaf0: Validate and fence the prospective hierarchy before restoring backed Content parent links.
+- 219b53d: Support reviewed cross-type reassignment during database Content type deletion. Bind destination authority, immutable definition pins, hierarchy, routes, terms, and injected compatibility evidence before applying the move in one native D1 batch or the adopter's PostgreSQL transaction.
+- c09bf34: Hold PostgreSQL hierarchy row locks through Content backup restore and callback parent validation.
+- a4d2631: Keep D1 content queries within the bind budget for large type and status registries. Preserve the resolved definition revision and per-type visibility checks in the shared authorization predicate.
+- 8013085: Advance the optimistic content version after setting or clearing a password, including when the current version equals or exceeds the system clock.
+- 46ea767: Read the native D1 publication journal and receipt together after authorization while preserving exact replay evidence.
+- a92289a: Every export of these packages now also has a `"default"` condition pointing at the same ESM file as `"import"`. CommonJS-based loaders, such as the one drizzle-kit uses to read schema files, can now resolve them (with only `"import"` they failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`). ESM consumers are unaffected.
+- d178fd2: Restore revisions on content types with optional features disabled and preserve their dormant stored values on PostgreSQL and D1.
+- ec1a59c: Preserve canonical protection-state metadata in native content revision transfer and continue rejecting password credentials.
+- Updated dependencies [d5c8c03]
+- Updated dependencies [a92289a]
+  - @openprim/db@0.2.0
+  - @openprim/search@0.1.1
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

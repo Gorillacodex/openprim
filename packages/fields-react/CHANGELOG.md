@@ -1,5 +1,40 @@
 # @openprim/fields-react
 
+## 0.1.1
+
+### Patch Changes
+
+- 479fcef: Expose the current immutable Block revision and support published-only group reads. Render each existing Block at its saved revision, limit insertion to compatible bindings, and edit registered attributes through labeled controls.
+- Updated dependencies [298659b]
+- Updated dependencies [4b4b2a3]
+- Updated dependencies [ce3b0fa]
+- Updated dependencies [2adbb70]
+- Updated dependencies [36ea523]
+- Updated dependencies [4b55706]
+- Updated dependencies [40114b6]
+- Updated dependencies [2f3a805]
+- Updated dependencies [aaca991]
+- Updated dependencies [387dd0e]
+- Updated dependencies [426a8d3]
+- Updated dependencies [d8b2cdf]
+- Updated dependencies [e04f47c]
+- Updated dependencies [d19e8d3]
+- Updated dependencies [b7546f9]
+- Updated dependencies [51daefd]
+- Updated dependencies [e5e1e0e]
+- Updated dependencies [ee5c15d]
+- Updated dependencies [531f2b1]
+- Updated dependencies [d0edcc4]
+- Updated dependencies [b099f9d]
+- Updated dependencies [7b83c26]
+- Updated dependencies [c9b2eaf]
+- Updated dependencies [479fcef]
+- Updated dependencies [b054b1c]
+- Updated dependencies [bfac888]
+- Updated dependencies [a3ea69e]
+  - @openprim/fields@0.2.0
+  - @openprim/ui-primitives@0.2.0
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

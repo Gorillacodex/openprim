@@ -1,6 +1,7 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import type { Querier, TransactionIdentity } from '@openprim/db'
-import type { D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
+import type { D1BatchItem, D1Client, D1PreparedContribution } from '@openprim/db/sqlite/d1'
+import { collectDefinitionVersions, currentDocumentFromRow, DEFAULT_BLOCK_POLICY, parseBlockDocument, type CurrentBlockDocument } from './blocks.js'
 import { resolveFieldDefinitionVersion } from './definitions.js'
 import type { EntityRef } from './model.js'
 import type {
@@ -55,6 +56,15 @@ export interface FieldsRevisionMutation {
   readonly operationId: string
   readonly expectedTransactionIdentity: TransactionIdentity
   readonly parentRevisionId: string
+}
+export interface D1FieldsRestoreMutation extends Omit<FieldsRevisionMutation, 'expectedTransactionIdentity'> {
+  /** Reprove the host's current authority and the corresponding parent revisions in the batch. */
+  readonly prepareEvidence: (db: Pick<D1Client, 'prepare'>, source: FieldsRevision) => readonly D1BatchItem[]
+}
+export interface D1FieldsRestoreResult {
+  readonly version: string
+  readonly revision: FieldsRevision
+  readonly blockDocument: CurrentBlockDocument | null
 }
 export interface FieldsAutosaveMutation extends FieldsRevisionMutation {
   readonly parentAutosaveId: string
@@ -308,6 +318,11 @@ async function snapshotEntity(db: FieldsRevisionReader, ref: EntityRef, context:
     WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}
     ORDER BY group_key, path
   `)
+  const fields = await projectFieldNodes(db, rows, context)
+  return projectEntitySnapshot(fields, rows, await readEntityBlock(db, ref))
+}
+
+async function projectFieldNodes(db: FieldsRevisionReader, rows: readonly NodeRow[], context: FieldsContext) {
   const byGroup = new Map<string, NodeRow[]>()
   for (const row of rows) {
     const bucket = byGroup.get(row.groupKey) ?? []
@@ -328,21 +343,31 @@ async function snapshotEntity(db: FieldsRevisionReader, ref: EntityRef, context:
     definitionVersions[groupKey] = revision
     values[groupKey] = storage(recursiveRedact(version.definition.fields, decoded, context))
   }
-  const blockRows = await executeRows<BlockDocumentRow>(db, sql`
+  return { definitionVersions: Object.freeze(definitionVersions), values: Object.freeze(values) }
+}
+
+async function readEntityBlock(db: FieldsRevisionReader, ref: EntityRef): Promise<BlockDocumentRow | undefined> {
+  const rows = await executeRows<BlockDocumentRow>(db, sql`
     SELECT version, document, definition_versions AS "definitionVersions"
     FROM field_block_documents
     WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}
     LIMIT 1
   `)
-  const blockDocument = blockRows[0] ? storedBlock(parseJson(blockRows[0].document, 'blockDocument')) : undefined
+  return rows[0]
+}
+
+async function projectEntitySnapshot(fields: Awaited<ReturnType<typeof projectFieldNodes>>, rows: readonly NodeRow[],
+  block: BlockDocumentRow | undefined): Promise<EntitySnapshot> {
+  const { definitionVersions, values } = fields
+  const blockDocument = block ? storedBlock(parseJson(block.document, 'blockDocument')) : undefined
   const version = await fieldsRequestHash({ definitionVersions, values, blockDocument: blockDocument ?? null })
   return Object.freeze({
     version,
-    definitionVersions: Object.freeze(definitionVersions),
-    values: Object.freeze(values),
+    definitionVersions,
+    values,
     ...(blockDocument ? { blockDocument } : {}),
     guardNodes: Object.freeze([...rows]),
-    guardBlockDocument: blockRows[0] ? (typeof blockRows[0].document === 'string' ? blockRows[0].document : JSON.stringify(blockRows[0].document)) : null,
+    guardBlockDocument: block ? (typeof block.document === 'string' ? block.document : JSON.stringify(block.document)) : null,
   })
 }
 
@@ -549,20 +574,28 @@ async function insertRevision(
     createdBy: string
   },
 ): Promise<FieldsRevision> {
-  const createdAt = new Date()
-  await tx.execute(sql`
+  const revision = buildRevision(input)
+  await tx.execute(insertRevisionStatement(revision))
+  return revision
+}
+
+function insertRevisionStatement(revision: FieldsRevision): SQL {
+  return sql`
     INSERT INTO field_revisions (
       id, entity_type, entity_id, parent_revision_id, parent_autosave_id, kind,
       retention_class, definition_versions, "values", block_document,
       created_at, created_by, source_version
     ) VALUES (
-      ${input.id}, ${input.ref.entityType}, ${input.ref.entityId}, ${input.parentRevisionId},
-      ${input.parentAutosaveId ?? null}, ${input.kind}, ${input.retentionClass ?? null},
-      ${JSON.stringify(input.snapshot.definitionVersions)}, ${JSON.stringify(input.snapshot.values)},
-      ${input.snapshot.blockDocument ? JSON.stringify(input.snapshot.blockDocument) : null},
-      ${createdAt.toISOString()}, ${input.createdBy}, ${input.snapshot.version}
+      ${revision.id}, ${revision.ref.entityType}, ${revision.ref.entityId}, ${revision.parentRevisionId},
+      ${revision.parentAutosaveId ?? null}, ${revision.kind}, ${revision.retentionClass ?? null},
+      ${JSON.stringify(revision.definitionVersions)}, ${JSON.stringify(revision.values)},
+      ${revision.blockDocument ? JSON.stringify(revision.blockDocument) : null},
+      ${revision.createdAt.toISOString()}, ${revision.createdBy}, ${revision.sourceVersion}
     )
-  `)
+  `
+}
+
+function buildRevision(input: Parameters<typeof insertRevision>[1]): FieldsRevision {
   return Object.freeze({
     id: input.id,
     ref: Object.freeze({ ...input.ref }),
@@ -573,7 +606,7 @@ async function insertRevision(
     definitionVersions: input.snapshot.definitionVersions,
     values: input.snapshot.values,
     ...(input.snapshot.blockDocument ? { blockDocument: input.snapshot.blockDocument } : {}),
-    createdAt,
+    createdAt: new Date(),
     createdBy: input.createdBy,
     sourceVersion: input.snapshot.version,
   })
@@ -783,21 +816,15 @@ async function writeValueNodes(tx: FieldsTransaction, ref: EntityRef, rows: read
   }
 }
 
-async function writeBlockSnapshot(
-  tx: FieldsTransaction,
+function blockSnapshotStatement(
   ref: EntityRef,
   document: StoredBlockDocument,
   definitionVersions: Readonly<Record<string, number>>,
   parentRevisionId: string,
   principalId: string,
-): Promise<void> {
-  const current = await tx.execute<{ version: number } & Record<string, unknown>>(sql`
-    SELECT version FROM field_block_documents
-    WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}
-    LIMIT 1
-  `)
-  const version = Number(current[0]?.version ?? 0) + 1
-  await tx.execute(sql`
+  version: number,
+): SQL {
+  return sql`
     INSERT INTO field_block_documents (
       entity_type, entity_id, version, document, definition_versions,
       parent_revision_id, updated_by, updated_at
@@ -812,7 +839,37 @@ async function writeBlockSnapshot(
       parent_revision_id = EXCLUDED.parent_revision_id,
       updated_by = EXCLUDED.updated_by,
       updated_at = EXCLUDED.updated_at
-  `)
+  `
+}
+
+function deleteBlockSnapshot(ref: EntityRef): SQL {
+  return sql`DELETE FROM field_block_documents WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}`
+}
+
+function restoredBlockPins(document: StoredBlockDocument): Readonly<Record<string, number>> {
+  return collectDefinitionVersions(parseBlockDocument(JSON.stringify(document), DEFAULT_BLOCK_POLICY))
+}
+
+async function restoreValueNodes(db: FieldsRevisionReader, ref: EntityRef, source: FieldsRevision,
+  current: EntitySnapshot, context: FieldsContext): Promise<FieldValueNodeRow[]> {
+  const nodes: FieldValueNodeRow[] = []
+  for (const [groupKey, definitionRevision] of Object.entries(source.definitionVersions).sort(([left], [right]) => left.localeCompare(right))) {
+    const definition = await resolveFieldDefinitionVersion(db, groupKey, definitionRevision)
+    const revisionValues = record(source.values[groupKey] ?? {}, `revision.values.${groupKey}`)
+    const currentValues = record(current.values[groupKey] ?? {}, `current.values.${groupKey}`)
+    const restoredValues = preservePasswordValues(definition.definition.fields, revisionValues, currentValues, context)
+    const ids = new Map<string, string>()
+    const nodeIdForPath = (path: string) => {
+      let id = ids.get(path)
+      if (!id) { id = crypto.randomUUID(); ids.set(path, id) }
+      return id
+    }
+    nodes.push(...encodeFieldValueNodes(definition.definition, restoredValues, {
+      entityType: ref.entityType, entityId: ref.entityId, definitionRevision, nodeIdForPath,
+      ...(context.cloneResolver ? { cloneResolver: { resolve: (field) => context.cloneResolver!.resolve(field) } } : {}),
+    }))
+  }
+  return nodes
 }
 
 export async function restoreFieldsRevision(
@@ -836,28 +893,14 @@ export async function restoreFieldsRevision(
     return Object.freeze({ version: result.version, revision: await requireRevision(tx, ref, result.revisionId) })
   }
 
-  const nodes: FieldValueNodeRow[] = []
-  for (const [groupKey, definitionRevision] of Object.entries(source.definitionVersions).sort(([left], [right]) => left.localeCompare(right))) {
-    const definition = await resolveFieldDefinitionVersion(tx, groupKey, definitionRevision)
-    const revisionValues = record(source.values[groupKey] ?? {}, `revision.values.${groupKey}`)
-    const currentValues = record(current.values[groupKey] ?? {}, `current.values.${groupKey}`)
-    const restoredValues = preservePasswordValues(definition.definition.fields, revisionValues, currentValues, context)
-    const ids = new Map<string, string>()
-    const nodeIdForPath = (path: string) => {
-      let id = ids.get(path)
-      if (!id) { id = crypto.randomUUID(); ids.set(path, id) }
-      return id
-    }
-    nodes.push(...encodeFieldValueNodes(definition.definition, restoredValues, {
-      entityType: ref.entityType,
-      entityId: ref.entityId,
-      definitionRevision,
-      nodeIdForPath,
-      ...(context.cloneResolver ? { cloneResolver: { resolve: (field) => context.cloneResolver!.resolve(field) } } : {}),
-    }))
+  await writeValueNodes(tx, ref, await restoreValueNodes(tx, ref, source, current, context))
+  if (source.blockDocument) {
+    const version = Number((await readEntityBlock(tx, ref))?.version ?? 0) + 1
+    await tx.execute(blockSnapshotStatement(ref, source.blockDocument, restoredBlockPins(source.blockDocument),
+      mutation.parentRevisionId, authorized.principal.id, version))
+  } else if (current.blockDocument) {
+    await tx.execute(deleteBlockSnapshot(ref))
   }
-  await writeValueNodes(tx, ref, nodes)
-  if (source.blockDocument) await writeBlockSnapshot(tx, ref, source.blockDocument, source.definitionVersions, mutation.parentRevisionId, authorized.principal.id)
 
   const restored = await snapshotEntity(tx, ref, context)
   const restoreRevision = await insertRevision(tx, {
@@ -876,6 +919,133 @@ export async function restoreFieldsRevision(
     result: storage({ version: restored.version, revisionId: restoreRevision.id }),
   })
   return Object.freeze({ version: restored.version, revision: restoreRevision })
+}
+
+function boundedRestoreValue(value: unknown): string {
+  const bytes = JSON.stringify(value)
+  if (new TextEncoder().encode(bytes).byteLength > D1_MAX_BOUND_VALUE_BYTES) {
+    throw new FieldsLifecycleError('validation', 'revision restore exceeds the D1 bound-value limit', 'd1BoundValueBytes')
+  }
+  return bytes
+}
+
+function fieldsRestoreReader(db: Pick<D1Client, 'execute' | 'prepare'>, evidence: D1BatchItem[]): FieldsRevisionReader {
+  return {
+    async execute(query: SQLWrapper) {
+      const rows = await db.execute(query)
+      const columns = Object.keys(rows[0] ?? {}).sort()
+      const matches = columns.length ? sql`NOT EXISTS (
+        SELECT json_array(${sql.join(columns.map(column => sql.identifier(column)), sql`, `)}) AS evidence,
+          COUNT(*) AS frequency FROM (${query}) GROUP BY evidence
+        EXCEPT SELECT value, COUNT(*) FROM json_each(${boundedRestoreValue(
+          rows.map(row => JSON.stringify(columns.map(column => row[column]))),
+        )}) GROUP BY value
+      ) AND (SELECT COUNT(*) FROM (${query})) = ${rows.length}` : sql`NOT EXISTS (${query})`
+      evidence.push(db.prepare(sql`SELECT CASE WHEN ${matches} THEN 1 ELSE json_extract('restore-drift', '$') END AS ok`))
+      return rows
+    },
+  }
+}
+
+function insertRestoredNodes(nodes: readonly FieldValueNodeRow[]): SQL {
+  const now = new Date().toISOString()
+  return sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+    field_key, path, parent_node_id, row_id, layout_key, node_kind, ordinal, is_null, value_text, value_number,
+    value_boolean, value_date_time, value_ref, value_json, created_at, updated_at)
+    SELECT json_extract(value, '$.nodeId'), json_extract(value, '$.entityType'), json_extract(value, '$.entityId'),
+      json_extract(value, '$.groupKey'), json_extract(value, '$.definitionRevision'), json_extract(value, '$.fieldKey'),
+      json_extract(value, '$.path'), json_extract(value, '$.parentNodeId'), json_extract(value, '$.rowId'),
+      json_extract(value, '$.layoutKey'), json_extract(value, '$.nodeKind'), json_extract(value, '$.ordinal'),
+      json_extract(value, '$.isNull'), json_extract(value, '$.valueText'), json_extract(value, '$.valueNumber'),
+      json_extract(value, '$.valueBoolean'), json_extract(value, '$.valueDateTime'), json_extract(value, '$.valueRef'),
+      json_extract(value, '$.valueJson'), ${now}, ${now} FROM json_each(${boundedRestoreValue(nodes)})`
+}
+
+async function restoredBlockDocument(ref: EntityRef, revision: FieldsRevision, blockVersion: number | null): Promise<CurrentBlockDocument | null> {
+  if (!revision.blockDocument && blockVersion === null) return null
+  if (!revision.blockDocument || blockVersion === null || !Number.isSafeInteger(blockVersion) || blockVersion < 1) {
+    throw new FieldsLifecycleError('integrity', 'restored block document version is inconsistent')
+  }
+  return currentDocumentFromRow({ entityType: ref.entityType, entityId: ref.entityId, version: blockVersion,
+    document: revision.blockDocument, definitionVersions: restoredBlockPins(revision.blockDocument) })
+}
+
+/** Prepare exact fields and block restore effects for one host-owned native D1 batch. */
+export async function prepareRestoreFieldsRevisionD1(
+  db: Pick<D1Client, 'execute' | 'prepare'>, ref: EntityRef, revisionId: string,
+  mutation: D1FieldsRestoreMutation, context: FieldsContext,
+): Promise<D1PreparedContribution<D1FieldsRestoreResult>> {
+  const authorized = await assertFieldsAuthorized(context, 'write', ref)
+  for (const [key, raw] of Object.entries({ revisionId, operationId: mutation.operationId, parentRevisionId: mutation.parentRevisionId })) {
+    if (typeof raw !== 'string' || !raw || raw.length > 256) throw new FieldsLifecycleError('validation', `${key} is required`, key)
+  }
+  if (typeof mutation.prepareEvidence !== 'function') {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 fields restore requires prepared host evidence')
+  }
+  const guards: D1BatchItem[] = []
+  const reader = fieldsRestoreReader(db, guards)
+  const source = await requireRevision(reader, ref, revisionId)
+  const requestHash = await fieldsRequestHash({ ref, source, expectedVersion: mutation.expectedVersion, parentRevisionId: mutation.parentRevisionId })
+  const kind = 'fields:restore-revision:d1'
+  const existing = await readFieldsReceipt(reader, mutation.operationId)
+  const hostEvidence = mutation.prepareEvidence(Object.freeze({ prepare: db.prepare.bind(db) }), source)
+  if (!Array.isArray(hostEvidence) || hostEvidence.length === 0 || hostEvidence.length >= 50) {
+    throw new FieldsLifecycleError('capability-unavailable', 'D1 fields restore requires bounded host evidence')
+  }
+  if (existing) {
+    assertReceiptReplay(existing, { kind, context: authorized, requestHash })
+    const stored = record(existing.result, 'restore receipt')
+    if (typeof stored.version !== 'string' || typeof stored.revisionId !== 'string' ||
+      !(stored.blockVersion === null || typeof stored.blockVersion === 'number')) {
+      throw new FieldsLifecycleError('integrity', 'restore receipt is malformed')
+    }
+    const revision = await requireRevision(reader, ref, stored.revisionId)
+    if (revision.sourceVersion !== stored.version || revision.parentRevisionId !== mutation.parentRevisionId) {
+      throw new FieldsLifecycleError('integrity', 'restore receipt revision is unavailable')
+    }
+    const result = Object.freeze({ version: stored.version, revision,
+      blockDocument: await restoredBlockDocument(ref, revision, stored.blockVersion) })
+    return restoreContribution(guards, hostEvidence, [], result)
+  }
+
+  const current = await snapshotEntity(reader, ref, context)
+  if (current.version !== mutation.expectedVersion) throw new FieldsLifecycleError('stale-version', 'current fields version changed')
+  const nodes = await restoreValueNodes(reader, ref, source, current, context)
+  const fields = await projectFieldNodes(reader, nodes.map(node => ({ ...node })), context)
+  const projectedBlock = source.blockDocument ? {
+    version: Number((await readEntityBlock(reader, ref))?.version ?? 0) + 1,
+    document: boundedRestoreValue(source.blockDocument), definitionVersions: restoredBlockPins(source.blockDocument),
+  } : undefined
+  const projected = await projectEntitySnapshot(fields, [], projectedBlock)
+  const revision = buildRevision({ id: crypto.randomUUID(), ref, parentRevisionId: mutation.parentRevisionId,
+    kind: 'revision', snapshot: projected, createdBy: authorized.principal.id })
+  const version = projected.version
+  const blockVersion = projectedBlock?.version ?? null
+  const result = Object.freeze({ version, revision, blockDocument: await restoredBlockDocument(ref, revision, blockVersion) })
+  const instructions = [sql`DELETE FROM field_value_nodes WHERE entity_type = ${ref.entityType} AND entity_id = ${ref.entityId}`]
+  if (nodes.length) instructions.push(insertRestoredNodes(nodes))
+  if (source.blockDocument && projectedBlock) {
+    instructions.push(blockSnapshotStatement(ref, source.blockDocument, projectedBlock.definitionVersions,
+      mutation.parentRevisionId, authorized.principal.id, projectedBlock.version))
+  } else if (current.blockDocument) {
+    instructions.push(deleteBlockSnapshot(ref))
+  }
+  boundedRestoreValue(revision.definitionVersions)
+  boundedRestoreValue(revision.values)
+  instructions.push(insertRevisionStatement(revision), sql`INSERT INTO fields_operation_receipts
+    (operation_id, kind, principal_scope, request_hash, result, created_at)
+    VALUES (${mutation.operationId}, ${kind}, ${principalScope(authorized)}, ${requestHash},
+      ${JSON.stringify({ version, revisionId: revision.id, blockVersion })}, ${revision.createdAt.toISOString()})`)
+  return restoreContribution(guards, hostEvidence, instructions.map(statement => db.prepare(statement)), result)
+}
+
+function restoreContribution(guards: readonly D1BatchItem[], hostEvidence: readonly D1BatchItem[],
+  effects: readonly D1BatchItem[], result: D1FieldsRestoreResult): D1PreparedContribution<D1FieldsRestoreResult> {
+  const [first, ...remaining] = guards
+  if (!first || guards.length + hostEvidence.length + effects.length > 50) {
+    throw new FieldsLifecycleError('validation', 'revision restore exceeds the D1 batch limit', 'd1Statements')
+  }
+  return Object.freeze({ items: Object.freeze([first, ...remaining, ...hostEvidence, ...effects] as const), result })
 }
 
 interface AutosaveRow extends Record<string, unknown> {

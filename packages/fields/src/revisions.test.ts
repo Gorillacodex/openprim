@@ -12,6 +12,7 @@ import {
   fieldsRuntimeMigrationSql,
   isFieldsLifecycleError,
   prepareCaptureFieldsRevisionD1,
+  prepareRestoreFieldsRevisionD1,
   getFieldsRevision,
   listFieldsRevisions,
   restoreFieldsRevision,
@@ -172,8 +173,14 @@ describe('fields revisions', () => {
     }, context))
 
     await writeCurrent(db, 'B', false)
+    const block = { version: 1, roots: [] }
+    await db.execute(sql`INSERT INTO field_block_documents
+      (entity_type, entity_id, document, definition_versions, parent_revision_id, updated_by)
+      VALUES (${ref.entityType}, ${ref.entityId}, ${JSON.stringify(block)}, '{}', 'current-parent', 'editor-1')`)
+    const version = await fieldsRequestHash({ definitionVersions: { profile: 1 },
+      values: { profile: { secret: { configured: false }, title: 'B' } }, blockDocument: block })
     const restored = await db.transaction(async (tx) => restoreFieldsRevision(tx, ref, source.id, {
-      expectedVersion: await currentVersion('B', false),
+      expectedVersion: version,
       operationId: 'revision:restore',
       expectedTransactionIdentity: getTransactionIdentity(tx),
       parentRevisionId: 'content-revision-2',
@@ -181,6 +188,7 @@ describe('fields revisions', () => {
 
     expect(restored.revision.id).not.toBe(source.id)
     expect(restored.revision.values).toEqual({ profile: { secret: { configured: false }, title: 'A' } })
+    expect(restored.revision.blockDocument).toBeUndefined()
     expect((await getFieldsRevision(db, ref, source.id, context))?.values).toEqual({ profile: { secret: { configured: true }, title: 'A' } })
 
     const firstPage = await listFieldsRevisions(db, ref, { limit: 1 }, context)
@@ -200,6 +208,59 @@ describe('fields revisions', () => {
     }, context)
     await client.batch(prepared.items)
     expect((await client.execute<{ count: number }>(sql`SELECT COUNT(*) AS count FROM field_revisions`))[0]?.count).toBe(1)
+  }, 30_000)
+
+  it('restores the D1 source and its empty block state with a linked undo, guards and replay', async () => {
+    const { client, expectedVersion } = await d1RevisionFixture(2)
+    const source = await prepareCaptureFieldsRevisionD1(client, ref, {
+      expectedVersion, operationId: 'source', parentRevisionId: 'original-parent',
+    }, context)
+    await client.batch(source.items)
+    await client.execute(sql`UPDATE field_value_nodes SET value_text = 'edit' WHERE field_key = 'field0'`)
+    const block = { version: 1, roots: [] }
+    await client.execute(sql`INSERT INTO field_block_documents
+      (entity_type, entity_id, version, document, definition_versions, parent_revision_id, updated_by, updated_at)
+      VALUES (${ref.entityType}, ${ref.entityId}, 1, ${JSON.stringify(block)}, '{}', 'current-parent', 'editor-1', '2026-08-25')`)
+    const current = await fieldsRequestHash({ definitionVersions: { large: 1 },
+      values: { large: { field0: 'edit', field1: 'value-1' } }, blockDocument: block })
+    const undo = await prepareCaptureFieldsRevisionD1(client, ref, {
+      expectedVersion: current, operationId: 'undo', parentRevisionId: 'undo-parent',
+    }, context)
+    await client.execute(sql`CREATE TABLE parent_revisions (id TEXT PRIMARY KEY)`)
+    await client.execute(sql`INSERT INTO parent_revisions VALUES ('original-parent')`)
+    const parent = client.prepare(sql`INSERT INTO parent_revisions VALUES ('undo-parent')`)
+    const mutation = {
+      expectedVersion: current, operationId: 'restore', parentRevisionId: 'original-parent',
+      prepareEvidence: (db: Pick<typeof client, 'prepare'>, source: { parentRevisionId: string }) => [db.prepare(sql`SELECT CASE
+        WHEN EXISTS (SELECT 1 FROM parent_revisions WHERE id = ${source.parentRevisionId})
+          AND EXISTS (SELECT 1 FROM parent_revisions WHERE id = 'undo-parent')
+        THEN 1 ELSE json_extract('parent-unavailable', '$') END AS ok`)],
+    }
+    const prepared = await prepareRestoreFieldsRevisionD1(client, ref, source.result.id, mutation, context)
+    await client.execute(sql`UPDATE field_value_nodes SET value_text = 'new edit' WHERE field_key = 'field0'`)
+    await expect(client.batch([parent, ...undo.items, ...prepared.items])).rejects.toSatisfy(isD1BatchError)
+    await client.execute(sql`UPDATE field_value_nodes SET value_text = 'edit' WHERE field_key = 'field0'`)
+    const last = client.prepare(sql`SELECT json_extract('final-reject', '$')`)
+    await expect(client.batch([parent, ...undo.items, ...prepared.items, last])).rejects.toSatisfy(isD1BatchError)
+    expect(await client.execute(sql`SELECT id FROM field_revisions`)).toEqual([{ id: source.result.id }])
+    expect(await client.execute(sql`SELECT value_text FROM field_value_nodes WHERE field_key = 'field0'`)).toEqual([{ value_text: 'edit' }])
+    expect(await client.execute(sql`SELECT version FROM field_block_documents`)).toEqual([{ version: 1 }])
+    await client.batch([parent, ...undo.items, ...prepared.items])
+    expect(await client.execute(sql`SELECT value_text FROM field_value_nodes WHERE field_key = 'field0'`)).toEqual([{ value_text: 'value-0' }])
+    expect(await client.execute(sql`SELECT version FROM field_block_documents`)).toEqual([])
+    expect(prepared.result).toMatchObject({ version: expectedVersion, blockDocument: null, revision: { parentRevisionId: 'original-parent' } })
+
+    const replay = await prepareRestoreFieldsRevisionD1(client, ref, source.result.id, mutation, context)
+    expect(replay.result).toStrictEqual(prepared.result)
+    await client.batch(replay.items)
+    await expect(prepareRestoreFieldsRevisionD1(client, ref, source.result.id, mutation, {})).rejects.toMatchObject({ code: 'access-denied' })
+    const reverse = await prepareRestoreFieldsRevisionD1(client, ref, undo.result.id, {
+      ...mutation, operationId: 'restore-undo', expectedVersion,
+      parentRevisionId: 'undo-parent',
+    }, context)
+    await client.batch(reverse.items)
+    expect(reverse.result.blockDocument?.document).toEqual(block)
+    expect(reverse.result.revision.parentRevisionId).toBe('undo-parent')
   }, 30_000)
 
   it('re-proves the exact committed receipt and referenced revision in the final D1 batch', async () => {

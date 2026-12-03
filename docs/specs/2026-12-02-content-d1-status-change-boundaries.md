@@ -1,0 +1,7 @@
+# Native D1 content status changes
+
+Native status previews and apply operations share the PostgreSQL normalization, impact hash, strategy decisions, revision SQL, and event payload. Preview authorizes the status key and atomically persists the impact only while the current definition and referenced entry projection match the plan. Exact preview replay verifies the same impact evidence. A caller supplies current policy and prepared authority guards on D1.
+
+Apply checks broad authority before using the impact token, then current authority on the affected key before any receipt or corpus lookup. The batch checks the immutable impact, exact receipt state, current and target status definitions involved in the decision, and the exact affected entries. Reject leaves a referenced status unchanged. A mapping sets every referenced entry to the selected active status and pins that definition revision. Current definition, immutable version, scoped receipt, audit and outbox commit together. Deactivation or deletion follows the existing callback behavior. An exact committed retry rechecks current authority and the stored impact and receipt, returns the committed result, and emits no events.
+
+The native package prepares inert statements and the adopter owns batch execution. D1 evidence is bounded by its parameter, SQL and 50-statement limits. Evidence exceeding the bounds yields a typed unsupported-capability result. Unrelated registry and content rows must not invalidate the evidence. No callback-transaction emulation or compensating mutations are permitted.

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
+import { axe } from 'vitest-axe'
 import { DashboardShell } from './DashboardShell'
 
 describe('DashboardShell', () => {
@@ -30,5 +32,69 @@ describe('DashboardShell', () => {
     expect(screen.getByText('Side').className).toContain('hidden md:block')
     fireEvent.click(toggle)
     expect(onSidebarToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('places the header, mobile navigation, and main in document and keyboard order', async () => {
+    const { container } = render(
+      <DashboardShell
+        layout="header-first"
+        navigationLabel="Administration"
+        sidebar={<a href="/content">Content</a>}
+        topbar={<button type="button">Sign out</button>}
+        onSidebarToggle={() => undefined}
+      >
+        <a href="/new">Create an entry</a>
+      </DashboardShell>,
+    )
+    const header = screen.getByRole('banner')
+    const nav = screen.getByRole('navigation', { name: 'Administration' })
+    const main = screen.getByRole('main')
+    const toggle = screen.getByRole('button', { name: 'Close navigation' })
+    expect(header.nextElementSibling).toBe(nav)
+    expect(nav.nextElementSibling).toBe(main)
+    expect(header).toContainElement(toggle)
+    expect(toggle).toHaveAttribute('aria-controls', nav.id)
+    expect(main).toHaveAttribute('tabindex', '-1')
+
+    expect([...container.querySelectorAll('a[href], button')].map(node => node.textContent)).toEqual([
+      'Skip to main content', 'Close navigation', 'Sign out', 'Content', 'Create an entry',
+    ])
+    await expect(axe(container)).resolves.toHaveNoViolations()
+  })
+
+  it('returns focus to the mobile disclosure after Escape and leaves a hidden desktop control alone', () => {
+    function ControlledShell() {
+      const [collapsed, setCollapsed] = useState(true)
+      return (
+        <DashboardShell
+          layout="header-first"
+          sidebar={<a href="/content">Content</a>}
+          sidebarCollapsed={collapsed}
+          onSidebarToggle={() => setCollapsed(current => !current)}
+        >
+          Page body
+        </DashboardShell>
+      )
+    }
+    render(<ControlledShell />)
+    const toggle = screen.getByRole('button', { name: 'Open navigation' })
+    const nav = screen.getByRole('navigation', { name: 'Sidebar' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(nav).toHaveClass('hidden', 'md:block')
+    toggle.focus()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const link = screen.getByRole('link', { name: 'Content' })
+    link.focus()
+    fireEvent.keyDown(link, { key: 'Escape' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+
+    fireEvent.click(toggle)
+    toggle.style.display = 'none'
+    link.focus()
+    fireEvent.keyDown(link, { key: 'Escape' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(link).toHaveFocus()
   })
 })
