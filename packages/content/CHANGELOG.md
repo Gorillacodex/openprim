@@ -24,6 +24,7 @@
 - b1d6eee: Compact the exact D1 corpus guards for native Content imports and reversals so installed editorial registries can fit within the invocation budget.
 - 5ac8095: Pin reviewed Content code deployment status mappings to the prospective immutable revisions and prevent mapping cascades in callback transactions.
 - 3042f9c: Reuse guarded definition evidence during D1 import resume to keep installed status histories within the invocation budget.
+- af9eac0: Keep the Content registry, route compiler, and headless schema bundle free of unused lifecycle planners and the import journal.
 - 92cdaf0: Validate and fence the prospective hierarchy before restoring backed Content parent links.
 - 219b53d: Support reviewed cross-type reassignment during database Content type deletion. Bind destination authority, immutable definition pins, hierarchy, routes, terms, and injected compatibility evidence before applying the move in one native D1 batch or the adopter's PostgreSQL transaction.
 - c09bf34: Hold PostgreSQL hierarchy row locks through Content backup restore and callback parent validation.
