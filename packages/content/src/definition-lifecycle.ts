@@ -733,7 +733,8 @@ export async function applyContentTypeChange(
   return result
 }
 
-export const __contentTypeChangeInternals = Object.freeze({ planTypeImpact, planContentTypeChange })
+// These frozen tables hold local functions and can be dropped when their lifecycle is unused.
+export const __contentTypeChangeInternals = /* @__PURE__ */ Object.freeze({ planTypeImpact, planContentTypeChange })
 
 export interface ContentStatusPreviewInput {
   key: string
@@ -875,7 +876,7 @@ export async function applyContentStatusChange(
   return result
 }
 
-export const __contentStatusChangeInternals = Object.freeze({
+export const __contentStatusChangeInternals = /* @__PURE__ */ Object.freeze({
   planStatusImpact, planContentStatusChange,
 })
 
@@ -1423,7 +1424,7 @@ async function planCodeRegistryWrites(
   return { statements, changedKeys, statusTargets }
 }
 
-export const __contentCodeReconciliationInternals = Object.freeze({
+export const __contentCodeReconciliationInternals = /* @__PURE__ */ Object.freeze({
   normalizedCodeSnapshot, resolvedTypeRow, resolvedStatusRow, typeImpactEvidence, statusCorpus,
   corpusEvidence, validateStrategies, typeStrategyCoverage, verifyBackups, planTypeStrategyWrites,
   planCodeRegistryWrites, matchesStoredDefinitionHash, validateCodeContentRoutes, contentCodeStatusMappingCompatible,
@@ -1965,4 +1966,4 @@ export async function restoreContentBackup(
   return result
 }
 
-export const __contentRestoreInternals = Object.freeze({ planPreviewContentRestore, planRestoreContentBackup })
+export const __contentRestoreInternals = /* @__PURE__ */ Object.freeze({ planPreviewContentRestore, planRestoreContentBackup })
