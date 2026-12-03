@@ -371,17 +371,21 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
   const fx = effects()
   await seedDefinitions(fixture, fx)
   await seedEntries(fixture.db)
+  await createContentStatus(fixture.db, principal, { definition: statusDefinition('final_review'), operationId: `${fixture.name}:create:final-review` }, authorization(), fx)
+  await fixture.db.execute(sql`UPDATE content_entries SET status = 'draft' WHERE slug = 'child-book'`)
   const nextBook = defineContentType(typeDefinition('book', {
     labels: labels('Code Book'),
     hierarchical: false,
-    statusKeys: ['draft'],
+    statusKeys: ['draft', 'final_review'],
     supports: ['title', 'editor', 'pageAttributes'],
   }))
   const nextDraft = defineContentStatus(statusDefinition('draft', { label: 'Code Draft' }))
+  const nextReview = defineContentStatus(statusDefinition('review', { label: 'Code Review' }))
+  const nextFinal = defineContentStatus(statusDefinition('final_review', { label: 'Code Final Review' }))
   const next = Object.freeze({
     version: 'deploy-2026-08-21.1',
     types: Object.freeze([nextBook]),
-    statuses: Object.freeze([nextDraft]),
+    statuses: Object.freeze([nextDraft, nextReview, nextFinal]),
   })
   const expectedCurrentVersion = await readContentCodeRegistryVersion(fixture.db, principal, authorization())
   expect(expectedCurrentVersion).toBe(await canonicalContentMigrationHash({ types: [], statuses: [] }))
@@ -392,7 +396,10 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
       { kind: 'retainDormantFeatureData', features: ['excerpt'] },
     ] as const),
   })
-  const statusStrategies = Object.freeze({})
+  const statusStrategies = Object.freeze({
+    review: { kind: 'map', targetStatusKey: 'draft' },
+    draft: { kind: 'map', targetStatusKey: 'final_review' },
+  } as const)
   const plan = await previewContentCodeReconciliation(fixture.db, principal, {
     expectedCurrentVersion,
     next,
@@ -400,7 +407,7 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
     statusStrategies,
   }, authorization())
   expect(plan.typeImpacts).toHaveLength(1)
-  expect(plan.typeImpacts.find((impact) => impact.definitionKey === 'book')?.affectedCounts).toMatchObject({ entries: 2, 'status:review': 2, hierarchy: 1 })
+  expect(plan.typeImpacts.find((impact) => impact.definitionKey === 'book')?.affectedCounts).toMatchObject({ entries: 2, 'status:review': 1, hierarchy: 1 })
 
   const result = await applyContentCodeReconciliation(fixture.db, principal, {
     planToken: plan.token,
@@ -414,13 +421,17 @@ async function exerciseCodeReconciliation(fixture: Fixture) {
   expect(resolvedBook).toMatchObject({ origin: 'code', labels: { name: 'Code Books' }, shadowedDbVersion: 1 })
   const resolvedDraft = await resolveContentStatus(fixture.db, 'draft')
   expect(resolvedDraft).toMatchObject({ origin: 'code', label: 'Code Draft', shadowedDbVersion: 1 })
-  const rows = await fixture.db.execute<{ status: string; parentId: string | null; excerpt: string }>(sql`SELECT status, parent_id AS "parentId", excerpt FROM content_entries WHERE type = 'book' ORDER BY id`)
-  expect(rows.every((row) => row.status === 'draft' && row.parentId === null)).toBe(true)
+  const rows = await fixture.db.execute<{ status: string; revision: number; parentId: string | null; excerpt: string }>(sql`SELECT status,
+    status_definition_revision AS revision, parent_id AS "parentId", excerpt FROM content_entries WHERE type = 'book' ORDER BY id`)
+  expect(rows).toMatchObject([
+    { status: 'draft', revision: 2, parentId: null },
+    { status: 'final_review', revision: 2, parentId: null },
+  ])
   expect(rows.some((row) => row.excerpt === 'purge me')).toBe(true)
   const event = fx.events.find((item) => item.kind === 'codeRegistryReconciled')
   expect(event).toMatchObject({ kind: 'codeRegistryReconciled', toVersion: next.version })
   if (event?.kind === 'codeRegistryReconciled') {
-    expect(event.affectedCounts['type:book:status:review']).toBe(2)
+    expect(event.affectedCounts['type:book:status:review']).toBe(1)
     expect(event.changedKeys).toEqual(expect.arrayContaining(['type:book', 'status:draft']))
   }
 

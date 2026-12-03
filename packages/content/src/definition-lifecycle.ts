@@ -1087,11 +1087,12 @@ async function readCodePlan(db: ContentDefinitionExecutor, token: string): Promi
   return plan
 }
 
-async function verifyCodeImpact(
+async function verifyCodeImpact<Row extends Record<string, unknown>>(
   db: ContentDefinitionExecutor,
   impact: ContentDefinitionImpact,
   kind: 'type' | 'status',
-): Promise<StoredImpactPlan> {
+  readCorpus: (db: ContentDefinitionExecutor, key: string) => Promise<readonly Row[]>,
+): Promise<{ stored: StoredImpactPlan; rows: readonly Row[] }> {
   const stored = await readImpact(db, impact.token)
   if (stored.definitionKind !== kind || stored.key !== impact.definitionKey || stored.expectedVersion !== impact.expectedVersion) {
     throw new ContentDefinitionError('stale-impact', 'code impact identity changed')
@@ -1101,17 +1102,22 @@ async function verifyCodeImpact(
     if (current.version !== stored.expectedVersion || current.canonicalHash !== (await __contentRegistryInternals.definitionRows(db, 'type', stored.key))[0]?.canonicalHash) {
       throw new ContentDefinitionError('stale-impact', 'code type definition changed after preview')
     }
-    const rows = await typeCorpus(db, stored.key)
-    const evidence = await corpusEvidence(rows as unknown as readonly Record<string, unknown>[])
-    if (evidence.hash !== stored.corpusHash || evidence.version !== stored.corpusVersion) throw new ContentDefinitionError('stale-impact', 'code type corpus changed after preview')
   } else {
     const current = await resolveContentStatus(db, stored.key)
     if (current.version !== stored.expectedVersion) throw new ContentDefinitionError('stale-impact', 'code status definition changed after preview')
-    const rows = await statusCorpus(db, stored.key)
-    const evidence = await corpusEvidence(rows as unknown as readonly Record<string, unknown>[])
-    if (evidence.hash !== stored.corpusHash || evidence.version !== stored.corpusVersion) throw new ContentDefinitionError('stale-impact', 'code status corpus changed after preview')
   }
-  return stored
+  const rows = await readCorpus(db, stored.key)
+  const evidence = await corpusEvidence(rows)
+  if (evidence.hash !== stored.corpusHash || evidence.version !== stored.corpusVersion) {
+    throw new ContentDefinitionError('stale-impact', `code ${kind} corpus changed after preview`)
+  }
+  return { stored, rows }
+}
+
+function contentCodeStatusMappingCompatible(source: ContentStatusDefinition, target: ContentStatusDefinition): boolean {
+  return source.published === target.published && source.publiclyQueryable === target.publiclyQueryable &&
+    source.transitionInput === target.transitionInput && source.internal === target.internal &&
+    source.excludeFromSearch === target.excludeFromSearch
 }
 
 export async function applyContentCodeReconciliation(
@@ -1146,21 +1152,62 @@ export async function applyContentCodeReconciliation(
   }
   if (await currentCodeRegistryVersion(db) !== plan.currentVersion) throw new ContentDefinitionError('stale-impact', 'code registry changed after preview')
 
-  const nextStatusMap = new Map(next.statuses.map((definition) => [definition.key, definition]))
+  const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
+  const currentStatusRows = await __contentStatusInternals.statusRows(db)
+  const { statements, changedKeys, statusTargets } = await planCodeRegistryWrites(currentTypeRows, currentStatusRows, next)
+  const typeTargets = new Map<string, ContentTypeDefinition>(currentTypeRows.map(row => [row.key, resolvedTypeRow(row)]))
+  for (const definition of next.types) typeTargets.set(definition.key, definition)
+  const currentStatuses = new Map(currentStatusRows.map(row => [row.key, resolvedStatusRow(row)]))
+  const changedStatusKeys = new Set(changedKeys)
+  const mappings = new Map<string, { type: string; from: string; to: string; revision: number }>()
+  const verifiedTargetKeys = new Set<string>()
+
+  async function mapReviewedEntry(id: string, typeKey: string, from: string, to: string): Promise<void> {
+    const previous = mappings.get(id)
+    if (previous) {
+      if (previous.to !== to) throw new ContentDefinitionError('strategy-conflict', 'type and status strategies map the same entry differently')
+      return
+    }
+    const type = typeTargets.get(typeKey)
+    const source = currentStatuses.get(from)
+    const retained = currentStatuses.get(to)
+    const target = statusTargets.get(to) ?? (retained?.origin === 'db' ? retained : undefined)
+    if (!type || !source || !target?.active || from === to ||
+        !contentCodeStatusMappingCompatible(source, target) || (type.statusKeys && !type.statusKeys.includes(to))) {
+      throw new ContentDefinitionError('strategy-conflict', 'status mapping requires a compatible target allowed by the deployed type')
+    }
+    if (!changedStatusKeys.has(`status:${to}`) && !verifiedTargetKeys.has(to)) {
+      const [version] = await db.execute<{ canonicalHash: string; definition: unknown }>(sql`SELECT canonical_hash AS "canonicalHash", definition
+        FROM content_definition_versions WHERE definition_kind = 'status' AND definition_key = ${to} AND revision = ${target.revision}`)
+      if (version?.canonicalHash !== target.canonicalHash || !await matchesStoredDefinitionHash(version.definition, target.canonicalHash)) {
+        throw new ContentDefinitionError('strategy-conflict', 'status mapping destination has no current immutable revision')
+      }
+      verifiedTargetKeys.add(to)
+    }
+    mappings.set(id, { type: typeKey, from, to, revision: target.revision })
+  }
+
   const verifiedBackups: string[] = []
   const affectedCounts: Record<string, number> = {}
   const corpusHashes: string[] = []
   const verifiedTypeImpacts: Array<{ stored: StoredImpactPlan; strategies: readonly ContentTypeChangeStrategy[] }> = []
-  const verifiedStatusImpacts: Array<{ stored: StoredImpactPlan; strategy: ContentStatusChangeStrategy }> = []
 
   // Verify the entire reconciliation plan before the first mutation. A type strategy can
   // legitimately change a status corpus (for example review -> draft); verifying status
   // impacts after that mutation would make a valid, already-bound plan invalidate itself.
   for (const impact of plan.typeImpacts) {
-    const stored = await verifyCodeImpact(db, impact, 'type')
+    const { stored, rows } = await verifyCodeImpact(db, impact, 'type', typeCorpus)
     const strategies = input.typeStrategies[stored.key] ?? [{ kind: 'reject' } as const]
     if (await strategyHash(strategies) !== stored.strategyHash) throw new ContentDefinitionError('stale-impact', `type strategies for ${stored.key} differ from preview`)
     if (strategies[0]?.kind === 'reject' && stored.incompatibilities.length > 0) throw new ContentDefinitionError('strategy-conflict', `code type ${stored.key} has unresolved incompatibilities`)
+    for (const strategy of strategies) {
+      if (strategy.kind !== 'mapStatus') continue
+      for (const row of rows) {
+        if (Object.hasOwn(strategy.mappings, row.status)) {
+          await mapReviewedEntry(row.id, stored.key, row.status, strategy.mappings[row.status]!)
+        }
+      }
+    }
     verifiedBackups.push(...await verifyBackups(db, stored, strategies, destructive))
     verifiedTypeImpacts.push({ stored, strategies })
     corpusHashes.push(stored.corpusHash)
@@ -1168,37 +1215,34 @@ export async function applyContentCodeReconciliation(
   }
 
   for (const impact of plan.statusImpacts) {
-    const stored = await verifyCodeImpact(db, impact, 'status')
+    const { stored, rows } = await verifyCodeImpact(db, impact, 'status', statusCorpus)
     const strategy = input.statusStrategies[stored.key] ?? { kind: 'reject' as const }
     if (await strategyHash(strategy) !== stored.strategyHash) throw new ContentDefinitionError('stale-impact', `status strategy for ${stored.key} differs from preview`)
-    const affectedEntries = stored.affectedCounts.entries ?? 0
-    if (affectedEntries > 0 && strategy.kind === 'reject') throw new ContentDefinitionError('strategy-conflict', `code status ${stored.key} is still referenced`)
-    if (affectedEntries > 0 && strategy.kind === 'map') {
-      const target = nextStatusMap.get(strategy.targetStatusKey) ?? await resolveContentStatus(db, strategy.targetStatusKey, { codeStatuses: next.statuses })
-      if (!target || target.key === stored.key) throw new ContentDefinitionError('strategy-conflict', 'code status mapping target must be another active status')
+    if (rows.length && strategy.kind === 'reject') throw new ContentDefinitionError('strategy-conflict', `code status ${stored.key} is still referenced`)
+    if (strategy.kind === 'map') {
+      for (const row of rows) await mapReviewedEntry(row.id, row.type, stored.key, strategy.targetStatusKey)
     }
-    verifiedStatusImpacts.push({ stored, strategy })
     corpusHashes.push(stored.corpusHash)
     for (const [metric, count] of Object.entries(stored.affectedCounts)) affectedCounts[`status:${stored.key}:${metric}`] = count
   }
 
-  const currentTypeRows = await __contentRegistryInternals.definitionRows(db, 'type')
   validateCodeContentRoutes(currentTypeRows.map(resolvedTypeRow), next)
+  const coordinates = [...mappings]
+  for (let index = 0; index < coordinates.length; index += 20) {
+    const batch = coordinates.slice(index, index + 20)
+    const values = sql.join(batch.map(([id, mapping]) => sql`(${id}, ${mapping.type}, ${mapping.from}, ${mapping.to}, ${mapping.revision})`), sql`, `)
+    const written = await db.execute(sql`WITH mappings (entry_id, type_key, source_status, target_status, target_revision) AS (VALUES ${values})
+      UPDATE content_entries SET status = mappings.target_status, status_definition_revision = CAST(mappings.target_revision AS integer)
+      FROM mappings WHERE CAST(content_entries.id AS text) = mappings.entry_id AND content_entries.type = mappings.type_key
+      AND content_entries.status = mappings.source_status RETURNING id`)
+    if (written.length !== batch.length) throw new ContentDefinitionError('stale-impact', 'code status mapping coordinates changed after preview')
+  }
   for (const { stored, strategies } of verifiedTypeImpacts) {
-    for (const statement of await planTypeStrategyWrites(db, stored.key, strategies, { codeTypes: next.types, codeStatuses: next.statuses })) {
+    const otherStrategies = strategies.filter(strategy => strategy.kind !== 'mapStatus')
+    for (const statement of await planTypeStrategyWrites(db, stored.key, otherStrategies, { codeTypes: next.types, codeStatuses: next.statuses })) {
       await db.execute(statement)
     }
   }
-
-  for (const { stored, strategy } of verifiedStatusImpacts) {
-    if ((stored.affectedCounts.entries ?? 0) === 0 || strategy.kind === 'reject') continue
-    const target = nextStatusMap.get(strategy.targetStatusKey) ?? await resolveContentStatus(db, strategy.targetStatusKey, { codeStatuses: next.statuses })
-    const revision = 'revision' in target ? target.revision : 1
-    await db.execute(sql`UPDATE content_entries SET status = ${target.key}, status_definition_revision = ${revision} WHERE status = ${stored.key}`)
-  }
-
-  const currentStatusRows = await __contentStatusInternals.statusRows(db)
-  const { statements, changedKeys } = await planCodeRegistryWrites(currentTypeRows, currentStatusRows, next)
   for (const statement of statements) await db.execute(statement)
 
   const result = next
@@ -1297,7 +1341,7 @@ async function planCodeRegistryWrites(
 export const __contentCodeReconciliationInternals = Object.freeze({
   normalizedCodeSnapshot, resolvedTypeRow, resolvedStatusRow, typeImpactEvidence, statusCorpus,
   corpusEvidence, validateStrategies, typeStrategyCoverage, verifyBackups, planTypeStrategyWrites,
-  planCodeRegistryWrites, matchesStoredDefinitionHash, validateCodeContentRoutes,
+  planCodeRegistryWrites, matchesStoredDefinitionHash, validateCodeContentRoutes, contentCodeStatusMappingCompatible,
 })
 
 export interface ContentBackupEntrySnapshot {

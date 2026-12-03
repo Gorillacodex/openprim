@@ -29,7 +29,7 @@ import {
   type ContentDefinitionExecutor,
 } from './registry.js'
 import type { ContentSchemaValue } from './schema.js'
-import { __contentStatusInternals, type ContentStatusDefinition } from './status.js'
+import { __contentStatusInternals } from './status.js'
 
 type PreviewInput = Parameters<typeof previewContentCodeReconciliation>[2]
 type ApplyInput = Parameters<typeof applyContentCodeReconciliation>[2]
@@ -118,12 +118,6 @@ async function authority(evidence: Evidence, principal: ContentPrincipal) {
   return { policyVersion, checkTypes }
 }
 
-function compatibleStatus(source: ContentStatusDefinition, target: ContentStatusDefinition): boolean {
-  return source.published === target.published && source.publiclyQueryable === target.publiclyQueryable &&
-    source.transitionInput === target.transitionInput && source.internal === target.internal &&
-    source.excludeFromSearch === target.excludeFromSearch
-}
-
 async function changedDefinitions<Row extends { key: string; canonicalHash: string; origin: string; active: unknown },
   Definition extends { key: string; origin: 'code' }>(
   rows: readonly Row[],
@@ -208,7 +202,7 @@ async function observe(
     const current = lifecycle.resolvedStatusRow(row)
     const rows = await lifecycle.statusCorpus(db, row.key, true)
     const evidence = await lifecycle.corpusEvidence(rows)
-    const requiresMapping = rows.length > 0 && (!proposal || !compatibleStatus(current, proposal))
+    const requiresMapping = rows.length > 0 && (!proposal || !lifecycle.contentCodeStatusMappingCompatible(current, proposal))
     const strategy = Object.hasOwn(input.statusStrategies, row.key) ? input.statusStrategies[row.key]! : reject
     const stored: StoredImpactPlan = {
       definitionKind: 'status', key: row.key, expectedVersion: current.version, policyVersion: scope.policyVersion,
@@ -297,7 +291,7 @@ async function migrationStatements(
     const source = statusRows.get(from)
     const target = statusTargets.get(to) ?? (statusRows.get(to)?.origin === 'db' ? statusRows.get(to) : undefined)
     const type = observed.nextTypes.get(typeKey) ?? observed.existingTypes.get(typeKey)
-    if (!source || !target?.active || !type || from === to || !compatibleStatus(source, target) ||
+    if (!source || !target?.active || !type || from === to || !lifecycle.contentCodeStatusMappingCompatible(source, target) ||
         (type.statusKeys && !type.statusKeys.includes(to))) {
       throw new ContentDefinitionError('strategy-conflict', 'status mapping requires a compatible target allowed by the deployed type')
     }
