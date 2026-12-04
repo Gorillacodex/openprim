@@ -174,6 +174,19 @@ describe('MenuEditor', () => {
     })
   })
 
+  it('shows rejected additions without clearing their input', async () => {
+    renderEditor(makeClient({ addItem: vi.fn().mockRejectedValue(new Error('Invalid menu link')) }))
+    const label = await screen.findByLabelText<HTMLInputElement>('New item label')
+    const url = screen.getByLabelText<HTMLInputElement>('New item custom URL')
+    fireEvent.change(label, { target: { value: 'Contact' } })
+    fireEvent.change(url, { target: { value: 'contact' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add menu item' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Invalid menu link')
+    expect(label.value).toBe('Contact')
+    expect(url.value).toBe('contact')
+  })
+
   it('edits an item label via updateItem', async () => {
     const client = makeClient()
     renderEditor(client)

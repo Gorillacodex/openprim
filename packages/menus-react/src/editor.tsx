@@ -260,6 +260,7 @@ export function MenuEditor({ menuKey, availableTargets }: MenuEditorProps) {
   const [newLabel, setNewLabel] = useState('')
   const [newTargetChoice, setNewTargetChoice] = useState('custom')
   const [newCustomUrl, setNewCustomUrl] = useState('')
+  const [adding, setAdding] = useState(false)
 
   const actions: TreeActions = {
     menuId: tree?.menu.id ?? '',
@@ -269,21 +270,25 @@ export function MenuEditor({ menuKey, availableTargets }: MenuEditorProps) {
     updateItem,
   }
 
-  const handleAddItem = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!tree || !newLabel.trim()) return
-      void addItem(tree.menu.id, {
+  async function handleAddItem(event: FormEvent) {
+    event.preventDefault()
+    if (!tree || !newLabel.trim() || adding) return
+    setAdding(true)
+    try {
+      await addItem(tree.menu.id, {
         label: newLabel.trim(),
         target: parseTargetChoice(newTargetChoice, newCustomUrl, availableTargets),
         parentId: null,
-      }).catch(() => {})
+      })
       setNewLabel('')
       setNewCustomUrl('')
       setNewTargetChoice('custom')
-    },
-    [addItem, availableTargets, newCustomUrl, newLabel, newTargetChoice, tree],
-  )
+    } catch {
+      // useMenuTree exposes the error in its alert.
+    } finally {
+      setAdding(false)
+    }
+  }
 
   if (loading) return <p className="menus-editor__loading">Loading menu…</p>
   if (!tree) return <p className="menus-editor__empty">No menu.</p>
@@ -303,16 +308,18 @@ export function MenuEditor({ menuKey, availableTargets }: MenuEditorProps) {
           rootItems={tree.items}
         />
       </ul>
-      <form className="menus-editor__add" onSubmit={handleAddItem}>
+      <form className="menus-editor__add" onSubmit={(event) => void handleAddItem(event)}>
         <input
           type="text"
           aria-label="New item label"
+          disabled={adding}
           value={newLabel}
           className="menus-editor__new-label"
           onChange={(e) => setNewLabel(e.target.value)}
         />
         <select
           aria-label="New item target"
+          disabled={adding}
           value={newTargetChoice}
           className="menus-editor__new-target"
           onChange={(e) => setNewTargetChoice(e.target.value)}
@@ -330,11 +337,12 @@ export function MenuEditor({ menuKey, availableTargets }: MenuEditorProps) {
         <input
           type="text"
           aria-label="New item custom URL"
+          disabled={adding}
           value={newCustomUrl}
           className="menus-editor__new-url"
           onChange={(e) => setNewCustomUrl(e.target.value)}
         />
-        <button type="submit" className="menus-editor__add-button">
+        <button type="submit" disabled={adding} className="menus-editor__add-button">
           Add menu item
         </button>
       </form>
