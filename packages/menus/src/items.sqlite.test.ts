@@ -8,14 +8,19 @@ it('adds a relative navigation link on SQLite', async () => {
   const sqlite = new DatabaseSync(':memory:')
   try {
     sqlite.exec(menusMigrationSql())
-    const db = drizzle(async (query, parameters: SQLInputValue[], method) => {
+    const sqliteDb = drizzle(async (query, parameters: (SQLInputValue | boolean)[], method) => {
       const statement = sqlite.prepare(query)
+      const values = parameters.map(value => typeof value === 'boolean' ? Number(value) : value)
       if (method === 'run') {
-        statement.run(...parameters)
+        statement.run(...values)
         return { rows: [] }
       }
-      return { rows: statement.all(...parameters).map(row => Object.values(row)) }
-    }) as unknown as Querier<MenusSchema>
+      return { rows: statement.all(...values).map(row => Object.values(row)) }
+    })
+    const db = {
+      select: sqliteDb.select.bind(sqliteDb),
+      insert: sqliteDb.insert.bind(sqliteDb),
+    } as unknown as Querier<MenusSchema>
     const admin = { id: 'admin', canManageMenus: true }
     const menu = await createMenu(db, admin, { key: 'primary', label: 'Primary' })
     const target = { kind: 'url' as const, url: '/contact' }
