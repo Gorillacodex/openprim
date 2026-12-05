@@ -269,9 +269,16 @@ export function useMenuTree(key: string, opts: { initialData?: MenuTree | null }
       menuId: string,
       input: { label: string; target: MenuTarget; parentId?: string | null },
     ) => {
-      const row = await clientRef.current.addItem(menuId, input)
-      reload()
-      return row
+      setError(null)
+      try {
+        const row = await clientRef.current.addItem(menuId, input)
+        reload()
+        return row
+      } catch (e: unknown) {
+        const err = toError(e)
+        setError(err)
+        throw err
+      }
     },
     [reload],
   )

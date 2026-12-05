@@ -85,7 +85,7 @@ async function assertMenuExists(db: Querier<MenusSchema>, menuId: string): Promi
 
 async function countItemsInMenu(db: Querier<MenusSchema>, menuId: string): Promise<number> {
   const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(menuItems)
     .where(eq(menuItems.menuId, menuId))
   return row?.count ?? 0
