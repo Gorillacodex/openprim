@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { makeGoogleAdapter, type GoogleGenAIClient } from './google.js'
+import { AuthError, GenerationControlError, GenerationResponseError, QuotaExhaustedError, RateLimitError, TransientError } from './index.js'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const model = (id: string, methods: string[], displayName?: string) => ({
+  name: 'models/' + id, ...(displayName === undefined ? {} : { displayName }), supportedGenerationMethods: methods,
+})
+
+describe('google adapter listModels', () => {
+  it('reads every page with the key in a header, keeps text-generation models, strips the prefix and labels them', async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      expect(url.origin + url.pathname).toBe('https://generativelanguage.googleapis.com/v1beta/models')
+      expect(url.searchParams.has('key')).toBe(false)
+      expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('synthetic-key')
+      expect(init?.method).toBe('GET')
+      expect(init?.redirect).toBe('error')
+      if (url.searchParams.get('pageToken') === null) {
+        return Response.json({ models: [model('fixture-text-a', ['generateContent', 'countTokens'], 'Fixture A'),
+          model('fixture-embed', ['embedContent'], 'Embedding')], nextPageToken: 'page-2' })
+      }
+      expect(url.searchParams.get('pageToken')).toBe('page-2')
+      return Response.json({ models: [model('fixture-text-b', ['generateContent']), model('fixture-text-a', ['generateContent'], 'Again')] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(models).toEqual([
+      { id: 'fixture-text-a', label: 'Fixture A', capabilities: { generate: true } },
+      { id: 'fixture-text-b', label: 'fixture-text-b', capabilities: { generate: true } },
+    ])
+  })
+
+  it('skips entries that are not models or whose name is not a safe selector', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [
+      null, 'models/x', { name: 'tunedModels/fixture', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/../escape', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/fixture-ok', supportedGenerationMethods: 'generateContent' },
+      model('fixture-good', ['generateContent'], ' '),
+    ] })))
+    expect(await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).toEqual([
+      { id: 'fixture-good', label: 'fixture-good', capabilities: { generate: true } },
+    ])
+  })
+
+  it('stops after a bounded number of pages', async () => {
+    const fetch = vi.fn(async () => Response.json({ models: [], nextPageToken: 'again' }))
+    vi.stubGlobal('fetch', fetch)
+    expect(await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).toEqual([])
+    expect(fetch).toHaveBeenCalledTimes(20)
+  })
+
+  it.each([
+    [401, {}, AuthError],
+    [403, {}, AuthError],
+    [429, { error: { status: 'RESOURCE_EXHAUSTED' } }, QuotaExhaustedError],
+    [429, {}, RateLimitError],
+    [503, {}, TransientError],
+  ] as const)('types a %s answer, with no provider text in the message', async (status, body, Type) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...body, error: { message: 'provider says secret-detail', ...('error' in body ? body.error : {}) } }, { status })))
+    const failure = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels().catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Type)
+    expect(String((failure as Error).message)).not.toContain('secret-detail')
+  })
+
+  it('a network failure is transient and a malformed page is an invalid response', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+    await expect(makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).rejects.toBeInstanceOf(TransientError)
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: 'nope' })))
+    await expect(makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).rejects.toBeInstanceOf(GenerationResponseError)
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([])))
+    await expect(makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).rejects.toBeInstanceOf(GenerationResponseError)
+  })
+
+  it('refuses a malformed key before any request', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    await expect(makeGoogleAdapter({ apiKey: 'bad key\n' }).listModels()).rejects.toBeInstanceOf(AuthError)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('uses an injected client\'s models.list, and an injected client without one is unsupported', async () => {
+    const list = vi.fn(async () => ({ models: [model('fixture-injected', ['generateContent'], 'Injected')] }))
+    const client: GoogleGenAIClient = { models: { list, generateContent: vi.fn() } }
+    expect(await makeGoogleAdapter({ apiKey: 'k', createClient: () => client }).listModels()).toEqual([
+      { id: 'fixture-injected', label: 'Injected', capabilities: { generate: true } },
+    ])
+    expect(list).toHaveBeenCalledWith({ pageSize: 1000 })
+    const bare: GoogleGenAIClient = { models: { generateContent: vi.fn() } }
+    const failure = await makeGoogleAdapter({ apiKey: 'k', createClient: () => bare }).listModels().catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(GenerationControlError)
+    expect((failure as GenerationControlError).code).toBe('unsupported_capability')
+  })
+})

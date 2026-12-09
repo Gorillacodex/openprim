@@ -9,6 +9,7 @@ import {
 } from '@openprim/i18n-content'
 import {
   executeWithFallback,
+  GenerationResponseError,
   getAdapter,
   type AIProvider,
   type FallbackChainEntry,
@@ -19,6 +20,8 @@ import type {
   EntityTranslationResult,
   FieldOutcome,
   TranslateEntityArgs,
+  TranslateTextsArgs,
+  TranslateTextsResult,
 } from './model.js'
 
 const PROVIDER_TRY_ORDER: readonly AIProvider[] = [
@@ -301,4 +304,40 @@ export async function translateEntity(
   }
 
   return { results }
+}
+
+/**
+ * Translates field texts with no storage: the host reads the source and decides what to keep. One request through
+ * `fallbackChain` (host-resolved, bound to the host's credentials; never the compatibility defaults), with the same prompt and
+ * parsing as translateEntity. Empty fields are not sent and come back as ''. Errors are not swallowed: the chain's AIError
+ * (or AllModelsFailedError with its lastError), GenerationResponseError when the answer is not the fields' JSON, and
+ * NoAdaptersConfiguredError for an empty chain.
+ */
+export async function translateTexts(args: TranslateTextsArgs): Promise<TranslateTextsResult> {
+  if (args.fallbackChain.length === 0) throw new NoAdaptersConfiguredError()
+  const chain = args.fallbackChain.map((entry) => ({ ...entry }))
+  if (args.modelId) chain[0] = { ...chain[0]!, model: args.modelId }
+  const model = chain[0]!.model
+  if (!model) throw new NoAdaptersConfiguredError()
+  const entries = Object.entries(args.fields)
+  const toTranslate = entries.filter(([, value]) => value.trim() !== '').map(([fieldKey, value]) => ({ fieldKey, value }))
+  const fields: Record<string, string> = Object.fromEntries(entries.map(([fieldKey]) => [fieldKey, '']))
+  if (toTranslate.length === 0) return { fields, model, provider: chain[0]!.adapter.provider }
+  const response = await executeWithFallback(
+    {
+      model,
+      messages: [{ role: 'user', content: buildTranslationPrompt(args.sourceLocale, args.targetLocale, toTranslate) }],
+      maxTokens: args.maxTokens ?? 8192,
+      temperature: 0,
+    },
+    chain,
+    args.timeoutMs === undefined ? undefined : { timeoutMs: args.timeoutMs },
+  )
+  let translated: Record<string, string>
+  try {
+    translated = parseTranslationResponse(response.content, toTranslate.map((f) => f.fieldKey))
+  } catch {
+    throw new GenerationResponseError(response.provider)
+  }
+  return { fields: { ...fields, ...translated }, model: response.model, provider: response.provider }
 }
