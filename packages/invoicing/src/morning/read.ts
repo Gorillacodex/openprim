@@ -1,5 +1,5 @@
 import { parsePayoutAmount } from '@openprim/billing/payouts'
-import { outboundFetch } from '@openprim/util/outbound-fetch'
+import { outboundFetch, remainingMs } from '@openprim/util/outbound-fetch'
 import type { InvoiceDocumentReader, InvoiceDocumentReadRequest } from '../documents/types.js'
 import type { InvoiceDocumentResult } from '../types.js'
 import type { MorningCredentials } from './types.js'
@@ -85,6 +85,7 @@ export function createMorningDocumentReader(value: MorningDocumentReaderOptions)
   async function call(path: string, init: RequestInit, missing = false): Promise<string | null> {
     let response: Response
     // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect, like any transport failure, is unavailable.
+    const started = Date.now()
     try { response = await outboundFetch(baseUrl + path, { ...init, cache: 'no-store' }, { fetch: fetcher, timeoutMs: 15000 }) }
     catch { return fail('MORNING_DOCUMENT_READ_UNAVAILABLE') }
     if (response.redirected || !response.ok) {
@@ -92,7 +93,7 @@ export function createMorningDocumentReader(value: MorningDocumentReaderOptions)
       if (!response.redirected && missing && response.status === 404) return null
       fail('MORNING_DOCUMENT_READ_UNAVAILABLE')
     }
-    return boundedJsonText(response)
+    return boundedJsonText(response, remainingMs(started, 15000))
   }
   const tokenClient = createMorningClient({ baseUrl, fetch: async (input, init) => {
     if (String(input) !== baseUrl + '/account/token' || init?.method !== 'POST') fail(inputCode)

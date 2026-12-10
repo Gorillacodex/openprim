@@ -37,6 +37,21 @@ describe('outboundFetch in the Workers runtime', () => {
     expect(await failure(outboundFetch('https://outbound.test/slow', {}, { timeoutMs: 50 }))).toMatchObject({ code: 'deadline' })
   })
 
+  it('the request deadline ends at the response: a body sent late (200 at once, the rest after 1.5 s) still reads', { timeout: 10_000 }, async () => {
+    const response = await outboundFetch('https://outbound.test/late-body', {}, { timeoutMs: 700 })
+    expect(await readBoundedText(response)).toBe('first last')
+  })
+
+  it('the body read\'s own deadline cancels a late body', async () => {
+    const response = await outboundFetch('https://outbound.test/late-body', {}, { timeoutMs: 5_000 })
+    expect(await failure(readBoundedText(response, { timeoutMs: 50 }))).toMatchObject({ code: 'deadline' })
+  })
+
+  it('accepts a fractional timeoutMs (1.5)', async () => {
+    expect((await outboundFetch('https://outbound.test/ok', {}, { timeoutMs: 1_000.5 })).status).toBe(200)
+    expect(await failure(outboundFetch('https://outbound.test/slow', {}, { timeoutMs: 1.5 }))).toMatchObject({ code: 'deadline' })
+  })
+
   it('bounds the body read', async () => {
     expect((await readBoundedBytes(await outboundFetch('https://outbound.test/bytes/2048'), { maxBytes: 2048 })).byteLength).toBe(2048)
     expect(await failure(readBoundedBytes(await outboundFetch('https://outbound.test/bytes/2049'), { maxBytes: 2048 })))

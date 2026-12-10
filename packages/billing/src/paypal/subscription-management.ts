@@ -1,4 +1,7 @@
-import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
+import { isOutboundFetchError, outboundFetch, readBoundedBytes, remainingMs } from '@openprim/util/outbound-fetch'
+
+/** Statuses whose response has no body (a Response for them must be built with a null body). */
+const NULL_BODY = new Set([101, 103, 204, 205, 304])
 
 /** Opt-in subscription management wire contract; host owns paid entitlement and scheduling. */
 export type PaypalSubscriptionErrorCode = 'PAYPAL_SUBSCRIPTION_INVALID_INPUT' | 'PAYPAL_SUBSCRIPTION_INVALID_RESPONSE' | 'PAYPAL_SUBSCRIPTION_REQUEST_FAILED'
@@ -179,8 +182,13 @@ export function subscriptionFetch(base: string, fetcher: typeof fetch): typeof f
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.origin !== base || url.username || url.password) return fail(INPUT, 'request origin')
     // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is never followed with the token.
+    // The request's deadline ends when the answer arrives; the body is read here within the rest of the budget, so the client's
+    // own reads of it never wait on the network.
+    const started = Date.now()
     try {
-      return await outboundFetch(input, init, { fetch: fetcher, timeoutMs: 15_000 })
+      const response = await outboundFetch(input, init, { fetch: fetcher, timeoutMs: 15_000 })
+      const body = NULL_BODY.has(response.status) ? null : await readBoundedBytes(response, { timeoutMs: remainingMs(started, 15_000) })
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
     } catch (error) {
       if (isOutboundFetchError(error) && error.code === 'redirect') return fail('PAYPAL_SUBSCRIPTION_REQUEST_FAILED', 'redirect')
       throw isOutboundFetchError(error) && error.cause !== undefined ? error.cause : error
