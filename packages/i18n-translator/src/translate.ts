@@ -109,7 +109,8 @@ function parseTranslationResponse(
   fieldKeys: readonly string[],
 ): Map<string, string> {
   const parsed = JSON.parse(extractJson(content)) as unknown
-  if (typeof parsed !== 'object' || parsed === null) {
+  // A JSON object only: an array has own index properties, so it would answer field keys such as "0".
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('translation response is not a JSON object')
   }
   const record = parsed as Record<string, unknown>

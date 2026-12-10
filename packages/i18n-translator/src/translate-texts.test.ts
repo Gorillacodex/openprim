@@ -120,6 +120,13 @@ describe('translateTexts', () => {
     }
   })
 
+  it('an array answer is an invalid response even when the requested keys are array indices', async () => {
+    for (const content of ['```json\n["translated"]\n```', '["translated", "second"]', '[]']) {
+      await expect(translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { 0: 'x', 1: 'y' }, fallbackChain: [{ adapter: adapter(() => content), model: 'm' }] }))
+        .rejects.toBeInstanceOf(GenerationResponseError)
+    }
+  })
+
   it('reads a fenced JSON answer', async () => {
     const result = await translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { a: 'x' }, fallbackChain: [{ adapter: adapter(() => '```json\n{"a":"done"}\n```'), model: 'm' }] })
     expect(result.fields).toEqual({ a: 'done' })

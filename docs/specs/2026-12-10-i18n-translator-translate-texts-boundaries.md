@@ -19,7 +19,7 @@ Fields whose text is empty after trimming are not sent. The non-empty fields go 
 
 `{ fields, model, provider }`. `fields` is a plain object with an own data property for every input key, in input order: the translation, or `''` for a field that was not sent. A key such as `__proto__` is an own property like any other, never a prototype. `model` and `provider` name the entry that answered; when no request is made they are the first entry's model and its adapter's provider.
 
-The answer is parsed as in `translateEntity`: an optional code fence or prose around one JSON object. Every sent key must be an own property of that object with a non-empty string of at most 50,000 characters. Extra keys are ignored.
+The answer is parsed as in `translateEntity`: an optional code fence or prose around one JSON object. An array is not an object for this contract and rejects, even when the sent keys are array indices such as `"0"`. Every sent key must be an own property of that object with a non-empty string of at most 50,000 characters. Extra keys are ignored.
 
 ## Errors
 
@@ -27,4 +27,4 @@ The answer is parsed as in `translateEntity`: an optional code fence or prose ar
 - Provider errors are not swallowed or recorded. Under `executeWithFallback`'s default, a retryable error (`RateLimitError`, `TransientError`, `QuotaExhaustedError`) moves to the next entry and the last one surfaces as `AllModelsFailedError` with `lastError`; a non-retryable error such as `AuthError` is rethrown at once.
 - `GenerationResponseError` carrying the answering provider when the answer is not that JSON object.
 
-`translateEntity` uses the same own-property rules: a requested field the source does not own is skipped, and a parsed translation is read only from the answer's own properties.
+`translateEntity` uses the same parser, so the same object-only and own-property rules: a requested field the source does not own is skipped, and a parsed translation is read only from the answer's own properties.
