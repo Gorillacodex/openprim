@@ -1,4 +1,5 @@
 import { parsePayoutAmount } from '@openprim/billing/payouts'
+import { outboundFetch } from '@openprim/util/outbound-fetch'
 import type { InvoiceDocumentReader, InvoiceDocumentReadRequest } from '../documents/types.js'
 import type { InvoiceDocumentResult } from '../types.js'
 import type { MorningCredentials } from './types.js'
@@ -83,7 +84,8 @@ export function createMorningDocumentReader(value: MorningDocumentReaderOptions)
   if (typeof fetcher !== 'function') fail(inputCode)
   async function call(path: string, init: RequestInit, missing = false): Promise<string | null> {
     let response: Response
-    try { response = await fetcher(baseUrl + path, { ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000) }) }
+    // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect, like any transport failure, is unavailable.
+    try { response = await outboundFetch(baseUrl + path, { ...init, cache: 'no-store' }, { fetch: fetcher, timeoutMs: 15000 }) }
     catch { return fail('MORNING_DOCUMENT_READ_UNAVAILABLE') }
     if (response.redirected || !response.ok) {
       await response.body?.cancel().catch(() => undefined)

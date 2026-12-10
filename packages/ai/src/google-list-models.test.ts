@@ -22,7 +22,7 @@ describe('google adapter listModels', () => {
       expect(url.searchParams.has('key')).toBe(false)
       expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('synthetic-key')
       expect(init?.method).toBe('GET')
-      expect(init?.redirect).toBe('error')
+      expect(init?.redirect).toBe('manual')
       if (url.searchParams.get('pageToken') === null) {
         return Response.json({ models: [model('fixture-text-a', ['generateContent', 'countTokens'], 'Fixture A'),
           model('fixture-embed', ['embedContent'], 'Embedding')], nextPageToken: 'page-2' })

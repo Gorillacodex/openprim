@@ -134,6 +134,11 @@
       "import": "./dist/template.js",
       "default": "./dist/template.js"
     },
+    "./outbound-fetch": {
+      "types": "./dist/outbound-fetch.d.ts",
+      "import": "./dist/outbound-fetch.js",
+      "default": "./dist/outbound-fetch.js"
+    },
     "./template/text": {
       "types": "./dist/template/text.d.ts",
       "import": "./dist/template/text.js",
@@ -145,13 +150,14 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.cloudflare.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "parse5": "8.0.1"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
     "vitest": "catalog:",

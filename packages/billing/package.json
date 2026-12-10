@@ -52,7 +52,8 @@
     "@openprim/db": "workspace:^",
     "@openprim/jobs": "workspace:^",
     "@openprim/ledger": "workspace:^",
-    "@openprim/tax": "workspace:^"
+    "@openprim/tax": "workspace:^",
+    "@openprim/util": "workspace:^"
   },
   "peerDependencies": {
     "drizzle-orm": "catalog:",

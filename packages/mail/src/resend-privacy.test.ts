@@ -18,7 +18,7 @@ describe('original private Resend transport', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
     const [url, init] = fetcher.mock.calls[0]!
     expect(url).toBe('https://api.resend.com/emails')
-    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error' })
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'manual' })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + key)
     expect(new Headers(init?.headers).get('idempotency-key')).toBe('original-mail:0001')

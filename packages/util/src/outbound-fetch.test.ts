@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  isOutboundFetchError, isRedirectResponse, OUTBOUND_MAX_BYTES, OutboundFetchError, outboundFetch, readBoundedBytes, readBoundedText,
+} from './outbound-fetch.js'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const failure = async (promise: Promise<unknown>): Promise<unknown> => promise.then(() => 'resolved', (error: unknown) => error)
+
+describe('outboundFetch (Node)', () => {
+  it('sends one request with redirect manual, whatever the init asked, and resolves a non-redirect answer', async () => {
+    const transport = vi.fn<typeof fetch>(async () => new Response('fine', { status: 200 }))
+    const init = { method: 'POST', headers: { authorization: 'Bearer secret-fixture' }, body: '{}', redirect: 'error' } as RequestInit
+    const response = await outboundFetch('https://api.example.test/v1', init, { fetch: transport })
+    expect(await response.text()).toBe('fine')
+    expect(transport).toHaveBeenCalledTimes(1)
+    const [url, sent] = transport.mock.calls[0]!
+    expect(url).toBe('https://api.example.test/v1')
+    expect(sent).toMatchObject({ method: 'POST', body: '{}', redirect: 'manual' })
+    expect(sent?.redirect).not.toBe('error')
+    expect(sent?.signal).toBeUndefined()
+  })
+
+  it('uses the global fetch when no transport is given, read at call time', async () => {
+    const transport = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', transport)
+    expect((await outboundFetch('https://api.example.test/')).status).toBe(204)
+    expect(transport.mock.calls[0]![1]).toMatchObject({ redirect: 'manual' })
+  })
+
+  it.each([400, 401, 404, 429, 500, 503])('resolves a %s answer for the caller to judge', async status => {
+    const response = await outboundFetch('https://api.example.test/', {}, { fetch: async () => new Response('x', { status }) })
+    expect(response.status).toBe(status)
+  })
+
+  it.each([300, 301, 302, 303, 307, 308])('turns a %s answer into a redirect error, cancels its body and follows nothing', async status => {
+    const cancel = vi.fn(async () => undefined)
+    const body = new ReadableStream({ start: controller => controller.enqueue(new TextEncoder().encode('moved')), cancel })
+    const transport = vi.fn<typeof fetch>(async () => new Response(body, { status, headers: { location: 'https://elsewhere.test/private-target' } }))
+    const error = await failure(outboundFetch('https://api.example.test/', { headers: { 'x-api-key': 'key-fixture' } }, { fetch: transport }))
+    expect(error).toBeInstanceOf(OutboundFetchError)
+    expect(error).toMatchObject({ name: 'OutboundFetchError', code: 'redirect', status, retryable: false })
+    expect(JSON.stringify(error) + String((error as Error).message)).not.toMatch(/private-target|key-fixture/)
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it('treats a bodyless 304 as a redirect answer too: any 3xx is', async () => {
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: async () => new Response(null, { status: 304 }) })))
+      .toMatchObject({ code: 'redirect', status: 304 })
+  })
+
+  it('turns an opaque redirect (a browser runtime\'s manual answer, status 0) into a redirect error', async () => {
+    const opaque = { type: 'opaqueredirect', status: 0, ok: false, body: null, headers: new Headers() } as unknown as Response
+    expect(isRedirectResponse(opaque)).toBe(true)
+    const error = await failure(outboundFetch('https://api.example.test/', {}, { fetch: async () => opaque }))
+    expect(error).toMatchObject({ code: 'redirect', status: 0 })
+  })
+
+  it('maps a transport rejection to a retryable network error without its text, the original kept as cause', async () => {
+    const thrown = new TypeError('socket detail fixture')
+    const error = await failure(outboundFetch('https://api.example.test/', {}, { fetch: async () => { throw thrown } }))
+    expect(error).toMatchObject({ code: 'network', retryable: true, message: 'outbound request failed' })
+    expect(String((error as Error).message)).not.toContain('socket detail fixture')
+    expect((error as Error).cause).toBe(thrown)
+    expect(JSON.stringify(error)).not.toContain('socket detail fixture')
+  })
+
+  it('maps the deadline to a retryable deadline error', async () => {
+    const transport: typeof fetch = (_input, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    })
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs: 20 })))
+      .toMatchObject({ code: 'deadline', retryable: true })
+  })
+
+  it('maps the caller\'s cancellation to canceled, and does not send when already canceled', async () => {
+    const controller = new AbortController()
+    const transport = vi.fn<typeof fetch>((_input, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+      controller.abort()
+    }))
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: transport, signal: controller.signal, timeoutMs: 10_000 })))
+      .toMatchObject({ code: 'canceled', retryable: false })
+    const idle = vi.fn<typeof fetch>()
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: idle, signal: controller.signal })))
+      .toMatchObject({ code: 'canceled' })
+    expect(idle).not.toHaveBeenCalled()
+  })
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('refuses a timeoutMs of %s before sending', async timeoutMs => {
+    const transport = vi.fn<typeof fetch>()
+    await expect(outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs })).rejects.toBeInstanceOf(RangeError)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it('isOutboundFetchError accepts a copy from another bundle and rejects look-alikes', () => {
+    expect(isOutboundFetchError(new OutboundFetchError('network'))).toBe(true)
+    expect(isOutboundFetchError({ name: 'OutboundFetchError', code: 'redirect' })).toBe(true)
+    expect(isOutboundFetchError({ name: 'OutboundFetchError', code: 'other' })).toBe(false)
+    expect(isOutboundFetchError(new Error('outbound request failed'))).toBe(false)
+    expect(isOutboundFetchError(null)).toBe(false)
+  })
+})
+
+describe('bounded body reads (Node)', () => {
+  const stream = (...parts: string[]) => new ReadableStream<Uint8Array>({
+    start(controller) { for (const part of parts) controller.enqueue(new TextEncoder().encode(part)); controller.close() },
+  })
+
+  it('reads the whole body as bytes and as strict UTF-8 text', async () => {
+    expect(Array.from(await readBoundedBytes(new Response(stream('ab', 'c'))))).toEqual([97, 98, 99])
+    expect(await readBoundedText(new Response(stream('שלום ', 'world')))).toBe('שלום world')
+    expect((await readBoundedBytes(new Response(null, { status: 204 }))).byteLength).toBe(0)
+    await expect(readBoundedText(new Response(new Uint8Array([0xff, 0xfe])))).rejects.toBeInstanceOf(TypeError)
+  })
+
+  it('defaults the cap to 16 MiB', () => {
+    expect(OUTBOUND_MAX_BYTES).toBe(16 * 1024 * 1024)
+  })
+
+  it('refuses a declared length over the cap without reading, and cancels the body', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const body = new ReadableStream({ cancel })
+    const error = await failure(readBoundedBytes(new Response(body, { headers: { 'content-length': '11' } }), { maxBytes: 10 }))
+    expect(error).toMatchObject({ code: 'too_large', retryable: false })
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it('refuses a streamed body that passes the cap, and cancels it', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(4)) },
+      cancel,
+    })
+    expect(await failure(readBoundedBytes(new Response(body), { maxBytes: 10 }))).toMatchObject({ code: 'too_large' })
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it('reads exactly the cap', async () => {
+    expect((await readBoundedBytes(new Response(stream('0123456789')), { maxBytes: 10 })).byteLength).toBe(10)
+  })
+
+  it('stops a read when its signal aborts', async () => {
+    const controller = new AbortController()
+    const body = new ReadableStream<Uint8Array>({
+      pull(stream) { stream.enqueue(new Uint8Array(1)); controller.abort() },
+    })
+    expect(await failure(readBoundedBytes(new Response(body), { signal: controller.signal }))).toMatchObject({ code: 'canceled' })
+  })
+
+  it.each([-1, 1.5, Number.NaN])('refuses a maxBytes of %s', async maxBytes => {
+    await expect(readBoundedBytes(new Response('x'), { maxBytes })).rejects.toBeInstanceOf(RangeError)
+  })
+})

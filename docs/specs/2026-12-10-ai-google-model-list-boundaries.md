@@ -4,7 +4,7 @@
 
 ## Endpoint
 
-The default transport reads `GET https://generativelanguage.googleapis.com/v1beta/models` with native fetch, the key in the `x-goog-api-key` header (never in the query), `redirect: 'error'`, `pageSize=1000`, and `pageToken` set to the previous page's `nextPageToken`. Each page body is bounded at 16 MiB, as for generation. The key must be 1 to 8192 printable ASCII characters; any other key rejects with `AuthError` before any request. An injected `createClient` client may provide `models.list({ pageSize, pageToken })` returning one page with the same shape; an injected client without `models.list` rejects with `GenerationControlError('unsupported_capability')`.
+The default transport reads `GET https://generativelanguage.googleapis.com/v1beta/models` through `@openprim/util/outbound-fetch` (native fetch with `redirect: 'manual'`: Cloudflare Workers refuse `redirect: 'error'` with a TypeError before any request), the key in the `x-goog-api-key` header (never in the query), any redirect answer refused without following it, `pageSize=1000`, and `pageToken` set to the previous page's `nextPageToken`. Each page body is bounded at 16 MiB, as for generation. The key must be 1 to 8192 printable ASCII characters; any other key rejects with `AuthError` before any request. An injected `createClient` client may provide `models.list({ pageSize, pageToken })` returning one page with the same shape; an injected client without `models.list` rejects with `GenerationControlError('unsupported_capability')`.
 
 ## Paging and the cap
 
@@ -20,10 +20,11 @@ Every rejection is typed and carries the fixed message `Google generation reques
 
 | Condition | Error |
 | --- | --- |
-| HTTP 401 or 403 | `AuthError` |
+| HTTP 401 or 403, or HTTP 400 whose error names an invalid key (a detail with reason `API_KEY_INVALID`, or the message "API key not valid") | `AuthError` |
+| A redirect answer (any 3xx, or an opaque redirect); its Location is never requested | `FatalError` |
 | HTTP 429 whose error status is `RESOURCE_EXHAUSTED` or whose message names a quota | `QuotaExhaustedError` |
 | Any other HTTP 429 | `RateLimitError` |
-| HTTP 5xx, or a network failure | `TransientError` |
+| HTTP 5xx, or a network failure (including a request the runtime refuses to send) | `TransientError` |
 | Any other non-success status, such as 400 or 404 | `FatalError` |
 | A page that is not a JSON object, has a non-array `models`, has a present non-string `nextPageToken`, or exceeds the body bound | `GenerationResponseError` |
 | The page cap reached with a next page named | `ModelListTruncatedError` |

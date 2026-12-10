@@ -1,4 +1,5 @@
 import type { CreateEmailOptions } from 'resend'
+import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
 import {
   MailProviderError,
   MailValidationError,
@@ -83,10 +84,14 @@ export function makeResendAdapter(config: ResendAdapterConfig): MailAdapter {
       }
       let response: Response
       try {
-        response = await fetcher('https://api.resend.com/emails', { method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+        // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is refused, never followed.
+        response = await outboundFetch('https://api.resend.com/emails', { method: 'POST', credentials: 'omit', cache: 'no-store',
           headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json', accept: 'application/json',
-            ...(originalKey === undefined ? {} : { 'Idempotency-Key': originalKey }) }, body, signal: AbortSignal.timeout(15000) })
-      } catch { throw new MailProviderError('resend request unavailable', 'resend', true) }
+            ...(originalKey === undefined ? {} : { 'Idempotency-Key': originalKey }) }, body }, { fetch: fetcher, timeoutMs: 15000 })
+      } catch (error) {
+        if (isOutboundFetchError(error) && error.code === 'redirect') throw new MailProviderError('resend request failed', 'resend', false, { status: error.status })
+        throw new MailProviderError('resend request unavailable', 'resend', true)
+      }
       if (response.redirected || !response.ok) {
         await response.body?.cancel().catch(() => undefined)
         throw new MailProviderError('resend request failed', 'resend', response.status === 429 || response.status >= 500, { status: response.status })

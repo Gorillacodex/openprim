@@ -1,6 +1,7 @@
 import { assertPayoutRequest, formatPayoutAmount, parsePayoutAmount, payoutRequestKey, PayoutError, type PayoutOutcome, type PayoutRequest } from '../payouts.js'
 import type { PaypalClient } from './client.js'
 import { PaypalApiError } from './types.js'
+import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
 
 const CURRENCIES = new Set(['AUD', 'BRL', 'CAD', 'CHF', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'ILS', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'THB', 'USD'])
 const REJECTED = new Set(['SENDER_EMAIL_UNCONFIRMED', 'AUTHORIZATION_ERROR', 'PERMISSION_DENIED', 'NOT_AUTHORIZED', 'INSUFFICIENT_FUNDS'])
@@ -83,8 +84,12 @@ export function payoutFetch(base: string, fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.origin !== base || url.username || url.password) throw new PayoutError('PAYOUT_INVALID_INPUT')
-    const response = await fetcher(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(15_000) })
-    if (response.status >= 300 && response.status < 400) throw new PayoutError('PAYOUT_INVALID_RESPONSE')
-    return response
+    // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is never followed with the token.
+    try {
+      return await outboundFetch(input, init, { fetch: fetcher, timeoutMs: 15_000 })
+    } catch (error) {
+      if (isOutboundFetchError(error) && error.code === 'redirect') throw new PayoutError('PAYOUT_INVALID_RESPONSE')
+      throw isOutboundFetchError(error) && error.cause !== undefined ? error.cause : error
+    }
   }
 }

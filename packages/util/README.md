@@ -12,6 +12,18 @@ controls and unpaired Unicode surrogates are rejected with `INVALID_RELATIVE_URL
 input text. Input is bounded to2048 code units. Route authorization and query meaning remain
 the consuming application's responsibility. This leaf does not navigate or call a provider.
 
+## Outbound HTTP on Workers and Node
+
+`@openprim/util/outbound-fetch` exports `outboundFetch(input, init, { fetch, signal, timeoutMs })`,
+`readBoundedBytes` / `readBoundedText(response, { maxBytes, signal })`, `OutboundFetchError`, the structural
+guard `isOutboundFetchError`, `isRedirectResponse` and `OUTBOUND_MAX_BYTES` (16 MiB). Cloudflare Workers'
+fetch refuses `redirect: 'error'` with a TypeError before any request, so every request goes out with
+`redirect: 'manual'` and a redirect answer (any 3xx, or an opaque redirect) becomes
+`OutboundFetchError('redirect')` with its body cancelled: the Location is never requested, so credentials
+never reach it. Transport failures are `network`, `deadline` or `canceled` with fixed messages (the
+transport's own error is the non-enumerable `cause`); an injected `fetch` keeps a package's test seam. The
+leaf is tested under Node and inside workerd (`vitest.cloudflare.config.ts`).
+
 ## Message templates
 
 `@openprim/util/template/text` exports `render(template, data)` for plain-text bodies and

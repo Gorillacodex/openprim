@@ -1,3 +1,5 @@
+import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
+
 /** Opt-in subscription management wire contract; host owns paid entitlement and scheduling. */
 export type PaypalSubscriptionErrorCode = 'PAYPAL_SUBSCRIPTION_INVALID_INPUT' | 'PAYPAL_SUBSCRIPTION_INVALID_RESPONSE' | 'PAYPAL_SUBSCRIPTION_REQUEST_FAILED'
 export class PaypalSubscriptionError extends Error {
@@ -176,9 +178,13 @@ export function subscriptionFetch(base: string, fetcher: typeof fetch): typeof f
   return async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.origin !== base || url.username || url.password) return fail(INPUT, 'request origin')
-    const response = await fetcher(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(15_000) })
-    if (response.status >= 300 && response.status < 400) return fail('PAYPAL_SUBSCRIPTION_REQUEST_FAILED', 'redirect')
-    return response
+    // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is never followed with the token.
+    try {
+      return await outboundFetch(input, init, { fetch: fetcher, timeoutMs: 15_000 })
+    } catch (error) {
+      if (isOutboundFetchError(error) && error.code === 'redirect') return fail('PAYPAL_SUBSCRIPTION_REQUEST_FAILED', 'redirect')
+      throw isOutboundFetchError(error) && error.cause !== undefined ? error.cause : error
+    }
   }
 }
 

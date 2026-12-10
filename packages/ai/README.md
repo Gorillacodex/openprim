@@ -114,8 +114,11 @@ The raw metadata does not invent a false Boolean from a provider's protocol defa
 any protocol-semantic derivation of admission belongs to the host's approved policy.
 
 The Google adapter uses the official generateContent REST API through native fetch;
-no Google SDK is required. It sends the key in a header to the fixed Google origin,
-rejects redirects, and performs one request without retry/fallback. Response bodies
+no Google SDK is required. It sends the key in a header to the fixed Google origin through
+`@openprim/util/outbound-fetch` (`redirect: 'manual'`, which Cloudflare Workers accept where they
+refuse `'error'`), refuses any redirect answer with `FatalError` without following it, and performs one
+request without retry/fallback. An HTTP 400 naming an invalid key (reason `API_KEY_INVALID` or the
+message "API key not valid") is an `AuthError`. The adapter is also tested inside workerd. Response bodies
 are bounded at 16 MiB. The HTTP conformance fixture exercises the actual default
 transport with fake network, including cancellation during mapping/body reads,
 deadline expiry, response overflow, error sanitization and option mapping.

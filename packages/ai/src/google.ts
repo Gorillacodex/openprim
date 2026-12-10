@@ -17,6 +17,7 @@ import {
   type AIRequest,
   type ModelOption,
 } from './index.js'
+import { isOutboundFetchError, outboundFetch, readBoundedBytes, type OutboundRequestInit } from '@openprim/util/outbound-fetch'
 
 export type GoogleGenAIClient = {
   models: {
@@ -251,6 +252,9 @@ export function mapGeminiResponse(body: GeminiResponse, provider: string, model:
   return legacyResponse({ ...response, content: body.text?.trim() ?? response.content })
 }
 
+/** Google's message for a key it does not know (HTTP 400): reason API_KEY_INVALID, "API key not valid. Please pass a valid API key." */
+const INVALID_KEY = /API_KEY_INVALID|API key not valid/i
+
 export function classifyGoogleError(status: number | undefined, message: string, provider: string) {
   if (status === 429) {
     if (/RESOURCE_EXHAUSTED|quota/i.test(message)) {
@@ -258,7 +262,7 @@ export function classifyGoogleError(status: number | undefined, message: string,
     }
     return new RateLimitError(message, provider)
   }
-  if (status === 401 || status === 403) {
+  if (status === 401 || status === 403 || (status === 400 && INVALID_KEY.test(message))) {
     return new AuthError(message, provider)
   }
   if (status !== undefined && status >= 500) {
@@ -277,7 +281,7 @@ function mapSdkError(err: unknown, provider: string): never {
     if (/RESOURCE_EXHAUSTED|quota/i.test(msg)) throw new QuotaExhaustedError(safeMessage, provider)
     throw new RateLimitError(safeMessage, provider)
   }
-  if (status === 401 || status === 403) throw new AuthError(safeMessage, provider)
+  if (status === 401 || status === 403 || (status === 400 && INVALID_KEY.test(msg))) throw new AuthError(safeMessage, provider)
   if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' ||
       (status !== undefined && status >= 500)) throw new TransientError(safeMessage, provider)
   throw new FatalError(safeMessage, provider)
@@ -293,45 +297,34 @@ const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 const SAFE_FAILURE = 'Google generation request failed'
 
 async function readGoogleJson(response: Response, signal?: AbortSignal): Promise<unknown> {
-  const length = response.headers.get('content-length')
-  if (length !== null && /^\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
-    void response.body?.cancel().catch(() => undefined)
+  const bytes = await readBoundedBytes(response, { maxBytes: MAX_RESPONSE_BYTES, signal })
+  const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new GenerationResponseError('google')
   }
-  const reader = response.body?.getReader()
-  if (!reader) throw new GenerationResponseError('google')
-  const chunks: Uint8Array[] = []
-  let size = 0
-  // Body cancellation is best-effort; the primary typed failure remains authoritative.
-  const cancel = () => { void reader.cancel().catch(() => undefined) }
-  signal?.addEventListener('abort', cancel, { once: true })
+  return body
+}
+
+/** Google's answer to a key it does not know: HTTP 400 with reason API_KEY_INVALID, or the message "API key not valid". */
+function isInvalidKeyAnswer(status: number | undefined, error: unknown): boolean {
+  if (status !== 400 || !error || typeof error !== 'object') return false
+  const { details, message } = error as { details?: unknown; message?: unknown }
+  return (Array.isArray(details) && details.some(detail =>
+    detail !== null && typeof detail === 'object' && (detail as { reason?: unknown }).reason === 'API_KEY_INVALID')) ||
+    (typeof message === 'string' && INVALID_KEY.test(message))
+}
+
+
+/**
+ * One request to Google through @openprim/util/outbound-fetch: `redirect: 'manual'` (Workers refuse `'error'`), a redirect
+ * answer is a FatalError and is never followed with the key, and any other transport failure is a TransientError.
+ */
+async function googleFetch(url: string, init: OutboundRequestInit, signal?: AbortSignal): Promise<Response> {
   try {
-    signal?.throwIfAborted()
-    while (true) {
-      const { done, value } = await reader.read()
-      signal?.throwIfAborted()
-      if (done) break
-      size += value.byteLength
-      if (size > MAX_RESPONSE_BYTES) {
-        void reader.cancel().catch(() => undefined)
-        throw new GenerationResponseError('google')
-      }
-      chunks.push(value)
-    }
-    const bytes = new Uint8Array(size)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      throw new GenerationResponseError('google')
-    }
-    return body
-  } finally {
-    signal?.removeEventListener('abort', cancel)
-    reader.releaseLock()
+    return await outboundFetch(url, init, { signal })
+  } catch (error) {
+    if (isOutboundFetchError(error) && error.code === 'redirect') throw new FatalError(SAFE_FAILURE, 'google')
+    throw new TransientError(SAFE_FAILURE, 'google')
   }
 }
 
@@ -345,6 +338,7 @@ async function googleJsonOrThrow(response: Response, signal?: AbortSignal): Prom
   }
   if (!response.ok) {
     const error = (parsed as { error?: { status?: unknown; message?: unknown } }).error
+    if (isInvalidKeyAnswer(response.status, error)) throw new AuthError(SAFE_FAILURE, 'google')
     const quota = error && typeof error === 'object' &&
       (error.status === 'RESOURCE_EXHAUSTED' ||
         (typeof error.message === 'string' && /RESOURCE_EXHAUSTED|quota/i.test(error.message)))
@@ -365,16 +359,10 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
         const query = new URLSearchParams()
         if (pageSize !== undefined) query.set('pageSize', String(pageSize))
         if (pageToken !== undefined) query.set('pageToken', pageToken)
-        let response: Response
-        try {
-          response = await fetch(GOOGLE_MODELS + (query.size > 0 ? '?' + query.toString() : ''), {
-            method: 'GET',
-            headers: { 'x-goog-api-key': creds.apiKey },
-            redirect: 'error',
-          })
-        } catch {
-          throw new TransientError(SAFE_FAILURE, 'google')
-        }
+        const response = await googleFetch(GOOGLE_MODELS + (query.size > 0 ? '?' + query.toString() : ''), {
+          method: 'GET',
+          headers: { 'x-goog-api-key': creds.apiKey },
+        })
         return googleJsonOrThrow(response)
       },
       async generateContent({ model, contents, config }) {
@@ -394,18 +382,11 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
           ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
         })
         config?.abortSignal?.throwIfAborted()
-        let response: Response
-        try {
-          response = await fetch(GOOGLE_ORIGIN + leaf + ':generateContent', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-goog-api-key': creds.apiKey },
-            body,
-            signal: config?.abortSignal,
-            redirect: 'error',
-          })
-        } catch {
-          throw new TransientError(SAFE_FAILURE, 'google')
-        }
+        const response = await googleFetch(GOOGLE_ORIGIN + leaf + ':generateContent', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': creds.apiKey },
+          body,
+        }, config?.abortSignal)
         return googleJsonOrThrow(response, config?.abortSignal)
       },
     },

@@ -29,6 +29,7 @@ export default defineConfig(
       'src/fts/rank.ts',
       'src/template.ts',
       'src/template/text.ts',
+      'src/outbound-fetch.ts',
     ],
     neverBundle: ['parse5'],
   }),
