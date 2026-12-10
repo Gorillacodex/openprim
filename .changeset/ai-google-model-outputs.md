@@ -1,0 +1,5 @@
+---
+"@openprim/ai": minor
+---
+
+`ModelOption` gains optional `output` (`ModelOutput`: `'text' | 'image' | 'audio' | 'other'`) and `systemInstruction` fields, and `AIAdapter.listModels` takes optional `ListModelsOptions` (`{ output?, systemInstruction? }`), each field a filter. The Google adapter sets both fields on every model with the new `classifyGoogleModel({ id, displayName, description })` (exported from `@openprim/ai/google`), from rules on the id and display name as words (`tts`, `audio`, `live` → audio; `image`, `imagen`, `nano-banana` → image; `robotics`, `computer-use`, video families, `embedding`, `transcribe` → other; otherwise text) and description phrases that name an output; the Gemma family has `systemInstruction: false`. `listModels({ output: 'text', systemInstruction: true })` returns only the text models that take a system instruction. Without options the list holds the same models as before, each now with the two extra fields, so a consumer comparing whole objects sees them.

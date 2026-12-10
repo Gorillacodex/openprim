@@ -82,11 +82,27 @@ export type AIGenerationResponse = Omit<AIResponse, 'usage'> & {
   metadata: AIGenerationMetadata
 }
 
+/** What a model answers with: text, images, audio (speech, music or a live audio session), or something else (video, robot or UI actions, embeddings, transcripts of speech). */
+export type ModelOutput = 'text' | 'image' | 'audio' | 'other'
+
 export type ModelOption = {
   id: string
   label: string
   /** Missing metadata never authorizes evaluation. */
   capabilities?: { generate?: boolean; evaluate?: EvaluationCapabilities }
+  /** What the model outputs, when the adapter can tell (the Google adapter always sets it). */
+  output?: ModelOutput
+  /** Whether the model accepts a system instruction, when the adapter can tell (false for Gemma on Google). */
+  systemInstruction?: boolean
+}
+
+/**
+ * Filters for `listModels`: each field given keeps only the models whose field equals it (`{ output: 'text', systemInstruction: true }`:
+ * text models that take a system instruction). No field: every model, as without options.
+ */
+export type ListModelsOptions = {
+  output?: ModelOutput
+  systemInstruction?: boolean
 }
 
 export type AIAdapter = {
@@ -97,7 +113,7 @@ export type AIAdapter = {
   supportsDeadline?: boolean
   supportsJsonOutput?: boolean
   stream?(req: AIRequest): ReadableStream<string>
-  listModels?(): Promise<ModelOption[]>
+  listModels?(options?: ListModelsOptions): Promise<ModelOption[]>
   /**
    * Capability flag — true when this adapter maps image content blocks
    * (`AIContentBlock` image variant) to the provider's vision wire shape.
