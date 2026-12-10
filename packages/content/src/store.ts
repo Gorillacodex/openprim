@@ -619,6 +619,12 @@ function scheduledPromotionWhere(now: Date, dialect: Dialect, eligible?: SQLWrap
 
 /** Build the due promotion write for a host transaction or D1 batch. The host owns eligibility. */
 export function scheduledPromotionStatement(now: Date, dialect: Dialect, eligible: SQLWrapper): SQL {
+  if (dialect !== "postgres" && dialect !== "sqlite") {
+    throw new ContentValidationError("dialect", "must be postgres or sqlite");
+  }
+  if (typeof (eligible as Partial<SQLWrapper> | null | undefined)?.getSQL !== "function") {
+    throw new ContentValidationError("eligible", "must be a host SQL predicate");
+  }
   const where = scheduledPromotionWhere(now, dialect, eligible);
   return drizzle.sql`UPDATE ${contentEntries} SET status = 'published', updated_at = ${now.toISOString()}
     WHERE ${where} RETURNING id, slug, type`;
