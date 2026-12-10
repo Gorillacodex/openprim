@@ -21,7 +21,7 @@ An entry is kept when its `name` is `models/<id>` with `<id>` matching `[A-Za-z0
 - The id and the display name are read as lower-case words (split on every character that is not a letter or a digit), so `imagine` is not `image` and `latest` is not `live`.
 - `output: 'audio'` when a word is `tts`, `audio` (`native-audio`), `live`, `speech`, `lyria` or `music`.
 - Otherwise `output: 'image'` when a word is `image` (`-image`, `image-generation`) or `imagen`, or the words `nano` `banana` follow each other.
-- Otherwise `output: 'other'` when a word is `robotics`, `video`, `veo`, `omni`, `genie`, `embedding` or `transcribe`, or the pairs `computer` `use` or `deep` `research` occur.
+- Otherwise `output: 'other'` when a word is `robotics`, `video`, `veo`, `omni`, `genie`, `embedding`, `transcribe` or `decision`, or the pairs `computer` `use` or `deep` `research` occur.
 - Otherwise the description (its first 2000 characters) counts only for phrases that name an output: "text-to-speech" or "native audio" → audio; "image generation", "image editing", "image preview" or "generates images" → image; "video generation" → other. A description that says what a model accepts ("understands text, images and audio") changes nothing.
 - Otherwise `output: 'text'`.
 - `systemInstruction: false` when a word is `gemma`; `true` otherwise.

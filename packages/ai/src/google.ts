@@ -405,7 +405,7 @@ const hasPair = (list: string[], first: string, second: string): boolean => list
 /** Words (or families) in the id or display name that mark a model's output; text is what none of them marks. */
 const AUDIO_WORDS = ['tts', 'audio', 'live', 'speech', 'lyria', 'music']
 const IMAGE_WORDS = ['image', 'imagen']
-const OTHER_WORDS = ['robotics', 'video', 'veo', 'omni', 'genie', 'embedding', 'transcribe']
+const OTHER_WORDS = ['robotics', 'video', 'veo', 'omni', 'genie', 'embedding', 'transcribe', 'decision']
 /** Description phrases that name what a model outputs (a description that says what it accepts, such as images, is not one). */
 const AUDIO_DESCRIPTION = /\btext[- ]to[- ]speech\b|\bnative audio\b/i
 const IMAGE_DESCRIPTION = /\bimage (?:generation|editing|preview)\b|\bgenerat(?:es|ing|e) images?\b/i
@@ -427,7 +427,8 @@ function outputOf(names: string[], description: string | undefined): ModelOutput
  * What a Google model outputs and whether it accepts a system instruction. `models.list` has no output-modality field, so this
  * reads the id and display name as words, and the description only for phrases that name an output: `tts`, `audio`
  * (`native-audio`), `live`, `speech`, `lyria` or `music` → audio; `image` (`image-generation`), `imagen` or `nano-banana` →
- * image; `robotics`, `computer-use`, `video`, `veo`, `omni`, `genie`, `embedding`, `transcribe` or `deep-research` → other;
+ * image; `robotics`, `computer-use`, `video`, `veo`, `omni`, `genie`, `embedding`, `transcribe`, `decision` or `deep-research` →
+ * other;
  * anything else → text. The Gemma family (`gemma` as a word) refuses a system instruction; every other model accepts one.
  */
 export function classifyGoogleModel(model: GoogleModelFacts): { output: ModelOutput; systemInstruction: boolean } {

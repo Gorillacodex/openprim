@@ -55,6 +55,7 @@ describe('classifyGoogleModel', () => {
     ['gemini-embedding-001', 'embedding'],
     ['gemini-3.5-transcribe', 'transcribe (speech in, transcript out)'],
     ['deep-research-preview-04-2026', 'deep-research (an agent)'],
+    ['gemini-decision-1', 'decision (yes/no, choice and score answers, not text)'],
   ])('%s is other (%s)', (id) => {
     expect(classifyGoogleModel({ id }).output).toBe('other')
   })
