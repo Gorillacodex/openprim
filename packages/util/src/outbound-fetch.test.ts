@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   isOutboundFetchError, isRedirectResponse, OUTBOUND_MAX_BYTES, OutboundFetchError, outboundFetch, readBoundedBytes, readBoundedText,
+  remainingMs,
 } from './outbound-fetch.js'
 
 afterEach(() => {
@@ -154,5 +157,69 @@ describe('bounded body reads (Node)', () => {
 
   it.each([-1, 1.5, Number.NaN])('refuses a maxBytes of %s', async maxBytes => {
     await expect(readBoundedBytes(new Response('x'), { maxBytes })).rejects.toBeInstanceOf(RangeError)
+  })
+})
+
+describe('deadlines over a real HTTP server (Node): the request deadline ends at the response, the body read has its own', () => {
+  // Answers 200 and its headers at once, then the rest of the body after LATE_MS; REQUEST_MS sits between the two with room
+  // for a loaded machine's connect.
+  const LATE_MS = 1_500
+  const REQUEST_MS = 700
+  let server: Server
+  let origin: string
+  beforeAll(async () => {
+    server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/plain' })
+      response.write('first ')
+      setTimeout(() => response.end('last'), LATE_MS)
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    // Warm the connection pool, so the first test's request deadline measures the answer, not the first connect.
+    await (await fetch(origin + '/warm')).text()
+  })
+  afterAll(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) })
+
+  it('a request deadline shorter than the late body never cuts the body off', { timeout: 10_000 }, async () => {
+    const response = await outboundFetch(origin + '/late', {}, { timeoutMs: REQUEST_MS })
+    expect(response.status).toBe(200)
+    expect(await readBoundedText(response)).toBe('first last')
+  })
+
+  it('the body read\'s own deadline cancels a late body with a deadline error', async () => {
+    const response = await outboundFetch(origin + '/late', {}, { timeoutMs: 5_000 })
+    expect(await failure(readBoundedText(response, { timeoutMs: 50 }))).toMatchObject({ code: 'deadline', retryable: true })
+  })
+
+  it('a body read deadline longer than the late body reads it all', { timeout: 10_000 }, async () => {
+    const response = await outboundFetch(origin + '/late', {}, { timeoutMs: 5_000 })
+    expect(await readBoundedText(response, { timeoutMs: 5_000 })).toBe('first last')
+  })
+})
+
+describe('deadline values', () => {
+  it('accepts a fractional timeoutMs (1.5), rounded up to a whole millisecond, for the request and the body read', async () => {
+    const transport = vi.fn<typeof fetch>(async () => new Response('fine'))
+    const response = await outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs: 1.5 })
+    expect(await readBoundedText(response, { timeoutMs: 1_000.5 })).toBe('fine')
+    const hung: typeof fetch = (_input, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    })
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: hung, timeoutMs: 1.5 }))).toMatchObject({ code: 'deadline' })
+  })
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('refuses a body read timeoutMs of %s', async timeoutMs => {
+    await expect(readBoundedBytes(new Response('x'), { timeoutMs })).rejects.toBeInstanceOf(RangeError)
+  })
+
+  it('a body whose source ignores cancel still ends at the read deadline', async () => {
+    const body = new ReadableStream<Uint8Array>({ pull: () => new Promise<void>(() => undefined) })
+    expect(await failure(readBoundedBytes(new Response(body), { timeoutMs: 30 }))).toMatchObject({ code: 'deadline' })
+  })
+
+  it('remainingMs gives what is left of a budget, at least 1 ms', () => {
+    expect(remainingMs(1_000, 15_000, 4_000)).toBe(12_000)
+    expect(remainingMs(1_000, 15_000, 20_000)).toBe(1)
+    expect(remainingMs(1_000, 1.5, 1_000)).toBe(2)
   })
 })

@@ -15,6 +15,16 @@ async function outbound(request: Request): Promise<Response> {
     case '/ok': return new Response('ok')
     case '/echo': return Response.json({ method: request.method, authorization: request.headers.get('authorization'), body: await request.text() })
     case '/slow': await new Promise(resolve => setTimeout(resolve, 2_000)); return new Response('late')
+    case '/late-body': {
+      // The status and the first bytes at once, the rest after 1.5 s.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('first '))
+          setTimeout(() => { controller.enqueue(new TextEncoder().encode('last')); controller.close() }, 1_500)
+        },
+      })
+      return new Response(body, { headers: { 'content-type': 'text/plain' } })
+    }
     default: return new Response('not found', { status: 404 })
   }
 }

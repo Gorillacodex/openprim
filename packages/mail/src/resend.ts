@@ -1,5 +1,5 @@
 import type { CreateEmailOptions } from 'resend'
-import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
+import { isOutboundFetchError, outboundFetch, readBoundedText, remainingMs } from '@openprim/util/outbound-fetch'
 import {
   MailProviderError,
   MailValidationError,
@@ -38,32 +38,24 @@ function toResendPayload(msg: MailMessage): CreateEmailOptions {
 }
 
 const MAX_RESPONSE_BYTES = 65536
+/** One send's budget: the request and the reading of Resend's answer. */
+const SEND_BUDGET_MS = 15000
 function invalidResponse(): never { throw new MailProviderError('resend invalid response', 'resend', true) }
-async function acknowledgment(response: Response): Promise<MailResult> {
+async function acknowledgment(response: Response, timeoutMs: number): Promise<MailResult> {
   const declared = response.headers.get('content-length')
   if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')
     || (declared !== null && (!/^[0-9]{1,6}$/.test(declared) || Number(declared) > MAX_RESPONSE_BYTES)) || !response.body) {
     await response.body?.cancel().catch(() => undefined)
     return invalidResponse()
   }
-  const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', { fatal: true })
-  let bytes = 0, text = ''
   try {
-    for (;;) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      bytes += chunk.value.byteLength
-      if (bytes > MAX_RESPONSE_BYTES) invalidResponse()
-      text += decoder.decode(chunk.value, { stream: true })
-    }
-    text += decoder.decode()
-    const data: unknown = JSON.parse(text)
+    // Bounded in size and in time: the rest of the send's budget (the request's deadline ends when the response arrives).
+    const data: unknown = JSON.parse(await readBoundedText(response, { maxBytes: MAX_RESPONSE_BYTES, timeoutMs }))
     if (!data || typeof data !== 'object' || Array.isArray(data)) invalidResponse()
     const id = (data as Record<string, unknown>).id
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(id)) invalidResponse()
     return { id, provider: 'resend' }
   } catch { return invalidResponse() }
-  finally { await reader.cancel().catch(() => undefined); reader.releaseLock() }
 }
 
 /** Original message mapping over one explicit provider request, without SDK logging or ambient routing. */
@@ -82,12 +74,13 @@ export function makeResendAdapter(config: ResendAdapterConfig): MailAdapter {
       if (originalKey !== undefined && (typeof originalKey !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(originalKey))) {
         throw new MailValidationError('Invalid original delivery key', 'idempotencyKey')
       }
+      const started = Date.now()
       let response: Response
       try {
         // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is refused, never followed.
         response = await outboundFetch('https://api.resend.com/emails', { method: 'POST', credentials: 'omit', cache: 'no-store',
           headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json', accept: 'application/json',
-            ...(originalKey === undefined ? {} : { 'Idempotency-Key': originalKey }) }, body }, { fetch: fetcher, timeoutMs: 15000 })
+            ...(originalKey === undefined ? {} : { 'Idempotency-Key': originalKey }) }, body }, { fetch: fetcher, timeoutMs: SEND_BUDGET_MS })
       } catch (error) {
         if (isOutboundFetchError(error) && error.code === 'redirect') throw new MailProviderError('resend request failed', 'resend', false, { status: error.status })
         throw new MailProviderError('resend request unavailable', 'resend', true)
@@ -96,7 +89,7 @@ export function makeResendAdapter(config: ResendAdapterConfig): MailAdapter {
         await response.body?.cancel().catch(() => undefined)
         throw new MailProviderError('resend request failed', 'resend', response.status === 429 || response.status >= 500, { status: response.status })
       }
-      return acknowledgment(response)
+      return acknowledgment(response, remainingMs(started, SEND_BUDGET_MS))
     },
   }
 }
