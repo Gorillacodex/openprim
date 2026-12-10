@@ -217,6 +217,9 @@ describe('content store', () => {
     const eligible = sql`slug LIKE 'allowed-%'`
     const statement = scheduledPromotionStatement(now, 'postgres', eligible)
     expect(() => scheduledPromotionStatement(new Date(NaN), 'postgres', eligible)).toThrow(ContentValidationError)
+    for (const missing of [undefined, null, {}, "slug LIKE 'allowed-%'"]) {
+      expect(() => scheduledPromotionStatement(now, 'postgres', missing as never)).toThrow(ContentValidationError)
+    }
     await d.execute(statement)
     const published = await getById(d, allowed, editor)
     expect(published).toMatchObject({ status: 'published', publishedAt: past, updatedAt: now })

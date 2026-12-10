@@ -572,6 +572,12 @@ async function readFields(
     const pin = pinKey(key, revision)
     const known = definitions.get(pin)
     if (known) return project(known)
+    // A clone source collected by digest is already listed (and authorized); list each version once.
+    const listed = versions.find(version => version.groupKey === key && version.revision === revision)
+    if (listed) {
+      definitions.set(pin, listed.definition)
+      return project(listed.definition)
+    }
     if (!d1) {
       const [row] = await execute<GroupVersionRow>(db, sql`SELECT ${groupVersionColumns} FROM field_definition_versions
         WHERE group_key = ${key} AND revision = ${revision} AND ${visibleGroupVersions} LIMIT 1`)

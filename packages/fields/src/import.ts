@@ -197,6 +197,9 @@ function preflight(value:unknown,limits:FieldsImportLimits,depth=0,budget={nodes
   for(const [key,child] of Object.entries(value as Record<string,unknown>)){if(key==='__proto__'||key==='constructor'||key==='prototype')fail('validation','manifest contains forbidden key');preflight(child,limits,depth+1,budget)}
 }
 function ref(value:unknown,field:string):EntityRef{const row=plain(value,field);return Object.freeze({entityType:boundedString(row.entityType,`${field}.entityType`,256),entityId:boundedString(row.entityId,`${field}.entityId`,512)})}
+/** Stored entity field values are {entityType,id}; remappers take and return EntityRef. */
+function entityValueRef(value:unknown,field:string):EntityRef{const row=plain(value,field);return Object.freeze({entityType:boundedString(row.entityType,`${field}.entityType`,256),entityId:boundedString(row.id,`${field}.id`,512)})}
+function entityValue(source:unknown,mapped:EntityRef):Readonly<Record<string,unknown>>{return Object.freeze({...plain(source,'entity value'),entityType:mapped.entityType,id:mapped.entityId})}
 function revisionsMap(value:unknown,field:string):Readonly<Record<string,number>>{const row=plain(value,field),out:Record<string,number>={};for(const [key,v] of Object.entries(row))out[boundedString(key,field,256)]=positive(v,`${field}.${key}`);return Object.freeze(out)}
 function fieldPath(value:unknown,field:string):FieldPath{const parts=array(value,field,64);if(parts.length===0)fail('validation',`${field} must not be empty`);return Object.freeze(parts.map((item,index)=>typeof item==='number'&&Number.isSafeInteger(item)&&item>=0?item:boundedString(item,`${field}.${index}`,256)))}
 function dateString(value:unknown,field:string):string{const raw=boundedString(value,field,128),date=new Date(raw);if(Number.isNaN(date.getTime()))fail('validation',`${field} must be an ISO timestamp`);return date.toISOString()}
@@ -382,13 +385,13 @@ async function remapFieldMap(group:FieldGroup,input:Readonly<Record<string,unkno
       if(definition.type==='clone'||(preserveEmptyLeaves&&value===null&&!definition.required))continue
       if(definition.type==='entity'||definition.type==='entityLink'){
         if(value===null){target[definition.key]=null;continue}
-        const sourceRef=ref(value,fieldPathValue),mapped=await remappers.entity(sourceRef)
+        const sourceRef=entityValueRef(value,fieldPathValue),mapped=await remappers.entity(sourceRef)
         if(!mapped){conflicts.push(Object.freeze({section:'entities',sourceKey:sourceKeyValue,kind:'missingDependency'}));continue}
-        mappings[mappingKey('entity',sourceKey(sourceRef))]=sourceKey(mapped);target[definition.key]=mapped;continue
+        mappings[mappingKey('entity',sourceKey(sourceRef))]=sourceKey(mapped);target[definition.key]=entityValue(value,mapped);continue
       }
       if(definition.type==='relationship'){
         if(!Array.isArray(value))fail('validation',`${fieldPathValue} must be an array`);const mappedValues=[]
-        for(const item of value){const sourceRef=ref(item,fieldPathValue),mapped=await remappers.entity(sourceRef);if(!mapped){conflicts.push(Object.freeze({section:'entities',sourceKey:sourceKeyValue,kind:'missingDependency'}));continue}mappings[mappingKey('entity',sourceKey(sourceRef))]=sourceKey(mapped);mappedValues.push(mapped)}target[definition.key]=Object.freeze(mappedValues);continue
+        for(const item of value){const sourceRef=entityValueRef(item,fieldPathValue),mapped=await remappers.entity(sourceRef);if(!mapped){conflicts.push(Object.freeze({section:'entities',sourceKey:sourceKeyValue,kind:'missingDependency'}));continue}mappings[mappingKey('entity',sourceKey(sourceRef))]=sourceKey(mapped);mappedValues.push(entityValue(item,mapped))}target[definition.key]=Object.freeze(mappedValues);continue
       }
       if(definition.type==='image'||definition.type==='file'){
         if(value===null){target[definition.key]=null;continue}const media=plain(value,fieldPathValue) as unknown as MediaFieldRef,mapped=await remappers.media(media);if(!mapped){conflicts.push(Object.freeze({section:'entities',sourceKey:sourceKeyValue,kind:'missingDependency'}));continue}mappings[mappingKey('media',media.id)]=mapped.id;target[definition.key]=mapped;continue
