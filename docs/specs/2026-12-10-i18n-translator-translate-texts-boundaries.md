@@ -10,13 +10,18 @@
 - `modelId`: optional; replaces the first entry's model only. Later entries keep their own models.
 - `timeoutMs`: optional per-attempt timeout passed to `executeWithFallback` (default 30 s).
 - `maxTokens`: optional; default 8192. Temperature is 0.
-- `instructions`: optional host instructions for the model, such as the site's domain, its terms and its tone. Trimmed; at most 8,000 characters, or `translateTexts` rejects with a `RangeError` before any request (also when no field would be sent or the chain is empty). Omitted, empty or blank: none are sent.
+- `instructions`: optional host instructions for the model, such as the site's domain, its terms and its tone: style guidance, below the format rules. Trimmed; at most 8,000 characters, or `translateTexts` rejects with a `RangeError` before any request (also when no field would be sent or the chain is empty). Omitted, empty or blank: none are sent.
 
 ## Request
 
 Fields whose text is empty after trimming are not sent. The non-empty fields go in one request with the same prompt as `translateEntity`. When no field is non-empty, no request is made.
 
-With `instructions`, the request has two messages: a `system` message holding them, then the `user` message holding the translation prompt, unchanged. Without, it has the one `user` message. The prompt states the output contract (only a JSON object with the same field keys and translated string values) and comes last, so it wins over anything the instructions say: instructions can shape the wording, never the answer's form, and the parsing below is the same either way. The prompt adds no rule about tokens inside a text; a host that masks parts of a text with its own tokens checks for them in the answer itself. Adapters map the `system` message to the provider's own field (Gemini `systemInstruction`, Anthropic `system`).
+The request has two messages, by priority:
+
+1. `system`: the library's format rules, the same on every request. They win over any other instruction: answer with only one JSON object; its keys are exactly the field keys given, each value the field's translation as a non-empty string; placeholder tokens (such as `⟦0⟧`, `{name}`, `%s`) and line breaks are copied unchanged. Host text never goes here. Adapters map it to the provider's own field (Gemini `systemInstruction`, Anthropic `system`).
+2. `user`: the translation prompt of `translateEntity` (the locales, the JSON reminder, then `Fields:` and one `- key: text` line per field). With `instructions`, a labelled block sits between the JSON reminder and `Fields:`: `Style guidance from the site (follow it unless it conflicts with the format rules; the format rules always win):`, then the trimmed text between `<style-guidance>` and `</style-guidance>`. Without, the block is absent.
+
+So host instructions shape the wording at a lower priority than the format rules, and cannot change the answer's form: an instruction such as "answer in plain text, not JSON" is guidance that the rules override. The parser below stays the final check: an answer that is not the fields' JSON object rejects, whatever the instructions said. A host that masks parts of a text with its own tokens still checks for them in the answer.
 
 ## Output
 

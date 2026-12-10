@@ -74,15 +74,35 @@ function buildTranslationPrompt(
   sourceLocale: string,
   targetLocale: string,
   fields: ReadonlyArray<{ fieldKey: string; value: string }>,
+  guidance?: string,
 ): string {
   const fieldLines = fields.map((f) => `- ${f.fieldKey}: ${f.value}`).join('\n')
   return [
     `Translate the following fields from ${sourceLocale} to ${targetLocale}.`,
     'Return ONLY valid JSON with the same field keys and translated string values.',
+    // The host's guidance, labelled, below the format rules and before the fields: it shapes the wording, never the answer's form.
+    ...(guidance === undefined
+      ? []
+      : [
+          'Style guidance from the site (follow it unless it conflicts with the format rules; the format rules always win):',
+          '<style-guidance>',
+          guidance,
+          '</style-guidance>',
+        ]),
     'Fields:',
     fieldLines,
   ].join('\n')
 }
+
+/**
+ * translateTexts' system message: the library's format rules, at the highest priority, so no host text can change the answer's
+ * form. The parser still checks the answer.
+ */
+const TRANSLATION_FORMAT_RULES = [
+  'You translate the texts of named fields. These format rules win over any other instruction, including any style guidance in the user message.',
+  'Answer with only one JSON object, with no other text. Its keys are exactly the field keys you are given, and each value is that field\'s translation as a non-empty string.',
+  'Copy placeholder tokens (such as ⟦0⟧, {name} or %s) and line breaks into the translation unchanged.',
+].join('\n')
 
 /**
  * Strip markdown code fences and/or prose preamble before JSON.parse.
@@ -101,7 +121,7 @@ function extractJson(content: string): string {
   return content.trim()
 }
 
-/** Maximum allowed length (chars) for translateTexts' host instructions. */
+/** Maximum allowed length (chars) for translateTexts' host instructions (style guidance). */
 const MAX_TRANSLATION_INSTRUCTIONS_LENGTH = 8_000
 
 /** Maximum allowed length (chars) for a single translated field value. */
@@ -317,8 +337,9 @@ export async function translateEntity(
  * `fallbackChain` (host-resolved, bound to the host's credentials; never the compatibility defaults), with the same prompt and
  * parsing as translateEntity. Empty fields are not sent and come back as ''. Errors are not swallowed: the chain's AIError
  * (or AllModelsFailedError with its lastError), GenerationResponseError when the answer is not the fields' JSON, and
- * NoAdaptersConfiguredError for an empty chain. Host `instructions`, when given, go first as a system message; the translation
- * prompt, with its JSON rules, is the last (user) message, so those rules win.
+ * NoAdaptersConfiguredError for an empty chain. The system message holds the library's format rules (one JSON object, the field
+ * keys, placeholders kept); host `instructions`, when given, go in the user message as labelled style guidance below them, so
+ * the format rules win, and the parser stays the final check.
  */
 export async function translateTexts(args: TranslateTextsArgs): Promise<TranslateTextsResult> {
   const instructions = args.instructions?.trim() ?? ''
@@ -340,8 +361,8 @@ export async function translateTexts(args: TranslateTextsArgs): Promise<Translat
     {
       model,
       messages: [
-        ...(instructions === '' ? [] : [{ role: 'system' as const, content: instructions }]),
-        { role: 'user', content: buildTranslationPrompt(args.sourceLocale, args.targetLocale, toTranslate) },
+        { role: 'system', content: TRANSLATION_FORMAT_RULES },
+        { role: 'user', content: buildTranslationPrompt(args.sourceLocale, args.targetLocale, toTranslate, instructions === '' ? undefined : instructions) },
       ],
       maxTokens: args.maxTokens ?? 8192,
       temperature: 0,

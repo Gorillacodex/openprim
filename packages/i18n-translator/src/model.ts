@@ -39,10 +39,10 @@ export interface TranslateTextsArgs {
   timeoutMs?: number
   maxTokens?: number
   /**
-   * Optional host instructions for the model (the site's domain, its terms, its tone), sent as a system message before the
-   * translation prompt. The prompt's own rules (the fields come back as one JSON object with the same keys) stay in the user
-   * message, sent last, and win over anything here. Blank or omitted: no system message. Trimmed; at most
-   * 8,000 characters, or translateTexts rejects with a RangeError before any request.
+   * Optional host instructions for the model (the site's domain, its terms, its tone): style guidance, sent in the user message,
+   * labelled, below the format rules. The library's format rules (one JSON object, the same field keys, placeholders kept) are the
+   * system message and win over anything here; the parser still checks the answer. Blank or omitted: no guidance block. Trimmed;
+   * at most 8,000 characters, or translateTexts rejects with a RangeError before any request.
    */
   instructions?: string
 }
