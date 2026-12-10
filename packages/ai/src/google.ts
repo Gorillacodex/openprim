@@ -4,6 +4,7 @@ import {
   assertUsageBoundary,
   GenerationControlError,
   GenerationResponseError,
+  ModelListTruncatedError,
   type AIGenerationResponse,
   type AIResponse,
   FatalError,
@@ -14,10 +15,13 @@ import {
   type AIContentBlock,
   type AIMessage,
   type AIRequest,
+  type ModelOption,
 } from './index.js'
 
 export type GoogleGenAIClient = {
   models: {
+    /** One page of the models endpoint (`models.list`). Optional for injected clients; without it listModels() rejects with unsupported_capability. */
+    list?(params: { pageSize?: number; pageToken?: string }): Promise<unknown>
     generateContent(params: {
       model: string
       contents: unknown
@@ -280,6 +284,11 @@ function mapSdkError(err: unknown, provider: string): never {
 }
 
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com/v1beta/models/'
+const GOOGLE_MODELS = 'https://generativelanguage.googleapis.com/v1beta/models'
+/** Pages of `models.list` read at most, so a provider that keeps answering a next page can't hold the caller. */
+const MAX_MODEL_PAGES = 20
+const MODEL_PAGE_SIZE = 1000
+const MODEL_NAME = /^models\/([A-Za-z0-9][A-Za-z0-9._-]{0,199})$/
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 const SAFE_FAILURE = 'Google generation request failed'
 
@@ -326,6 +335,25 @@ async function readGoogleJson(response: Response, signal?: AbortSignal): Promise
   }
 }
 
+async function googleJsonOrThrow(response: Response, signal?: AbortSignal): Promise<unknown> {
+  let parsed: unknown
+  try {
+    parsed = await readGoogleJson(response, signal)
+  } catch {
+    if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+    throw new GenerationResponseError('google')
+  }
+  if (!response.ok) {
+    const error = (parsed as { error?: { status?: unknown; message?: unknown } }).error
+    const quota = error && typeof error === 'object' &&
+      (error.status === 'RESOURCE_EXHAUSTED' ||
+        (typeof error.message === 'string' && /RESOURCE_EXHAUSTED|quota/i.test(error.message)))
+    if (response.status === 429 && quota) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
+    throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+  }
+  return parsed
+}
+
 async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient> {
   if (creds.createClient) return creds.createClient(creds.apiKey)
   if (typeof creds.apiKey !== 'string' || !/^[!-~]{1,8192}$/.test(creds.apiKey)) {
@@ -333,6 +361,22 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
   }
   return {
     models: {
+      async list({ pageSize, pageToken }) {
+        const query = new URLSearchParams()
+        if (pageSize !== undefined) query.set('pageSize', String(pageSize))
+        if (pageToken !== undefined) query.set('pageToken', pageToken)
+        let response: Response
+        try {
+          response = await fetch(GOOGLE_MODELS + (query.size > 0 ? '?' + query.toString() : ''), {
+            method: 'GET',
+            headers: { 'x-goog-api-key': creds.apiKey },
+            redirect: 'error',
+          })
+        } catch {
+          throw new TransientError(SAFE_FAILURE, 'google')
+        }
+        return googleJsonOrThrow(response)
+      },
       async generateContent({ model, contents, config }) {
         const leaf = model.startsWith('models/') ? model.slice(7) : model
         if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(leaf)) {
@@ -362,25 +406,22 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
         } catch {
           throw new TransientError(SAFE_FAILURE, 'google')
         }
-        let parsed: unknown
-        try {
-          parsed = await readGoogleJson(response, config?.abortSignal)
-        } catch {
-          if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
-          throw new GenerationResponseError('google')
-        }
-        if (!response.ok) {
-          const error = (parsed as { error?: { status?: unknown; message?: unknown } }).error
-          const quota = error && typeof error === 'object' &&
-            (error.status === 'RESOURCE_EXHAUSTED' ||
-              (typeof error.message === 'string' && /RESOURCE_EXHAUSTED|quota/i.test(error.message)))
-          if (response.status === 429 && quota) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
-          throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
-        }
-        return parsed
+        return googleJsonOrThrow(response, config?.abortSignal)
       },
     },
   }
+}
+
+/** One entry of `models.list` as a ModelOption, or null when it can't generate text or its name is not a model's. */
+function modelOptionOf(entry: unknown): ModelOption | null {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+  const { name, displayName, supportedGenerationMethods } = entry as Record<string, unknown>
+  if (typeof name !== 'string') return null
+  const id = MODEL_NAME.exec(name)?.[1]
+  if (id === undefined) return null
+  if (!Array.isArray(supportedGenerationMethods) || !supportedGenerationMethods.includes('generateContent')) return null
+  const label = typeof displayName === 'string' && displayName.trim() !== '' && displayName.length <= 200 ? displayName.trim() : id
+  return { id, label, capabilities: { generate: true } }
 }
 
 export function makeGoogleAdapter(creds: GoogleCreds) {
@@ -445,9 +486,50 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
       req.signal?.removeEventListener('abort', cancel)
     }
   }
+  /**
+   * The models this key may use for text generation (`models.list`, every page, those whose supportedGenerationMethods
+   * include generateContent), by id without the `models/` prefix, labelled with their display name. Errors are typed as
+   * for generation (AuthError for a refused or malformed key, QuotaExhaustedError, RateLimitError, TransientError for 5xx or
+   * network failures, FatalError for other refusals); a malformed page is a GenerationResponseError. At most MAX_MODEL_PAGES
+   * pages are read: when the last still names a next page, ModelListTruncatedError, never a partial list. An injected client
+   * without `models.list` rejects with GenerationControlError('unsupported_capability').
+   */
+  async function listModels(): Promise<ModelOption[]> {
+    try {
+      const client = await createGoogleClient(creds)
+      const list = client.models.list?.bind(client.models)
+      if (list === undefined) throw new GenerationControlError('unsupported_capability', 'google')
+      const models = new Map<string, ModelOption>()
+      let pageToken: string | undefined
+      for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+        const body = await list({ pageSize: MODEL_PAGE_SIZE, ...(pageToken === undefined ? {} : { pageToken }) })
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError('google')
+        const { models: entries, nextPageToken } = body as { models?: unknown; nextPageToken?: unknown }
+        if (entries !== undefined && !Array.isArray(entries)) throw new GenerationResponseError('google')
+        for (const entry of entries ?? []) {
+          const option = modelOptionOf(entry)
+          if (option !== null && !models.has(option.id)) models.set(option.id, option)
+        }
+        // Only an absent or empty token ends the list; any other non-string token is a malformed page, never the end.
+        if (nextPageToken === undefined || nextPageToken === '') return [...models.values()]
+        if (typeof nextPageToken !== 'string') throw new GenerationResponseError('google')
+        pageToken = nextPageToken
+      }
+      // The cap was reached with a next page still named: the list is not complete, so it is not returned.
+      throw new ModelListTruncatedError(MAX_MODEL_PAGES, 'google')
+    } catch (err) {
+      if (err instanceof GenerationControlError || err instanceof GenerationResponseError || err instanceof ModelListTruncatedError) throw err
+      if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
+      if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google')
+      if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google')
+      if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google')
+      return mapSdkError(err, 'google')
+    }
+  }
   return {
     ...capabilities,
     supportsImage: true,
+    listModels,
     callWithMetadata(req: AIRequest): Promise<AIGenerationResponse> { return callInternal(req, false) },
     async call(req: AIRequest): Promise<AIResponse> {
       return legacyResponse(await callInternal(req, true))

@@ -120,6 +120,13 @@ are bounded at 16 MiB. The HTTP conformance fixture exercises the actual default
 transport with fake network, including cancellation during mapping/body reads,
 deadline expiry, response overflow, error sanitization and option mapping.
 The optional structural client seam remains available for controlled consumer tests.
+
+`listModels()` on the Google adapter reads `GET /v1beta/models` on the same origin with the
+key in a header, `pageSize=1000`, following `nextPageToken` for at most 20 pages, and returns
+the models whose `supportedGenerationMethods` include `generateContent`. When the 20th page
+still names a next page it rejects with `ModelListTruncatedError` (guard
+`isModelListTruncatedError`) rather than return a partial list. Its other errors, the
+filtering and the label rule are in `docs/specs/2026-12-10-ai-google-model-list-boundaries.md`.
 `metadata.billingUsage` preserves bounded allowlisted provider token counts for
 prompt, completion, thoughts, total, cached content and tool-use prompt tokens.
 Only explicitly supplied nonnegative safe integers are retained; missing counts

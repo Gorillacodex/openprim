@@ -26,6 +26,28 @@ export interface TranslateEntityArgs {
   skipUnchanged?: boolean
 }
 
+export interface TranslateTextsArgs {
+  sourceLocale: string
+  targetLocale: string
+  /** Field key to source text. Keys are echoed back; an empty text is not sent. */
+  fields: Readonly<Record<string, string>>
+  /** Exact, host-resolved provider/model order, bound to host credentials. Required: no compatibility defaults. */
+  fallbackChain: readonly FallbackChainEntry[]
+  /** Overrides the first entry's model. */
+  modelId?: string
+  /** Per-attempt timeout (executeWithFallback's; default 30 s). */
+  timeoutMs?: number
+  maxTokens?: number
+}
+
+export interface TranslateTextsResult {
+  /** Every requested key with its translation ('' for an empty source). */
+  fields: Record<string, string>
+  /** The model and provider that answered. */
+  model: string
+  provider: string
+}
+
 export type FieldOutcome = { fieldKey: string; outcome: 'OK' | 'SKIPPED' | 'FAILED' }
 
 export type LocaleResult = { locale: string; fields: FieldOutcome[] }

@@ -23,9 +23,11 @@ export type {
   GetEntityTranslationStatusForArgs,
   StaleUnit,
   TranslationWorker,
+  TranslateTextsArgs,
+  TranslateTextsResult,
 } from './model.js'
 // translate
-export { translateEntity } from './translate.js'
+export { translateEntity, translateTexts } from './translate.js'
 // rollup
 export { getEntityTranslationStatus, getEntityTranslationStatusFor } from './rollup.js'
 // worker

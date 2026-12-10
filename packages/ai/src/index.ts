@@ -245,6 +245,30 @@ export function isGenerationResponseError(value: unknown): value is GenerationRe
   } catch { return false }
 }
 
+/**
+ * A model list that is not complete: the provider still named a next page when the adapter's page cap was reached. Never a
+ * partial list returned as success, so a host can't cache it as the whole catalog; keep the previous list and try later.
+ */
+export class ModelListTruncatedError extends AIError {
+  readonly retryable = false
+  override readonly name = 'ModelListTruncatedError'
+  readonly code = 'model_list_truncated'
+  constructor(
+    /** Pages read before the cap stopped the listing. */
+    readonly pagesRead: number,
+    readonly provider?: string,
+  ) { super('Model list truncated after ' + pagesRead + ' pages') }
+}
+
+export function isModelListTruncatedError(value: unknown): value is ModelListTruncatedError {
+  if (!value || typeof value !== 'object') return false
+  try {
+    const error = value as Record<string, unknown>
+    return error.name === 'ModelListTruncatedError' && error.retryable === false &&
+      error.code === 'model_list_truncated' && typeof error.pagesRead === 'number'
+  } catch { return false }
+}
+
 export class AllModelsFailedError extends FatalError {
   constructor(
     message: string,

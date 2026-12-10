@@ -38,10 +38,8 @@ function createTranslationMockAdapter() {
         throwForMockDirective(directive.kind, directive.arg)
       }
       const text = extractMessageText(req.messages)
-      const result: Record<string, string> = {}
-      for (const match of text.matchAll(/^- (\w+): (.*)$/gm)) {
-        result[match[1]!] = `[fr] ${match[2]}`
-      }
+      // Built with own keys, so a field named __proto__ answers like any other.
+      const result = Object.fromEntries([...text.matchAll(/^- (\w+): (.*)$/gm)].map((match) => [match[1]!, `[fr] ${match[2]}`]))
       return {
         content: JSON.stringify(result),
         model: req.model,
@@ -445,6 +443,43 @@ describe('translateEntity', () => {
   })
 })
 
+
+describe('translateEntity field keys that name Object.prototype members', () => {
+  // __proto__ is not a storable field key (i18n-content allows /^[a-z][a-z0-9_]*$/); translateTexts covers it.
+  it('stores the translation of constructor and prototype fields', async () => {
+    const keys = ['constructor', 'prototype']
+    const result = await translateEntity(db, {
+      entityType: 'deal',
+      entityId: 'proto-1',
+      fields: keys,
+      targetLocales: ['fr'],
+      source: makeProvider(Object.fromEntries(keys.map((key) => [key, 'Source ' + key]))),
+    })
+    expect(result.results).toEqual([{ locale: 'fr', fields: keys.map((fieldKey) => ({ fieldKey, outcome: 'OK' })) }])
+    for (const key of keys) {
+      const row = await readRow('deal', 'proto-1', key, 'fr')
+      expect(row?.value).toBe('[fr] Source ' + key)
+      expect(row?.status).toBe('OK')
+    }
+  })
+
+  it('skips a requested key that the source does not own, even when Object.prototype has it', async () => {
+    const result = await translateEntity(db, {
+      entityType: 'deal',
+      entityId: 'proto-2',
+      fields: ['toString', 'constructor', 'title'],
+      targetLocales: ['fr'],
+      source: makeProvider({ title: 'Hello' }),
+    })
+    expect(result.results).toEqual([{ locale: 'fr', fields: [
+      { fieldKey: 'toString', outcome: 'SKIPPED' },
+      { fieldKey: 'constructor', outcome: 'SKIPPED' },
+      { fieldKey: 'title', outcome: 'OK' },
+    ] }])
+    expect(await readRow('deal', 'proto-2', 'toString', 'fr')).toBeUndefined()
+    expect((await readRow('deal', 'proto-2', 'title', 'fr'))?.value).toBe('[fr] Hello')
+  })
+})
 
 describe('translateEntity host fallback chain', () => {
   it('uses the exact host order and models, falls through auth failure, and stores the successful model', async () => {
