@@ -114,6 +114,25 @@ describe('google adapter listModels', () => {
     await expect(makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).rejects.toBeInstanceOf(GenerationResponseError)
   })
 
+  it('a next-page token that is present but not a string is an invalid response, never the end of the list', async () => {
+    for (const nextPageToken of [7, 0, null, false, true, {}, ['p2']]) {
+      const fetch = vi.fn(async () => Response.json({ models: [model('fixture-text', ['generateContent'])], nextPageToken }))
+      vi.stubGlobal('fetch', fetch)
+      await expect(makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).rejects.toBeInstanceOf(GenerationResponseError)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+    const list = vi.fn(async () => ({ models: [model('fixture-injected', ['generateContent'])], nextPageToken: 42 }))
+    const client: GoogleGenAIClient = { models: { list, generateContent: vi.fn() } }
+    await expect(makeGoogleAdapter({ apiKey: 'k', createClient: () => client }).listModels()).rejects.toBeInstanceOf(GenerationResponseError)
+  })
+
+  it('an absent or empty next-page token ends the list', async () => {
+    for (const page of [{}, { nextPageToken: '' }]) {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [model('fixture-text', ['generateContent'])], ...page })))
+      expect((await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).map((option) => option.id)).toEqual(['fixture-text'])
+    }
+  })
+
   it('refuses a malformed key before any request', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)

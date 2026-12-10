@@ -510,7 +510,9 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
           const option = modelOptionOf(entry)
           if (option !== null && !models.has(option.id)) models.set(option.id, option)
         }
-        if (typeof nextPageToken !== 'string' || nextPageToken === '') return [...models.values()]
+        // Only an absent or empty token ends the list; any other non-string token is a malformed page, never the end.
+        if (nextPageToken === undefined || nextPageToken === '') return [...models.values()]
+        if (typeof nextPageToken !== 'string') throw new GenerationResponseError('google')
         pageToken = nextPageToken
       }
       // The cap was reached with a next page still named: the list is not complete, so it is not returned.

@@ -8,7 +8,7 @@ The default transport reads `GET https://generativelanguage.googleapis.com/v1bet
 
 ## Paging and the cap
 
-Pages are read in order until a page has no `nextPageToken` (absent or empty). At most 20 pages are read. When the 20th page still names a next page, `listModels()` rejects with `ModelListTruncatedError` (`code: 'model_list_truncated'`, `retryable: false`, `pagesRead: 20`, `provider: 'google'`), exported from `@openprim/ai` with the structural guard `isModelListTruncatedError`. The models already read are discarded. The host keeps its previous list and may try again later.
+Pages are read in order until a page has no `nextPageToken`: the field is absent or the empty string. A `nextPageToken` that is present but not a string (a number, `null`, a Boolean, an object or an array) is a malformed page and rejects with `GenerationResponseError`; it never ends the list. At most 20 pages are read. When the 20th page still names a next page, `listModels()` rejects with `ModelListTruncatedError` (`code: 'model_list_truncated'`, `retryable: false`, `pagesRead: 20`, `provider: 'google'`), exported from `@openprim/ai` with the structural guard `isModelListTruncatedError`. The models already read are discarded. The host keeps its previous list and may try again later.
 
 ## Result
 
@@ -25,7 +25,7 @@ Every rejection is typed and carries the fixed message `Google generation reques
 | Any other HTTP 429 | `RateLimitError` |
 | HTTP 5xx, or a network failure | `TransientError` |
 | Any other non-success status, such as 400 or 404 | `FatalError` |
-| A page that is not a JSON object, has a non-array `models`, or exceeds the body bound | `GenerationResponseError` |
+| A page that is not a JSON object, has a non-array `models`, has a present non-string `nextPageToken`, or exceeds the body bound | `GenerationResponseError` |
 | The page cap reached with a next page named | `ModelListTruncatedError` |
 | An injected client without `models.list` | `GenerationControlError('unsupported_capability')` |
 
