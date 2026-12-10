@@ -38,6 +38,13 @@ export interface TranslateTextsArgs {
   /** Per-attempt timeout (executeWithFallback's; default 30 s). */
   timeoutMs?: number
   maxTokens?: number
+  /**
+   * Optional host instructions for the model (the site's domain, its terms, its tone), sent as a system message before the
+   * translation prompt. The prompt's own rules (the fields come back as one JSON object with the same keys) stay in the user
+   * message, sent last, and win over anything here. Blank or omitted: no system message. Trimmed; at most
+   * 8,000 characters, or translateTexts rejects with a RangeError before any request.
+   */
+  instructions?: string
 }
 
 export interface TranslateTextsResult {

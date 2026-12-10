@@ -101,6 +101,9 @@ function extractJson(content: string): string {
   return content.trim()
 }
 
+/** Maximum allowed length (chars) for translateTexts' host instructions. */
+const MAX_TRANSLATION_INSTRUCTIONS_LENGTH = 8_000
+
 /** Maximum allowed length (chars) for a single translated field value. */
 const MAX_TRANSLATION_FIELD_LENGTH = 50_000
 
@@ -314,9 +317,14 @@ export async function translateEntity(
  * `fallbackChain` (host-resolved, bound to the host's credentials; never the compatibility defaults), with the same prompt and
  * parsing as translateEntity. Empty fields are not sent and come back as ''. Errors are not swallowed: the chain's AIError
  * (or AllModelsFailedError with its lastError), GenerationResponseError when the answer is not the fields' JSON, and
- * NoAdaptersConfiguredError for an empty chain.
+ * NoAdaptersConfiguredError for an empty chain. Host `instructions`, when given, go first as a system message; the translation
+ * prompt, with its JSON rules, is the last (user) message, so those rules win.
  */
 export async function translateTexts(args: TranslateTextsArgs): Promise<TranslateTextsResult> {
+  const instructions = args.instructions?.trim() ?? ''
+  if (instructions.length > MAX_TRANSLATION_INSTRUCTIONS_LENGTH) {
+    throw new RangeError(`translation instructions exceed ${MAX_TRANSLATION_INSTRUCTIONS_LENGTH} characters (${instructions.length})`)
+  }
   if (args.fallbackChain.length === 0) throw new NoAdaptersConfiguredError()
   const chain = args.fallbackChain.map((entry) => ({ ...entry }))
   if (args.modelId) chain[0] = { ...chain[0]!, model: args.modelId }
@@ -331,7 +339,10 @@ export async function translateTexts(args: TranslateTextsArgs): Promise<Translat
   const response = await executeWithFallback(
     {
       model,
-      messages: [{ role: 'user', content: buildTranslationPrompt(args.sourceLocale, args.targetLocale, toTranslate) }],
+      messages: [
+        ...(instructions === '' ? [] : [{ role: 'system' as const, content: instructions }]),
+        { role: 'user', content: buildTranslationPrompt(args.sourceLocale, args.targetLocale, toTranslate) },
+      ],
       maxTokens: args.maxTokens ?? 8192,
       temperature: 0,
     },
