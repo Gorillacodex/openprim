@@ -13,6 +13,7 @@ import {
   createFieldBlock,
   getBlockDocument,
   prepareSetBlockDocumentD1,
+  defineFieldBlock,
   previewFieldBlockChange,
   resolveFieldBlocks,
   setBlockDocument,
@@ -137,6 +138,20 @@ describe('native field blocks', () => {
     expect(current.blocks.get(card.key)).toMatchObject({ version: 1 })
     expect(current.blocks.get(card.key)?.template).toBeUndefined()
     await expect(db.transaction((tx) => applyFieldBlockChange(tx, available, apply, {}))).resolves.toMatchObject({ version: 2, ...patch })
+  })
+
+  it('checks a template that nests an unpersisted code block against the code blocks the preview receives', async () => {
+    const { db } = await fixture()
+    await db.transaction((tx) => createFieldBlock(tx, { ...card, supports: { innerBlocks: true } }, context(), { operationId: 'block:card-code' }))
+    const codeBlocks = [defineFieldBlock(hero)]
+    const patch = { template: heroDocument().roots, templateLock: 'all' as const }
+    const change = { key: card.key, expectedVersion: 1, patch, strategy: { kind: 'reject' as const } }
+    await expect(previewFieldBlockChange(db, context(), change)).rejects.toMatchObject({
+      code: 'validation', detail: 'block template references missing definition',
+    })
+    const preview = await previewFieldBlockChange(db, context(), change, { codeBlocks })
+    const apply = { impactToken: preview.token, operationId: 'block:code-template', strategy: change.strategy }
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, context(), apply, { codeBlocks }))).resolves.toMatchObject({ version: 2, ...patch })
   })
 
   it('keeps the D1 document, parent revision and exact replay guarded in one native batch', async () => {
