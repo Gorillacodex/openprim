@@ -4,6 +4,7 @@ import {
   assertUsageBoundary,
   GenerationControlError,
   GenerationResponseError,
+  ModelListTruncatedError,
   type AIGenerationResponse,
   type AIResponse,
   FatalError,
@@ -19,7 +20,7 @@ import {
 
 export type GoogleGenAIClient = {
   models: {
-    /** One page of the models endpoint (`models.list`); optional for injected clients, which then list no models. */
+    /** One page of the models endpoint (`models.list`). Optional for injected clients; without it listModels() rejects with unsupported_capability. */
     list?(params: { pageSize?: number; pageToken?: string }): Promise<unknown>
     generateContent(params: {
       model: string
@@ -488,8 +489,10 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
   /**
    * The models this key may use for text generation (`models.list`, every page, those whose supportedGenerationMethods
    * include generateContent), by id without the `models/` prefix, labelled with their display name. Errors are typed as
-   * for generation (AuthError for a refused key, QuotaExhaustedError, RateLimitError, TransientError); a malformed page is a
-   * GenerationResponseError. An injected client without `models.list` lists nothing it can't: unsupported_capability.
+   * for generation (AuthError for a refused or malformed key, QuotaExhaustedError, RateLimitError, TransientError for 5xx or
+   * network failures, FatalError for other refusals); a malformed page is a GenerationResponseError. At most MAX_MODEL_PAGES
+   * pages are read: when the last still names a next page, ModelListTruncatedError, never a partial list. An injected client
+   * without `models.list` rejects with GenerationControlError('unsupported_capability').
    */
   async function listModels(): Promise<ModelOption[]> {
     try {
@@ -510,9 +513,10 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
         if (typeof nextPageToken !== 'string' || nextPageToken === '') return [...models.values()]
         pageToken = nextPageToken
       }
-      return [...models.values()]
+      // The cap was reached with a next page still named: the list is not complete, so it is not returned.
+      throw new ModelListTruncatedError(MAX_MODEL_PAGES, 'google')
     } catch (err) {
-      if (err instanceof GenerationControlError || err instanceof GenerationResponseError) throw err
+      if (err instanceof GenerationControlError || err instanceof GenerationResponseError || err instanceof ModelListTruncatedError) throw err
       if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
       if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google')
       if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google')

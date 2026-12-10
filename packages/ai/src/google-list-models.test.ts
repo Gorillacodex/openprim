@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeGoogleAdapter, type GoogleGenAIClient } from './google.js'
-import { AuthError, GenerationControlError, GenerationResponseError, QuotaExhaustedError, RateLimitError, TransientError } from './index.js'
+import {
+  AuthError, FatalError, GenerationControlError, GenerationResponseError, isModelListTruncatedError, ModelListTruncatedError,
+  QuotaExhaustedError, RateLimitError, TransientError,
+} from './index.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -48,11 +51,43 @@ describe('google adapter listModels', () => {
     ])
   })
 
-  it('stops after a bounded number of pages', async () => {
-    const fetch = vi.fn(async () => Response.json({ models: [], nextPageToken: 'again' }))
+  it('rejects with ModelListTruncatedError, never a partial list, when page 20 still names a next page', async () => {
+    const fetch = vi.fn(async () => Response.json({ models: [model('fixture-text', ['generateContent'])], nextPageToken: 'again' }))
     vi.stubGlobal('fetch', fetch)
-    expect(await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).toEqual([])
+    const failure = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels().catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(ModelListTruncatedError)
+    expect(failure).toMatchObject({ name: 'ModelListTruncatedError', code: 'model_list_truncated', retryable: false, provider: 'google', pagesRead: 20 })
+    expect(isModelListTruncatedError(failure)).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(20)
+  })
+
+  it('returns the list when the last page within the cap has no next page', async () => {
+    let page = 0
+    const fetch = vi.fn(async () => {
+      page++
+      return Response.json({ models: [model('fixture-' + page, ['generateContent'])], ...(page < 20 ? { nextPageToken: 'p' + page } : {}) })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()
+    expect(fetch).toHaveBeenCalledTimes(20)
+    expect(models.map((option) => option.id)).toEqual(Array.from({ length: 20 }, (_, index) => 'fixture-' + (index + 1)))
+  })
+
+  it('an injected client that keeps naming a next page is truncated the same way', async () => {
+    const list = vi.fn(async () => ({ models: [], nextPageToken: 'again' }))
+    const client: GoogleGenAIClient = { models: { list, generateContent: vi.fn() } }
+    await expect(makeGoogleAdapter({ apiKey: 'k', createClient: () => client }).listModels()).rejects.toBeInstanceOf(ModelListTruncatedError)
+    expect(list).toHaveBeenCalledTimes(20)
+  })
+
+  it('the structural guard accepts only the truncation shape', () => {
+    expect(isModelListTruncatedError(new ModelListTruncatedError(20, 'google'))).toBe(true)
+    expect(isModelListTruncatedError({ name: 'ModelListTruncatedError', code: 'model_list_truncated', retryable: false, pagesRead: 20 })).toBe(true)
+    for (const value of [null, undefined, 'ModelListTruncatedError', new GenerationResponseError('google'),
+      { name: 'ModelListTruncatedError', code: 'other', retryable: false, pagesRead: 20 },
+      { name: 'ModelListTruncatedError', code: 'model_list_truncated', retryable: true, pagesRead: 20 }]) {
+      expect(isModelListTruncatedError(value)).toBe(false)
+    }
   })
 
   it.each([
@@ -61,6 +96,8 @@ describe('google adapter listModels', () => {
     [429, { error: { status: 'RESOURCE_EXHAUSTED' } }, QuotaExhaustedError],
     [429, {}, RateLimitError],
     [503, {}, TransientError],
+    [400, {}, FatalError],
+    [404, {}, FatalError],
   ] as const)('types a %s answer, with no provider text in the message', async (status, body, Type) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...body, error: { message: 'provider says secret-detail', ...('error' in body ? body.error : {}) } }, { status })))
     const failure = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels().catch((error: unknown) => error)
