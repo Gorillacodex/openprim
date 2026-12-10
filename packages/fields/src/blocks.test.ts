@@ -13,6 +13,7 @@ import {
   createFieldBlock,
   getBlockDocument,
   prepareSetBlockDocumentD1,
+  defineFieldBlock,
   previewFieldBlockChange,
   resolveFieldBlocks,
   setBlockDocument,
@@ -45,14 +46,14 @@ function context(): FieldsContext {
   const authorization: FieldsAuthorization = Object.freeze({ assert: () => undefined, assertDefinitionMigration: () => ({ policyVersion: 'policy-1' }) })
   return Object.freeze({ principal, authorization })
 }
-async function fixture() {
+async function fixture(definition = group) {
   const harness = await makePgHarness(); teardown = harness.teardown
   for (const statement of fieldsMigrationSql().split(';').map((item) => item.trim()).filter(Boolean)) await harness.db.execute(sql.raw(statement))
   for (const statement of fieldsRecursiveEavForwardMigrationSql('postgres')) await harness.db.execute(sql.raw(statement))
   for (const statement of fieldsRuntimeMigrationSql('postgres')) await harness.db.execute(sql.raw(statement))
-  const hash = await canonicalFieldGroupHash(group), now = new Date('2026-08-22T00:00:00.000Z').toISOString()
-  await harness.db.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at) VALUES (${group.key},'db',1,true,1,${hash},${JSON.stringify(group)},${now},${now})`)
-  await harness.db.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at) VALUES (${group.key},1,${hash},${JSON.stringify(group)},'db',${now})`)
+  const hash = await canonicalFieldGroupHash(definition), now = new Date('2026-08-22T00:00:00.000Z').toISOString()
+  await harness.db.execute(sql`INSERT INTO field_group_definitions (key,origin,version,active,current_revision,canonical_hash,definition,created_at,updated_at) VALUES (${definition.key},'db',1,true,1,${hash},${JSON.stringify(definition)},${now},${now})`)
+  await harness.db.execute(sql`INSERT INTO field_definition_versions (group_key,revision,canonical_hash,definition,origin,created_at) VALUES (${definition.key},1,${hash},${JSON.stringify(definition)},'db',${now})`)
   return harness
 }
 function heroDocument(type = 'hero'): BlockDocument {
@@ -98,6 +99,59 @@ describe('native field blocks', () => {
     const replay = await db.transaction((tx) => setBlockDocument(tx, ref, validated, { expectedVersion: EMPTY_BLOCK_DOCUMENT_VERSION, operationId: 'block:set', expectedTransactionIdentity: getTransactionIdentity(tx), parentRevisionId: 'content-revision-1' }, registry, context()))
     expect(replay).toEqual(first)
     expect((await getBlockDocument(db, ref, context()))?.document).toEqual(heroDocument())
+  })
+
+  it('validates nested Block media against trusted metadata for the exact reference', async () => {
+    const { db } = await fixture({ ...group, fields: [{
+      key: 'artwork', name: 'artwork', label: 'Artwork', type: 'group', settings: { fields: [{
+        key: 'photo', name: 'photo', label: 'Photo', type: 'image',
+        settings: { return: 'ref', mimeTypes: ['image/png'], maxBytes: 500, minWidth: 40 },
+      }] },
+    }] })
+    await db.transaction((tx) => createFieldBlock(tx, hero, context(), { operationId: 'block:media' }))
+    const registry = await resolveFieldBlocks(db)
+    const photo = { id: 'media-1', kind: 'image' }
+    const fieldGroups = [{ groupKey: group.key, definitionRevision: 1, values: { artwork: { photo } } }]
+    const document: BlockDocument = { version: 1, roots: [{ kind: 'inline', id: 'node-1', type: hero.key, blockDefinitionRevision: 1, fieldGroups }] }
+    const validate = (ctx: FieldsContext) => validateBlockDocument(document, registry, noReusable, ctx, {
+      maxBytes: 100_000, maxNodes: 100, maxDepth: 8, maxChildren: 20, maxAttributeBytes: 10_000,
+    })
+    await expect(validate(context())).rejects.toMatchObject({ field: 'mediaMetadata' })
+    await expect(validate({ ...context(), mediaMetadata: { resolve: async () => undefined } })).rejects.toMatchObject({ field: 'mediaMetadata' })
+    const metadata = { mimeType: 'image/png', bytes: 400, width: 60, height: 30 }
+    await expect(validate({ ...context(), mediaMetadata: {
+      resolve: async (ref) => { expect(ref).toEqual(photo); return metadata },
+    } })).resolves.toMatchObject({ roots: [{ fieldGroups }] })
+    await expect(validate({ ...context(), mediaMetadata: {
+      resolve: async () => ({ ...metadata, width: 39 }),
+    } })).rejects.toMatchObject({ field: 'value' })
+
+    await db.transaction((tx) => createFieldBlock(tx, { ...card, supports: { innerBlocks: true } }, context(), { operationId: 'block:card' }))
+    const patch = { template: document.roots, templateLock: 'all' as const }
+    const change = { key: card.key, expectedVersion: 1, patch, strategy: { kind: 'reject' as const } }
+    await expect(previewFieldBlockChange(db, context(), change)).rejects.toMatchObject({ field: 'mediaMetadata' })
+    const available = { ...context(), mediaMetadata: { resolve: async () => metadata } }
+    const preview = await previewFieldBlockChange(db, available, change)
+    const apply = { impactToken: preview.token, operationId: 'block:template-media', strategy: change.strategy }
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, context(), apply, {}))).rejects.toMatchObject({ field: 'mediaMetadata' })
+    const current = await resolveFieldBlocks(db)
+    expect(current.blocks.get(card.key)).toMatchObject({ version: 1 })
+    expect(current.blocks.get(card.key)?.template).toBeUndefined()
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, available, apply, {}))).resolves.toMatchObject({ version: 2, ...patch })
+  })
+
+  it('checks a template that nests an unpersisted code block against the code blocks the preview receives', async () => {
+    const { db } = await fixture()
+    await db.transaction((tx) => createFieldBlock(tx, { ...card, supports: { innerBlocks: true } }, context(), { operationId: 'block:card-code' }))
+    const codeBlocks = [defineFieldBlock(hero)]
+    const patch = { template: heroDocument().roots, templateLock: 'all' as const }
+    const change = { key: card.key, expectedVersion: 1, patch, strategy: { kind: 'reject' as const } }
+    await expect(previewFieldBlockChange(db, context(), change)).rejects.toMatchObject({
+      code: 'validation', detail: 'block template references missing definition',
+    })
+    const preview = await previewFieldBlockChange(db, context(), change, { codeBlocks })
+    const apply = { impactToken: preview.token, operationId: 'block:code-template', strategy: change.strategy }
+    await expect(db.transaction((tx) => applyFieldBlockChange(tx, context(), apply, { codeBlocks }))).resolves.toMatchObject({ version: 2, ...patch })
   })
 
   it('keeps the D1 document, parent revision and exact replay guarded in one native batch', async () => {

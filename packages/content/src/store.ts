@@ -1,7 +1,7 @@
 import * as drizzle from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as db from "@openprim/db";
-import type { Querier, TransactionIdentity } from "@openprim/db";
+import type { Dialect, Querier, TransactionIdentity } from "@openprim/db";
 import {
   contentEntries,
   type ContentSchema,
@@ -606,23 +606,39 @@ export async function schedule(
   return row!;
 }
 
+function scheduledPromotionWhere(now: Date, dialect: Dialect, eligible?: SQLWrapper): SQL {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+    throw new ContentValidationError("now", "must be a valid Date");
+  }
+  const due = dialect === "sqlite"
+    ? drizzle.sql`julianday(${contentEntries.publishedAt}) <= julianday(${now.toISOString()})`
+    : drizzle.lte(contentEntries.publishedAt, now);
+  return drizzle.sql`${drizzle.eq(contentEntries.status, "scheduled")} AND ${due}
+    ${eligible ? drizzle.sql`AND (${eligible})` : drizzle.sql.empty()}`;
+}
+
+/** Build the due promotion write for a host transaction or D1 batch. The host owns eligibility. */
+export function scheduledPromotionStatement(now: Date, dialect: Dialect, eligible: SQLWrapper): SQL {
+  if (dialect !== "postgres" && dialect !== "sqlite") {
+    throw new ContentValidationError("dialect", "must be postgres or sqlite");
+  }
+  if (typeof (eligible as Partial<SQLWrapper> | null | undefined)?.getSQL !== "function") {
+    throw new ContentValidationError("eligible", "must be a host SQL predicate");
+  }
+  const where = scheduledPromotionWhere(now, dialect, eligible);
+  return drizzle.sql`UPDATE ${contentEntries} SET status = 'published', updated_at = ${now.toISOString()}
+    WHERE ${where} RETURNING id, slug, type`;
+}
+
 /** System cron runner — promotes due scheduled entries to published. No actor; authz gated at schedule() time. */
 export async function promoteScheduled(
   db: Querier<ContentSchema>,
   now: Date = new Date()
 ): Promise<EntityRef[]> {
-  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
-    throw new ContentValidationError("now", "must be a valid Date");
-  }
   const rows = await db
     .update(contentEntries)
     .set({ status: "published", updatedAt: now })
-    .where(
-      drizzle.and(
-        drizzle.eq(contentEntries.status, "scheduled"),
-        drizzle.lte(contentEntries.publishedAt, now)
-      )
-    )
+    .where(scheduledPromotionWhere(now, "postgres"))
     .returning(REF_COLS);
   return rows;
 }

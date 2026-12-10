@@ -11,6 +11,7 @@ describe('@openprim/content public barrel', () => {
       'publish',
       'schedule',
       'promoteScheduled',
+      'scheduledPromotionStatement',
       'unpublish',
       'trash',
       'restore',

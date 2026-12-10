@@ -97,6 +97,116 @@ describe('complete Options Page backup projection', () => {
 })
 
 describe('native fields export',()=>{
+  async function insertValues(db: FieldsReader, definition: FieldGroup, values: FieldValueMap, ref: EntityRef,
+    cloneFields: FieldGroup['fields'] = []) {
+    const ids = new Map<string, string>()
+    const nodes = encodeFieldValueNodes(definition, values, {
+      ...ref, definitionRevision: 1, cloneResolver: { resolve: () => cloneFields },
+      nodeIdForPath(path) {
+        const id = ids.get(path) ?? crypto.randomUUID()
+        ids.set(path, id)
+        return id
+      },
+    })
+    for (const node of nodes) {
+      await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+        field_key, path, parent_node_id, node_kind, ordinal, is_null, value_text, created_at, updated_at)
+        VALUES (${node.nodeId}, ${ref.entityType}, ${ref.entityId}, ${node.groupKey}, ${node.definitionRevision},
+          ${node.fieldKey}, ${node.path}, ${node.parentNodeId}, ${node.nodeKind}, ${node.ordinal},
+          ${node.isNull}, ${node.valueText}, ${fixed}, ${fixed})`)
+    }
+  }
+  async function cloneSourceWithOwnValues(dialect: 'd1' | 'postgres') {
+    const db = await backupFixture(dialect)
+    const title = group.fields[0]!
+    const source: FieldGroup = { ...group, key: 'clone_source', fields: [title] }
+    const canonicalHash = await canonicalFieldGroupHash(source)
+    const cloned: FieldGroup = { ...group, fields: [{ key: 'copied', name: 'copied', label: 'Copied', type: 'clone',
+      settings: { sourceGroupKeys: [`clone_source@sha256:${canonicalHash}`] } }] }
+    await insertGroup(db, source)
+    await insertGroup(db, cloned)
+    const ref = { entityType: 'content', entityId: 'entry-1' }
+    await insertValues(db, cloned, { copied: { title: 'Cloned value' } }, ref, source.fields)
+    await insertValues(db, source, { title: 'Own value' }, ref)
+    return { db, ref, cloned }
+  }
+  const manifestBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+  const versionIds = (manifest: Awaited<ReturnType<typeof exportFields>>) =>
+    manifest.definitions.versions.map(version => `${version.groupKey}@${version.revision}`)
+
+  it.each(['d1', 'postgres'] as const)('lists a clone source version once when the entity also has its own values pinned to it on %s', async dialect => {
+    const { db, ref, cloned } = await cloneSourceWithOwnValues(dialect)
+    const read = dialect === 'd1' ? exportFieldsD1 : exportFields
+    const manifest = await read(db, { groups: ['profile'], entities: [ref] }, context())
+    expect(manifest.definitions.groups).toEqual([cloned])
+    expect(versionIds(manifest)).toEqual(['clone_source@1', 'profile@1'])
+    expect(manifest.entities?.[0]).toMatchObject({
+      definitionVersions: { clone_source: 1, profile: 1 },
+      values: { clone_source: { title: 'Own value' }, profile: { copied: { title: 'Cloned value' } } },
+    })
+    await expect(parseFieldsImport(manifestBytes(manifest), limits, createFieldTypeRegistry())).resolves.toMatchObject({ manifest })
+  })
+
+  it.each(['d1', 'postgres'] as const)('lists a deleted clone source group version once when entity values keep it on %s', async dialect => {
+    const { db, ref, cloned } = await cloneSourceWithOwnValues(dialect)
+    await db.execute(sql`DELETE FROM field_group_definitions WHERE key = 'clone_source'`)
+    const read = dialect === 'd1' ? exportFieldsD1 : exportFields
+    const manifest = await read(db, { entities: [ref] }, context())
+    expect(manifest.definitions.groups).toEqual([cloned])
+    expect(versionIds(manifest)).toEqual(['clone_source@1', 'profile@1'])
+    expect(manifest.entities?.[0]?.values).toEqual({ clone_source: { title: 'Own value' }, profile: { copied: { title: 'Cloned value' } } })
+    await expect(parseFieldsImport(manifestBytes(manifest), limits, createFieldTypeRegistry())).resolves.toMatchObject({ manifest })
+  })
+
+  it.each(['d1', 'postgres'] as const)('exports a selected clone and its immutable source while redacting nested credentials on %s', async dialect => {
+    const db = await backupFixture(dialect)
+    const source: FieldGroup = { ...group, key: 'clone_source' }
+    const canonicalHash = await canonicalFieldGroupHash(source)
+    const cloned: FieldGroup = { ...group, fields: [{ key: 'copied', name: 'copied', label: 'Copied', type: 'clone',
+      settings: { sourceGroupKeys: [`clone_source@sha256:${canonicalHash}`] } }] }
+    await insertGroup(db, source)
+    await insertGroup(db, cloned)
+    const ref = { entityType: 'content', entityId: 'entry-1' }
+    const ids = new Map<string, string>()
+    const nodes = encodeFieldValueNodes(cloned, { copied: { title: 'Cloned value', secret: 'private-test-value' } }, {
+      ...ref, definitionRevision: 1, cloneResolver: { resolve: () => source.fields },
+      nodeIdForPath(path) {
+        const id = ids.get(path) ?? crypto.randomUUID()
+        ids.set(path, id)
+        return id
+      },
+    })
+    for (const node of nodes) {
+      await db.execute(sql`INSERT INTO field_value_nodes (node_id, entity_type, entity_id, group_key, definition_revision,
+        field_key, path, parent_node_id, node_kind, ordinal, is_null, value_text, created_at, updated_at)
+        VALUES (${node.nodeId}, ${ref.entityType}, ${ref.entityId}, ${node.groupKey}, ${node.definitionRevision},
+          ${node.fieldKey}, ${node.path}, ${node.parentNodeId}, ${node.nodeKind}, ${node.ordinal},
+          ${node.isNull}, ${node.valueText}, ${fixed}, ${fixed})`)
+    }
+    const read = dialect === 'd1' ? exportFieldsD1 : exportFields
+    const selection = { groups: ['profile'], entities: [ref] }
+    const manifest = await read(db, selection, context())
+    expect(manifest.definitions.groups).toEqual([cloned])
+    expect(manifest.definitions.versions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ groupKey: source.key, canonicalHash, definition: source }),
+    ]))
+    expect(manifest.entities?.[0]?.values).toEqual({ profile: { copied: { title: 'Cloned value' } } })
+    expect(manifest.omissions).toEqual([{ sourceRef: ref, fieldPath: ['profile', 'copied', 'secret'], reason: 'sensitive' }])
+    expect(JSON.stringify(manifest)).not.toContain('private-test-value')
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    await expect(parseFieldsImport(bytes(manifest), limits, createFieldTypeRegistry())).resolves.toMatchObject({ manifest })
+    const prohibited = { ...manifest, entities: [{ sourceRef: ref, definitionVersions: { profile: 1 },
+      values: { profile: { copied: { title: 'Cloned value', secret: 'refuse-this-input' } } } }] }
+    await expect(parseFieldsImport(bytes(prohibited), limits, createFieldTypeRegistry())).rejects.toMatchObject({ code: 'validation' })
+
+    const denied = { ...context(), authorization: { ...context().authorization as FieldsAuthorization,
+      assert(_actor: FieldsPrincipal, action: FieldsAction, target: EntityRef) {
+        if (action === 'manageDefinitions' && target.entityId === source.key) throw new Error('denied')
+      },
+    } }
+    await expect(read(db, selection, denied)).rejects.toMatchObject({ code: 'access-denied' })
+  })
+
   it('exports published definitions and values, omits sensitive/inaccessible data, and round-trips through the import parser',async()=>{
     const {db}=await fixture();await insertGroup(db,group);await insertNodes(db)
     await db.execute(sql`INSERT INTO fields_import_journal (import_id,host_session_id,manifest_hash,plan_hash,state,version,next_section,next_offset,payload,created_at,updated_at) VALUES (${crypto.randomUUID()},'hidden-session',${'a'.repeat(64)},${'b'.repeat(64)},'staged',1,NULL,0,${JSON.stringify({plan:{}})},NOW(),NOW())`)

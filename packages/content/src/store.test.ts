@@ -21,6 +21,7 @@ import {
   setVisibility,
   unpublish,
   promoteScheduled,
+  scheduledPromotionStatement,
   trash,
   restore,
   ContentConflictError,
@@ -199,6 +200,31 @@ describe('content store', () => {
     expect((await getById(d, trashed.id, editor))?.status).toBe('trashed')
 
     expect(await promoteScheduled(d, now)).toEqual([])
+  })
+
+  it('runs a scoped scheduled promotion with the due and eligibility predicates in the same write', async () => {
+    const now = new Date('2026-06-19T12:00:00.000Z')
+    const past = new Date('2026-06-19T11:00:00.000Z')
+    const future = new Date('2026-06-19T13:00:00.000Z')
+    const fixture = async (slug: string, at: Date) => {
+      const entry = await put(d, { slug, type: 'post', title: slug, body: '' }, editor)
+      await d.execute(sql`UPDATE content_entries SET status = 'scheduled', published_at = ${at} WHERE id = ${entry.id}`)
+      return entry.id
+    }
+    const allowed = await fixture('allowed-due', past)
+    const denied = await fixture('denied-due', past)
+    const stillFuture = await fixture('allowed-future', future)
+    const eligible = sql`slug LIKE 'allowed-%'`
+    const statement = scheduledPromotionStatement(now, 'postgres', eligible)
+    expect(() => scheduledPromotionStatement(new Date(NaN), 'postgres', eligible)).toThrow(ContentValidationError)
+    for (const missing of [undefined, null, {}, "slug LIKE 'allowed-%'"]) {
+      expect(() => scheduledPromotionStatement(now, 'postgres', missing as never)).toThrow(ContentValidationError)
+    }
+    await d.execute(statement)
+    const published = await getById(d, allowed, editor)
+    expect(published).toMatchObject({ status: 'published', publishedAt: past, updatedAt: now })
+    expect((await getById(d, denied, editor))?.status).toBe('scheduled')
+    expect((await getById(d, stillFuture, editor))?.status).toBe('scheduled')
   })
 
   it('promoteScheduled rejects an invalid now with ContentValidationError', async () => {

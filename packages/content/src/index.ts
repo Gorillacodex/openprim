@@ -6,6 +6,7 @@ export {
   publish,
   schedule,
   promoteScheduled,
+  scheduledPromotionStatement,
   unpublish,
   trash,
   restore,
