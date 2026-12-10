@@ -107,15 +107,17 @@ const MAX_TRANSLATION_FIELD_LENGTH = 50_000
 function parseTranslationResponse(
   content: string,
   fieldKeys: readonly string[],
-): Record<string, string> {
+): Map<string, string> {
   const parsed = JSON.parse(extractJson(content)) as unknown
   if (typeof parsed !== 'object' || parsed === null) {
     throw new Error('translation response is not a JSON object')
   }
   const record = parsed as Record<string, unknown>
-  const out: Record<string, string> = {}
+  // Own properties only, kept in a Map: a field key such as __proto__ or constructor is data, never an inherited member
+  // or a prototype assignment.
+  const out = new Map<string, string>()
   for (const fieldKey of fieldKeys) {
-    const value = record[fieldKey]
+    const value = Object.hasOwn(record, fieldKey) ? record[fieldKey] : undefined
     if (typeof value !== 'string') {
       throw new Error(`missing or invalid translation for field '${fieldKey}'`)
     }
@@ -127,7 +129,7 @@ function parseTranslationResponse(
         `translation for field '${fieldKey}' exceeds maximum length (${value.length} chars)`,
       )
     }
-    out[fieldKey] = value
+    out.set(fieldKey, value)
   }
   return out
 }
@@ -158,7 +160,7 @@ export async function translateEntity(
 
   const fieldHashes = new Map<string, string>()
   for (const fieldKey of args.fields) {
-    if (fieldKey in sourceFields) {
+    if (Object.hasOwn(sourceFields, fieldKey)) {
       fieldHashes.set(fieldKey, await hashSource(sourceFields[fieldKey]!))
     }
   }
@@ -180,7 +182,7 @@ export async function translateEntity(
     }
 
     for (const fieldKey of args.fields) {
-      if (!(fieldKey in sourceFields)) {
+      if (!Object.hasOwn(sourceFields, fieldKey)) {
         fieldOutcomes.push({ fieldKey, outcome: 'SKIPPED' })
         continue
       }
@@ -238,7 +240,7 @@ export async function translateEntity(
       toTranslate.map((f) => ({ fieldKey: f.fieldKey, value: f.value })),
     )
 
-    let translated: Record<string, string>
+    let translated: Map<string, string>
     let successfulModelId: string | null = null
     try {
       const response = await executeWithFallback(
@@ -281,7 +283,7 @@ export async function translateEntity(
           entityId: args.entityId,
           fieldKey: item.fieldKey,
           locale: targetLocale,
-          value: translated[item.fieldKey]!,
+          value: translated.get(item.fieldKey)!,
           sourceHash: item.sourceHash,
           modelId: successfulModelId,
           manualOverride: false,
@@ -321,8 +323,10 @@ export async function translateTexts(args: TranslateTextsArgs): Promise<Translat
   if (!model) throw new NoAdaptersConfiguredError()
   const entries = Object.entries(args.fields)
   const toTranslate = entries.filter(([, value]) => value.trim() !== '').map(([fieldKey, value]) => ({ fieldKey, value }))
-  const fields: Record<string, string> = Object.fromEntries(entries.map(([fieldKey]) => [fieldKey, '']))
-  if (toTranslate.length === 0) return { fields, model, provider: chain[0]!.adapter.provider }
+  // Object.fromEntries defines own data properties, so a key such as __proto__ is kept like any other.
+  if (toTranslate.length === 0) {
+    return { fields: Object.fromEntries(entries.map(([fieldKey]) => [fieldKey, ''])), model, provider: chain[0]!.adapter.provider }
+  }
   const response = await executeWithFallback(
     {
       model,
@@ -333,11 +337,12 @@ export async function translateTexts(args: TranslateTextsArgs): Promise<Translat
     chain,
     args.timeoutMs === undefined ? undefined : { timeoutMs: args.timeoutMs },
   )
-  let translated: Record<string, string>
+  let translated: Map<string, string>
   try {
     translated = parseTranslationResponse(response.content, toTranslate.map((f) => f.fieldKey))
   } catch {
     throw new GenerationResponseError(response.provider)
   }
-  return { fields: { ...fields, ...translated }, model: response.model, provider: response.provider }
+  const fields = Object.fromEntries(entries.map(([fieldKey]) => [fieldKey, translated.get(fieldKey) ?? '']))
+  return { fields, model: response.model, provider: response.provider }
 }

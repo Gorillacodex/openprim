@@ -19,8 +19,7 @@ function adapter(content?: (req: AIRequest) => string): AIAdapter & { requests: 
     async call(req) {
       requests.push(req)
       const text = String(req.messages[0]!.content)
-      const out: Record<string, string> = {}
-      for (const match of text.matchAll(/^- (\w+): (.*)$/gm)) out[match[1]!] = '[en] ' + match[2]
+      const out = Object.fromEntries([...text.matchAll(/^- (\w+): (.*)$/gm)].map((match) => [match[1]!, '[en] ' + match[2]]))
       return { content: content ? content(req) : JSON.stringify(out), model: req.model, provider: 'fixture', usage: { promptTokens: 1, completionTokens: 1 } }
     },
   }
@@ -81,6 +80,42 @@ describe('translateTexts', () => {
   it('an answer that is not the fields as JSON is an invalid response', async () => {
     for (const content of ['not json', JSON.stringify({ other: 'x' }), JSON.stringify({ a: '' })]) {
       await expect(translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { a: 'x' }, fallbackChain: [{ adapter: adapter(() => content), model: 'm' }] }))
+        .rejects.toBeInstanceOf(GenerationResponseError)
+    }
+  })
+
+  it('keeps the translation of field keys that name Object.prototype members', async () => {
+    const keys = ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty']
+    const fields = Object.fromEntries(keys.map((key) => [key, 'מקור ' + key]))
+    const result = await translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields, fallbackChain: [{ adapter: adapter(), model: 'm' }] })
+    for (const key of keys) {
+      expect(Object.hasOwn(result.fields, key)).toBe(true)
+      expect(result.fields[key]).toBe('[en] מקור ' + key)
+    }
+    expect(Object.keys(result.fields)).toEqual(keys)
+    expect(Object.getPrototypeOf(result.fields)).toBe(Object.prototype)
+  })
+
+  it('keeps those keys as empty placeholders when their text is empty, with or without a request', async () => {
+    const empty = Object.fromEntries(['__proto__', 'constructor', 'prototype'].map((key) => [key, '']))
+    const fixture = adapter()
+    const none = await translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: empty, fallbackChain: [{ adapter: fixture, model: 'm' }] })
+    expect(fixture.requests).toHaveLength(0)
+    const mixed = await translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { ...empty, title: 'כותרת' }, fallbackChain: [{ adapter: fixture, model: 'm' }] })
+    for (const result of [none, mixed]) {
+      for (const key of ['__proto__', 'constructor', 'prototype']) {
+        expect(Object.hasOwn(result.fields, key)).toBe(true)
+        expect(result.fields[key]).toBe('')
+      }
+    }
+    expect(mixed.fields.title).toBe('[en] כותרת')
+    expect(Object.getPrototypeOf(mixed.fields)).toBe(Object.prototype)
+  })
+
+  it('an answer that lacks a key that names an inherited member is an invalid response', async () => {
+    for (const key of ['constructor', 'toString', '__proto__']) {
+      const fields = Object.fromEntries([[key, 'x']])
+      await expect(translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields, fallbackChain: [{ adapter: adapter(() => '{}'), model: 'm' }] }))
         .rejects.toBeInstanceOf(GenerationResponseError)
     }
   })
