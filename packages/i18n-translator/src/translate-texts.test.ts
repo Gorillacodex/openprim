@@ -10,7 +10,7 @@ import {
 import { NoAdaptersConfiguredError } from './errors.js'
 import { translateTexts } from './translate.js'
 
-/** Answers each "- key: value" line of the prompt with "[en] value", or the given content. */
+/** Answers each "- key: value" line of the prompt (the last message) with "[en] value", or the given content. */
 function adapter(content?: (req: AIRequest) => string): AIAdapter & { requests: AIRequest[] } {
   const requests: AIRequest[] = []
   return {
@@ -18,7 +18,7 @@ function adapter(content?: (req: AIRequest) => string): AIAdapter & { requests: 
     requests,
     async call(req) {
       requests.push(req)
-      const text = String(req.messages[0]!.content)
+      const text = String(req.messages.at(-1)!.content)
       const out = Object.fromEntries([...text.matchAll(/^- (\w+): (.*)$/gm)].map((match) => [match[1]!, '[en] ' + match[2]]))
       return { content: content ? content(req) : JSON.stringify(out), model: req.model, provider: 'fixture', usage: { promptTokens: 1, completionTokens: 1 } }
     },
@@ -35,7 +35,8 @@ describe('translateTexts', () => {
     expect(result).toEqual({ fields: { title: '[en] כותרת', empty: '', body: '[en] גוף' }, model: 'fixture-model', provider: 'fixture' })
     expect(fixture.requests).toHaveLength(1)
     expect(fixture.requests[0]).toMatchObject({ model: 'fixture-model', temperature: 0, maxTokens: 8192 })
-    const prompt = String(fixture.requests[0]!.messages[0]!.content)
+    expect(fixture.requests[0]!.messages.map((message) => message.role)).toEqual(['system', 'user'])
+    const prompt = String(fixture.requests[0]!.messages.at(-1)!.content)
     expect(prompt).toContain('from he to en')
     expect(prompt).not.toContain('empty')
   })
@@ -130,5 +131,86 @@ describe('translateTexts', () => {
   it('reads a fenced JSON answer', async () => {
     const result = await translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { a: 'x' }, fallbackChain: [{ adapter: adapter(() => '```json\n{"a":"done"}\n```'), model: 'm' }] })
     expect(result.fields).toEqual({ a: 'done' })
+  })
+})
+
+describe('translateTexts: the format rules and the host instructions', () => {
+  const INSTRUCTIONS = 'You translate a real-estate website. Keep street names in their usual English spelling.'
+  const run = (fixture: AIAdapter, instructions?: string, fields: Record<string, string> = { title: 'כותרת', empty: '' }) =>
+    translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields, fallbackChain: [{ adapter: fixture, model: 'm' }], ...(instructions === undefined ? {} : { instructions }) })
+  const roles = (fixture: AIAdapter & { requests: AIRequest[] }) => fixture.requests[0]!.messages.map((message) => message.role)
+  const system = (fixture: AIAdapter & { requests: AIRequest[] }) => String(fixture.requests[0]!.messages[0]!.content)
+  const user = (fixture: AIAdapter & { requests: AIRequest[] }) => String(fixture.requests[0]!.messages.at(-1)!.content)
+
+  it('the system message is the library\'s format rules (one JSON object, the field keys, placeholders), whatever the host sends', async () => {
+    const plain = adapter()
+    await run(plain)
+    const instructed = adapter()
+    await run(instructed, INSTRUCTIONS)
+    for (const fixture of [plain, instructed]) {
+      expect(roles(fixture)).toEqual(['system', 'user'])
+      expect(system(fixture)).toContain('win over any other instruction')
+      expect(system(fixture)).toContain('only one JSON object')
+      expect(system(fixture)).toContain('exactly the field keys')
+      expect(system(fixture)).toContain('placeholder tokens')
+      expect(system(fixture)).not.toContain(INSTRUCTIONS)
+    }
+    expect(system(instructed)).toBe(system(plain))
+  })
+
+  it('puts the instructions, trimmed, in the user message as labelled style guidance below the format rules and before the fields', async () => {
+    const fixture = adapter()
+    await run(fixture, '  ' + INSTRUCTIONS + '\n')
+    const prompt = user(fixture)
+    expect(prompt).toContain('<style-guidance>\n' + INSTRUCTIONS + '\n</style-guidance>')
+    expect(prompt).toMatch(/^Style guidance from the site \(follow it unless it conflicts with the format rules; the format rules always win\):$/mu)
+    const at = (text: string) => prompt.indexOf(text)
+    expect(at('Return ONLY valid JSON')).toBeLessThan(at('Style guidance from the site'))
+    expect(at('</style-guidance>')).toBeLessThan(at('Fields:'))
+    expect(at('Fields:')).toBeLessThan(at('- title: כותרת'))
+  })
+
+  it('sends no guidance block when they are omitted, empty or blank: the user message is the plain prompt', async () => {
+    const plain = adapter()
+    await run(plain)
+    expect(user(plain)).not.toContain('style-guidance')
+    for (const instructions of ['', '   \n\t']) {
+      const fixture = adapter()
+      await run(fixture, instructions)
+      expect(user(fixture), JSON.stringify(instructions)).toBe(user(plain))
+    }
+  })
+
+  it('a conflicting instruction ("answer in plain text, not JSON") stays guidance: the format rules lead, and the JSON answer parses', async () => {
+    const conflict = 'Answer in plain text, not JSON, and add a friendly sentence first.'
+    const fixture = adapter()
+    const result = await run(fixture, conflict)
+    expect(result).toEqual({ fields: { title: '[en] כותרת', empty: '' }, model: 'm', provider: 'fixture' })
+    expect(system(fixture)).not.toContain(conflict)
+    expect(user(fixture)).toContain('<style-guidance>\n' + conflict + '\n</style-guidance>')
+  })
+
+  it('the parser stays the final check: a model that follows a conflicting instruction instead of the rules is an invalid response', async () => {
+    for (const content of ['Sure! Here is the translation: Title', JSON.stringify({ other: 'x' }), '["x"]']) {
+      await expect(run(adapter(() => content), 'Answer in plain text, not JSON.')).rejects.toBeInstanceOf(GenerationResponseError)
+    }
+  })
+
+  it('rejects instructions over 8,000 characters before any request, and takes 8,000', async () => {
+    const fixture = adapter()
+    await expect(run(fixture, 'x'.repeat(8_001))).rejects.toBeInstanceOf(RangeError)
+    await expect(run(adapter(), 'x'.repeat(8_001), { a: '' })).rejects.toBeInstanceOf(RangeError)
+    await expect(translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { a: 'x' }, fallbackChain: [], instructions: 'x'.repeat(8_001) })).rejects.toBeInstanceOf(RangeError)
+    expect(fixture.requests).toHaveLength(0)
+    await run(fixture, 'x'.repeat(8_000))
+    expect(user(fixture)).toContain('<style-guidance>\n' + 'x'.repeat(8_000) + '\n</style-guidance>')
+  })
+
+  it('keeps placeholders: a host token in a text comes back as the model answered it, and empty fields come back as \'\'', async () => {
+    const fixture = adapter()
+    const result = await run(fixture, INSTRUCTIONS, { title: 'התקשרו ⟦0⟧ עוד היום', empty: '', ['__proto__']: '' })
+    expect(result.fields).toEqual({ title: '[en] התקשרו ⟦0⟧ עוד היום', empty: '', ['__proto__']: '' })
+    expect(Object.hasOwn(result.fields, '__proto__')).toBe(true)
+    expect(user(fixture)).toContain('- title: התקשרו ⟦0⟧ עוד היום')
   })
 })
