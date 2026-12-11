@@ -131,8 +131,54 @@ export type AIAdapter = {
   supportsImage?: boolean
 }
 
+/**
+ * Why a provider call failed, in a closed set a host can turn into words for a person: the key is not valid, the key may not
+ * use this API (not enabled, or restricted), billing (prepaid credits used up, billing off), a usage quota used up, too many
+ * requests now, the model is not there, the reply was blocked by the safety filters, empty, cut at the output limit, not the
+ * JSON asked for, or unreadable, no answer within the deadline, the provider unreachable or down, another refusal, or unknown.
+ */
+export type ProviderFailureReason =
+  | 'key_invalid' | 'permission_denied' | 'billing' | 'quota' | 'rate_limit' | 'model_not_found'
+  | 'blocked' | 'empty' | 'truncated' | 'invalid_json' | 'invalid_response'
+  | 'timeout' | 'network' | 'unavailable' | 'bad_request' | 'unknown'
+
+/**
+ * What a provider said about a failure, safe to show a person: the reason, the HTTP status, the provider's status word (Google's
+ * `error.status`, or a finish or block reason), its machine reason (Google's ErrorInfo `reason`) and its own message with
+ * anything key-like removed (redactProviderMessage). Never the request, never the key. A field is absent when not known.
+ */
+export type ProviderFailure = {
+  reason: ProviderFailureReason
+  httpStatus?: number
+  status?: string
+  detailReason?: string
+  providerMessage?: string
+}
+
+/** The most of a provider's message a failure carries. */
+export const MAX_PROVIDER_MESSAGE_CHARS = 300
+
+/**
+ * A provider's message as a failure may carry it: one line, at most MAX_PROVIDER_MESSAGE_CHARS characters, with the key given
+ * removed, and every Google-key-shaped token (`AIza…`), `key=` / `token=` value and long mixed-case token with digits replaced
+ * by `[redacted]` (plain words, however long, stay).
+ */
+export function redactProviderMessage(message: string, apiKey?: string): string {
+  let text = message
+  if (apiKey !== undefined && apiKey.length > 0) text = text.split(apiKey).join('[redacted]')
+  text = text
+    .replace(/AIza[0-9A-Za-z_-]{8,}/g, '[redacted]')
+    .replace(/\b((?:api[_-]?)?key|token|access_token|secret)=[^\s&"'<>]+/gi, '$1=[redacted]')
+    .replace(/[A-Za-z0-9_-]{20,}/g, token => (/[0-9]/.test(token) && /[a-z]/.test(token) && /[A-Z]/.test(token) ? '[redacted]' : token))
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > MAX_PROVIDER_MESSAGE_CHARS ? text.slice(0, MAX_PROVIDER_MESSAGE_CHARS - 1) + '…' : text
+}
+
 export abstract class AIError extends Error {
   abstract readonly retryable: boolean
+  /** Why the call failed, when the adapter could tell (ProviderFailure); absent otherwise. */
+  declare readonly failure?: ProviderFailure | undefined
 }
 
 export class RateLimitError extends AIError {
@@ -143,6 +189,7 @@ export class RateLimitError extends AIError {
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
+    override readonly failure?: ProviderFailure,
   ) {
     super(message)
   }
@@ -156,6 +203,7 @@ export class TransientError extends AIError {
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
+    override readonly failure?: ProviderFailure,
   ) {
     super(message)
   }
@@ -169,6 +217,7 @@ export class QuotaExhaustedError extends AIError {
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
+    override readonly failure?: ProviderFailure,
   ) {
     super(message)
   }
@@ -182,6 +231,7 @@ export class AuthError extends AIError {
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
+    override readonly failure?: ProviderFailure,
   ) {
     super(message)
   }
@@ -195,6 +245,7 @@ export class FatalError extends AIError {
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
+    override readonly failure?: ProviderFailure,
   ) {
     super(message)
   }
@@ -257,7 +308,8 @@ export class GenerationResponseError extends AIError {
   readonly code = 'invalid_response'
   /** Validation failed after a completed provider response, not a submission/cancellation proof. */
   readonly submissionStatus = 'response_received'
-  constructor(readonly provider?: string) { super('Invalid generation response') }
+  /** Why the answer could not be used, when known: blocked, empty, truncated, invalid_json or invalid_response. */
+  constructor(readonly provider?: string, override readonly failure?: ProviderFailure) { super('Invalid generation response') }
 }
 
 export function isGenerationResponseError(value: unknown): value is GenerationResponseError {
@@ -373,7 +425,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
-      reject(new TransientError(`Request timed out after ${ms}ms`))
+      reject(new TransientError(`Request timed out after ${ms}ms`, undefined, undefined, { reason: 'timeout' }))
     }, ms)
   })
 

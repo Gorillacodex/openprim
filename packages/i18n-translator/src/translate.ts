@@ -12,7 +12,9 @@ import {
   GenerationResponseError,
   getAdapter,
   type AIProvider,
+  type AIResponse,
   type FallbackChainEntry,
+  type ProviderFailure,
 } from '@openprim/ai'
 import { NoAdaptersConfiguredError, SourceUnavailableError, UnknownLocaleError } from './errors.js'
 import { hashSource } from './hash.js'
@@ -119,6 +121,25 @@ function extractJson(content: string): string {
   const end = content.lastIndexOf('}')
   if (start !== -1 && end !== -1 && end > start) return content.slice(start, end + 1)
   return content.trim()
+}
+
+/** Finish reasons (any provider's, upper-cased) that mean the reply was stopped by the safety filters or refused. */
+const BLOCKED_FINISH = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY', 'CONTENT_FILTER', 'REFUSAL'])
+/** Finish reasons that mean the reply was cut at the output limit. */
+const TRUNCATED_FINISH = new Set(['MAX_TOKENS', 'LENGTH'])
+
+/**
+ * Why an answer could not be read as the fields' JSON: no text (blocked when its finish reason says the safety filters or a
+ * refusal stopped it, else empty), cut at the output limit (truncated), or text that is not the JSON asked for (invalid_json).
+ */
+function unusableAnswer(response: AIResponse): ProviderFailure {
+  const finish = typeof response.finishReason === 'string' && response.finishReason !== '' ? response.finishReason : undefined
+  const upper = finish?.toUpperCase()
+  if (response.content.trim() === '') {
+    return upper !== undefined && BLOCKED_FINISH.has(upper) ? { reason: 'blocked', status: finish! } : { reason: 'empty' }
+  }
+  if (upper !== undefined && TRUNCATED_FINISH.has(upper)) return { reason: 'truncated', status: finish! }
+  return { reason: 'invalid_json' }
 }
 
 /** Maximum allowed length (chars) for translateTexts' host instructions (style guidance). */
@@ -336,7 +357,8 @@ export async function translateEntity(
  * Translates field texts with no storage: the host reads the source and decides what to keep. One request through
  * `fallbackChain` (host-resolved, bound to the host's credentials; never the compatibility defaults), with the same prompt and
  * parsing as translateEntity. Empty fields are not sent and come back as ''. Errors are not swallowed: the chain's AIError
- * (or AllModelsFailedError with its lastError), GenerationResponseError when the answer is not the fields' JSON, and
+ * (or AllModelsFailedError with its lastError), GenerationResponseError when the answer is not the fields' JSON (its `failure`
+ * says why: blocked, empty, truncated or invalid_json), and
  * NoAdaptersConfiguredError for an empty chain. The system message holds the library's format rules (one JSON object, the field
  * keys, placeholders kept); host `instructions`, when given, go in the user message as labelled style guidance below them, so
  * the format rules win, and the parser stays the final check.
@@ -374,7 +396,7 @@ export async function translateTexts(args: TranslateTextsArgs): Promise<Translat
   try {
     translated = parseTranslationResponse(response.content, toTranslate.map((f) => f.fieldKey))
   } catch {
-    throw new GenerationResponseError(response.provider)
+    throw new GenerationResponseError(response.provider, unusableAnswer(response))
   }
   const fields = Object.fromEntries(entries.map(([fieldKey]) => [fieldKey, translated.get(fieldKey) ?? '']))
   return { fields, model: response.model, provider: response.provider }

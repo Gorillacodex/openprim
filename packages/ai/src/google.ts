@@ -1,4 +1,5 @@
 import {
+  AIError,
   AuthError,
   assertGenerationCapabilities,
   assertUsageBoundary,
@@ -19,6 +20,9 @@ import {
   type ModelCapability,
   type ModelOption,
   type ModelOutput,
+  type ProviderFailure,
+  type ProviderFailureReason,
+  redactProviderMessage,
 } from './index.js'
 import { isOutboundFetchError, outboundFetch, readBoundedBytes, type OutboundRequestInit } from '@openprim/util/outbound-fetch'
 
@@ -127,38 +131,38 @@ export function mapMessagesToGemini(messages: AIMessage[]): GeminiContent[] {
 
 function reportedString(value: unknown, provider: string): string | null {
   if (value === undefined || value === null) return null
-  if (typeof value !== 'string' || value.length === 0) throw new GenerationResponseError(provider)
+  if (typeof value !== 'string' || value.length === 0) throw new GenerationResponseError(provider, INVALID_RESPONSE)
   return value
 }
 
 export function mapGeminiResponseWithMetadata(body: GeminiResponse, provider: string, model: string): AIGenerationResponse {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError(provider)
-  if (body.candidates !== undefined && !Array.isArray(body.candidates)) throw new GenerationResponseError(provider)
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError(provider, INVALID_RESPONSE)
+  if (body.candidates !== undefined && !Array.isArray(body.candidates)) throw new GenerationResponseError(provider, INVALID_RESPONSE)
   if (body.usageMetadata !== undefined && (!body.usageMetadata || typeof body.usageMetadata !== 'object' || Array.isArray(body.usageMetadata))) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, INVALID_RESPONSE)
   }
   const candidates = Array.isArray(body.candidates) ? body.candidates : []
   const selected = candidates.length === 1 ? candidates[0] : undefined
   if (selected !== undefined && (!selected || typeof selected !== 'object' || Array.isArray(selected))) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, INVALID_RESPONSE)
   }
   if (body.promptFeedback !== undefined && (!body.promptFeedback || typeof body.promptFeedback !== 'object' || Array.isArray(body.promptFeedback) ||
       (body.promptFeedback.blockReason !== undefined && typeof body.promptFeedback.blockReason !== 'string'))) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, INVALID_RESPONSE)
   }
   const validateSafetyRatings = (ratings: unknown): void => {
     if (ratings !== undefined && (!Array.isArray(ratings) || ratings.some(rating =>
       !rating || typeof rating !== 'object' || Array.isArray(rating) ||
       (rating.blocked !== undefined && typeof rating.blocked !== 'boolean')))) {
-      throw new GenerationResponseError(provider)
+      throw new GenerationResponseError(provider, INVALID_RESPONSE)
     }
   }
   validateSafetyRatings(body.promptFeedback?.safetyRatings)
   if (body.promptFeedback?.safetyRatings?.some(rating => rating.blocked === true)) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, { reason: 'blocked' })
   }
   for (const candidate of candidates) {
-    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new GenerationResponseError(provider)
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new GenerationResponseError(provider, INVALID_RESPONSE)
     validateSafetyRatings(candidate.safetyRatings)
   }
   const ratings = selected?.safetyRatings
@@ -167,13 +171,13 @@ export function mapGeminiResponseWithMetadata(body: GeminiResponse, provider: st
   const explicitlyBlocked = Array.isArray(ratings) && ratings.some(rating => rating?.blocked === true)
   const parts = selected?.content?.parts
   if (selected?.content !== undefined && (!selected.content || typeof selected.content !== 'object' || Array.isArray(selected.content))) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, INVALID_RESPONSE)
   }
   if (parts !== undefined && (!Array.isArray(parts) || parts.some(part =>
     !part || typeof part !== 'object' || Array.isArray(part) ||
     (part.text !== undefined && typeof part.text !== 'string') ||
     (part.thought !== undefined && typeof part.thought !== 'boolean')))) {
-    throw new GenerationResponseError(provider)
+    throw new GenerationResponseError(provider, INVALID_RESPONSE)
   }
   const completeText = Array.isArray(parts) && parts.length > 0 &&
     parts.every(part => part && typeof part.text === 'string' && part.thought !== true &&
@@ -197,7 +201,7 @@ export function mapGeminiResponseWithMetadata(body: GeminiResponse, provider: st
   for (const [providerField, normalizedField] of usageFields) {
     const count = body.usageMetadata?.[providerField]
     if (count !== undefined) {
-      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new GenerationResponseError(provider)
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new GenerationResponseError(provider, INVALID_RESPONSE)
       providerTokenCounts[normalizedField] = count
     }
   }
@@ -211,12 +215,12 @@ export function mapGeminiResponseWithMetadata(body: GeminiResponse, provider: st
   for (const [providerField, normalizedField] of detailFields) {
     const details = body.usageMetadata?.[providerField]
     if (details === undefined) continue
-    if (!Array.isArray(details) || details.length > 32) throw new GenerationResponseError(provider)
+    if (!Array.isArray(details) || details.length > 32) throw new GenerationResponseError(provider, INVALID_RESPONSE)
     providerTokenDetails[normalizedField] = details.map(detail => {
       if (!detail || typeof detail !== 'object' || Array.isArray(detail) ||
           (detail.modality !== undefined && (typeof detail.modality !== 'string' || detail.modality.length === 0 || detail.modality.length > 64)) ||
           (detail.tokenCount !== undefined && (typeof detail.tokenCount !== 'number' || !Number.isSafeInteger(detail.tokenCount) || detail.tokenCount < 0))) {
-        throw new GenerationResponseError(provider)
+        throw new GenerationResponseError(provider, INVALID_RESPONSE)
       }
       return { modality: detail.modality ?? null, tokens: detail.tokenCount ?? null }
     })
@@ -257,37 +261,109 @@ export function mapGeminiResponse(body: GeminiResponse, provider: string, model:
 
 /** Google's message for a key it does not know (HTTP 400): reason API_KEY_INVALID, "API key not valid. Please pass a valid API key." */
 const INVALID_KEY = /API_KEY_INVALID|API key not valid/i
+/** Google's wording of a billing failure: prepaid credits used up ("Your prepayment credits are depleted"), billing not enabled. */
+const BILLING_WORDS = /prepay|prepaid|\bcredits?\b|billing/i
+/** ErrorInfo reasons that say the key may not call this API: the API is not enabled for its project, or the key is restricted. */
+const ACCESS_REASONS = /^(?:SERVICE_DISABLED|API_KEY_[A-Z_]*BLOCKED|CONSUMER_INVALID|ACCESS_TOKEN_SCOPE_INSUFFICIENT)$/
+/** Finish or prompt block reasons that mean the safety filters (or a policy) stopped the reply. */
+const BLOCK_REASONS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY'])
+const INVALID_RESPONSE: ProviderFailure = Object.freeze({ reason: 'invalid_response' })
 
-export function classifyGoogleError(status: number | undefined, message: string, provider: string) {
-  if (status === 429) {
-    if (/RESOURCE_EXHAUSTED|quota/i.test(message)) {
-      return new QuotaExhaustedError(message, provider)
-    }
-    return new RateLimitError(message, provider)
-  }
-  if (status === 401 || status === 403 || (status === 400 && INVALID_KEY.test(message))) {
-    return new AuthError(message, provider)
-  }
-  if (status !== undefined && status >= 500) {
-    return new TransientError(message, provider)
-  }
-  return new FatalError(message, provider)
+/** Why Google refused a call, from its HTTP status, status word, ErrorInfo reasons and message. */
+function googleReason(httpStatus: number | undefined, status: string | undefined, reasons: readonly string[], message: string): ProviderFailureReason {
+  if (httpStatus === 401) return 'key_invalid'
+  if (httpStatus === 400 && (reasons.includes('API_KEY_INVALID') || INVALID_KEY.test(message))) return 'key_invalid'
+  if (httpStatus === 403 && /leaked/i.test(message)) return 'key_invalid'
+  if (reasons.some(reason => ACCESS_REASONS.test(reason))) return 'permission_denied'
+  if (httpStatus === 402 || ((httpStatus === 400 || httpStatus === 403 || httpStatus === 429) && BILLING_WORDS.test(message))) return 'billing'
+  if (httpStatus === 403) return 'permission_denied'
+  if (httpStatus === 429) return status === 'RESOURCE_EXHAUSTED' || /RESOURCE_EXHAUSTED|quota/i.test(message) ? 'quota' : 'rate_limit'
+  if (httpStatus === 404) return 'model_not_found'
+  if (httpStatus !== undefined && httpStatus >= 500) return 'unavailable'
+  if (httpStatus !== undefined && httpStatus >= 400) return 'bad_request'
+  return 'unknown'
 }
 
-function mapSdkError(err: unknown, provider: string): never {
+/** The typed error for a failure: the class follows the HTTP status as before (the reason is the new, finer part). */
+function googleErrorOf(httpStatus: number | undefined, failure: ProviderFailure, message: string, provider: string): AIError {
+  if (failure.reason === 'key_invalid' || httpStatus === 401 || httpStatus === 403) return new AuthError(message, provider, undefined, failure)
+  if (httpStatus === 429) {
+    return failure.reason === 'quota' || failure.reason === 'billing'
+      ? new QuotaExhaustedError(message, provider, undefined, failure)
+      : new RateLimitError(message, provider, undefined, failure)
+  }
+  if (httpStatus !== undefined && httpStatus >= 500) return new TransientError(message, provider, undefined, failure)
+  return new FatalError(message, provider, undefined, failure)
+}
+
+/**
+ * The typed error for Google's error answer (its `error` object: `code`, `status`, `message`, `details[].reason`), with the
+ * failure it carries; Google's message is kept only redacted (redactProviderMessage, the key given removed). Never the key.
+ */
+function googleAnswerError(httpStatus: number | undefined, error: unknown, apiKey: string | undefined): AIError {
+  const record = error && typeof error === 'object' && !Array.isArray(error) ? error as Record<string, unknown> : {}
+  const status = typeof record.status === 'string' && /^[A-Z_]{1,64}$/.test(record.status) ? record.status : undefined
+  const message = typeof record.message === 'string' ? record.message : ''
+  const reasons = Array.isArray(record.details)
+    ? record.details.flatMap((detail: unknown) => {
+      const reason = detail && typeof detail === 'object' ? (detail as { reason?: unknown }).reason : undefined
+      return typeof reason === 'string' && /^[A-Z0-9_]{1,64}$/.test(reason) ? [reason] : []
+    })
+    : []
+  const providerMessage = message.trim() === '' ? '' : redactProviderMessage(message, apiKey)
+  const failure: ProviderFailure = {
+    reason: googleReason(httpStatus, status, reasons, message),
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+    ...(status === undefined ? {} : { status }),
+    ...(reasons[0] === undefined ? {} : { detailReason: reasons[0] }),
+    ...(providerMessage === '' ? {} : { providerMessage }),
+  }
+  return googleErrorOf(httpStatus, failure, SAFE_FAILURE, 'google')
+}
+
+export function classifyGoogleError(status: number | undefined, message: string, provider: string) {
+  const failure: ProviderFailure = { reason: googleReason(status, undefined, [], message), ...(status === undefined ? {} : { httpStatus: status }) }
+  return googleErrorOf(status, failure, message, provider)
+}
+
+/** A failure as re-thrown: only its known fields, its message redacted again (an injected client's error may carry anything). */
+function safeFailure(failure: ProviderFailure | undefined, apiKey: string | undefined): ProviderFailure | undefined {
+  if (failure === undefined) return undefined
+  const { reason, httpStatus, status, detailReason, providerMessage } = failure
+  return {
+    reason,
+    ...(typeof httpStatus === 'number' ? { httpStatus } : {}),
+    ...(typeof status === 'string' ? { status } : {}),
+    ...(typeof detailReason === 'string' ? { detailReason } : {}),
+    ...(typeof providerMessage === 'string' ? { providerMessage: redactProviderMessage(providerMessage, apiKey) } : {}),
+  }
+}
+
+function mapSdkError(err: unknown, provider: string, apiKey?: string): never {
   const record = err && typeof err === 'object' ? err as Record<string, unknown> : {}
   const status = typeof record.status === 'number' ? record.status : undefined
   const code = record.code
   const msg = typeof record.message === 'string' ? record.message : ''
-  const safeMessage = 'Google generation request failed'
-  if (status === 429) {
-    if (/RESOURCE_EXHAUSTED|quota/i.test(msg)) throw new QuotaExhaustedError(safeMessage, provider)
-    throw new RateLimitError(safeMessage, provider)
-  }
-  if (status === 401 || status === 403 || (status === 400 && INVALID_KEY.test(msg))) throw new AuthError(safeMessage, provider)
-  if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' ||
-      (status !== undefined && status >= 500)) throw new TransientError(safeMessage, provider)
-  throw new FatalError(safeMessage, provider)
+  if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'ENOTFOUND') throw new TransientError(SAFE_FAILURE, provider, undefined, { reason: 'network' })
+  // The SDK's message is often Google's error answer as JSON: read it as the REST path reads its body.
+  let answer: unknown = { message: msg }
+  try {
+    const parsed: unknown = msg.trimStart().startsWith('{') ? JSON.parse(msg) : undefined
+    if (parsed && typeof parsed === 'object' && 'error' in parsed) answer = (parsed as { error: unknown }).error
+  } catch { /* not JSON: the message is the text */ }
+  throw googleAnswerError(status, answer, apiKey)
+}
+
+/** Re-throws an error of the adapter's own call with the safe message and its failure (never an injected client's text). */
+function rethrowSafe(err: unknown, apiKey: string | undefined): never {
+  if (err instanceof GenerationControlError || err instanceof GenerationResponseError || err instanceof ModelListTruncatedError) throw err
+  const failure = err instanceof AIError ? safeFailure(err.failure, apiKey) : undefined
+  if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google', undefined, failure)
+  if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google', undefined, failure)
+  if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google', undefined, failure)
+  if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google', undefined, failure)
+  if (err instanceof FatalError && failure !== undefined) throw new FatalError(SAFE_FAILURE, 'google', undefined, failure)
+  return mapSdkError(err, 'google', apiKey)
 }
 
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com/v1beta/models/'
@@ -303,7 +379,7 @@ async function readGoogleJson(response: Response, signal?: AbortSignal): Promise
   const bytes = await readBoundedBytes(response, { maxBytes: MAX_RESPONSE_BYTES, signal })
   const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new GenerationResponseError('google')
+    throw new GenerationResponseError('google', INVALID_RESPONSE)
   }
   return body
 }
@@ -326,27 +402,27 @@ async function googleFetch(url: string, init: OutboundRequestInit, signal?: Abor
   try {
     return await outboundFetch(url, init, { signal })
   } catch (error) {
-    if (isOutboundFetchError(error) && error.code === 'redirect') throw new FatalError(SAFE_FAILURE, 'google')
-    throw new TransientError(SAFE_FAILURE, 'google')
+    if (isOutboundFetchError(error) && error.code === 'redirect') throw new FatalError(SAFE_FAILURE, 'google', undefined, { reason: 'unknown' })
+    throw new TransientError(SAFE_FAILURE, 'google', undefined, { reason: 'network' })
   }
 }
 
-async function googleJsonOrThrow(response: Response, signal?: AbortSignal): Promise<unknown> {
+async function googleJsonOrThrow(response: Response, apiKey: string, signal?: AbortSignal): Promise<unknown> {
   let parsed: unknown
   try {
     parsed = await readGoogleJson(response, signal)
   } catch {
     if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
-    throw new GenerationResponseError('google')
+    throw new GenerationResponseError('google', INVALID_RESPONSE)
   }
   if (!response.ok) {
-    const error = (parsed as { error?: { status?: unknown; message?: unknown } }).error
-    if (isInvalidKeyAnswer(response.status, error)) throw new AuthError(SAFE_FAILURE, 'google')
-    const quota = error && typeof error === 'object' &&
-      (error.status === 'RESOURCE_EXHAUSTED' ||
-        (typeof error.message === 'string' && /RESOURCE_EXHAUSTED|quota/i.test(error.message)))
-    if (response.status === 429 && quota) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
-    throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+    const error = (parsed as { error?: unknown }).error
+    // A key Google does not know is refused whatever else the answer says (its ErrorInfo reason or its message).
+    if (isInvalidKeyAnswer(response.status, error)) {
+      const typed = googleAnswerError(response.status, error, apiKey)
+      throw typed instanceof AuthError ? typed : new AuthError(SAFE_FAILURE, 'google', undefined, { ...typed.failure!, reason: 'key_invalid' })
+    }
+    throw googleAnswerError(response.status, error, apiKey)
   }
   return parsed
 }
@@ -366,7 +442,7 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
           method: 'GET',
           headers: { 'x-goog-api-key': creds.apiKey },
         })
-        return googleJsonOrThrow(response)
+        return googleJsonOrThrow(response, creds.apiKey)
       },
       async generateContent({ model, contents, config }) {
         const leaf = model.startsWith('models/') ? model.slice(7) : model
@@ -390,7 +466,7 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
           headers: { 'content-type': 'application/json', 'x-goog-api-key': creds.apiKey },
           body,
         }, config?.abortSignal)
-        return googleJsonOrThrow(response, config?.abortSignal)
+        return googleJsonOrThrow(response, creds.apiKey, config?.abortSignal)
       },
     },
   }
@@ -508,10 +584,15 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
         assertGenerationCapabilities(capabilities, req)
         const response = mapGeminiResponseWithMetadata(raw as GeminiResponse, 'google', req.model)
         const result = legacy ? { ...response, content: (raw as GeminiResponse).text?.trim() ?? response.content.trim() } : response
+        // The text call has no metadata to say a reply was blocked: a blocked reply with no text is an error that says so.
+        const block = response.metadata.promptBlockReason ?? (response.metadata.finishReason !== null && BLOCK_REASONS.has(response.metadata.finishReason) ? response.metadata.finishReason : null)
+        if (legacy && result.content === '' && (block !== null || response.metadata.candidateBlocked === true)) {
+          throw new GenerationResponseError('google', { reason: 'blocked', ...(block === null ? {} : { status: block }) })
+        }
         if (req.responseFormat === 'json' && response.metadata.candidateCount === 1 &&
             response.metadata.finishReason === 'STOP' && !response.metadata.promptBlockReason &&
             response.metadata.candidateBlocked !== true) {
-          try { JSON.parse(result.content) } catch { throw new GenerationResponseError('google') }
+          try { JSON.parse(result.content) } catch { throw new GenerationResponseError('google', { reason: 'invalid_json' }) }
         }
         return result
       }
@@ -519,12 +600,7 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
       assertGenerationCapabilities(capabilities, req)
       return result
     } catch (err) {
-      if (err instanceof GenerationControlError || err instanceof GenerationResponseError) throw err
-      if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
-      if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google')
-      if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google')
-      if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google')
-      return mapSdkError(err, 'google')
+      return rethrowSafe(err, creds.apiKey)
     } finally {
       if (timeout !== undefined) clearTimeout(timeout)
       req.signal?.removeEventListener('abort', cancel)
@@ -549,27 +625,22 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
       let pageToken: string | undefined
       for (let page = 0; page < MAX_MODEL_PAGES; page++) {
         const body = await list({ pageSize: MODEL_PAGE_SIZE, ...(pageToken === undefined ? {} : { pageToken }) })
-        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError('google')
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new GenerationResponseError('google', INVALID_RESPONSE)
         const { models: entries, nextPageToken } = body as { models?: unknown; nextPageToken?: unknown }
-        if (entries !== undefined && !Array.isArray(entries)) throw new GenerationResponseError('google')
+        if (entries !== undefined && !Array.isArray(entries)) throw new GenerationResponseError('google', INVALID_RESPONSE)
         for (const entry of entries ?? []) {
           const option = modelOptionOf(entry)
           if (option !== null && !models.has(option.id)) models.set(option.id, option)
         }
         // Only an absent or empty token ends the list; any other non-string token is a malformed page, never the end.
         if (nextPageToken === undefined || nextPageToken === '') return [...models.values()].filter((model) => passes(model, options))
-        if (typeof nextPageToken !== 'string') throw new GenerationResponseError('google')
+        if (typeof nextPageToken !== 'string') throw new GenerationResponseError('google', INVALID_RESPONSE)
         pageToken = nextPageToken
       }
       // The cap was reached with a next page still named: the list is not complete, so it is not returned.
       throw new ModelListTruncatedError(MAX_MODEL_PAGES, 'google')
     } catch (err) {
-      if (err instanceof GenerationControlError || err instanceof GenerationResponseError || err instanceof ModelListTruncatedError) throw err
-      if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google')
-      if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google')
-      if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google')
-      if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google')
-      return mapSdkError(err, 'google')
+      return rethrowSafe(err, creds.apiKey)
     }
   }
   return {

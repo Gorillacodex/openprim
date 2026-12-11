@@ -118,7 +118,11 @@ no Google SDK is required. It sends the key in a header to the fixed Google orig
 `@openprim/util/outbound-fetch` (`redirect: 'manual'`, which Cloudflare Workers accept where they
 refuse `'error'`), refuses any redirect answer with `FatalError` without following it, and performs one
 request without retry/fallback. An HTTP 400 naming an invalid key (reason `API_KEY_INVALID` or the
-message "API key not valid") is an `AuthError`. The adapter is also tested inside workerd. Response bodies
+message "API key not valid") is an `AuthError`. Every error carries `failure` (`ProviderFailure`): why it failed (`key_invalid`,
+`permission_denied`, `billing`, `quota`, `rate_limit`, `model_not_found`, `blocked`, `invalid_response` and more), the HTTP status,
+Google's status word and `ErrorInfo` reason, and Google's message redacted by `redactProviderMessage` (never the key); the
+class still follows the HTTP status. The rules are in `docs/specs/2026-12-11-ai-provider-failure-reasons.md`. The text call
+`call` rejects a reply with no text that the safety filters blocked (`GenerationResponseError`, `blocked`). The adapter is also tested inside workerd. Response bodies
 are bounded at 16 MiB. The HTTP conformance fixture exercises the actual default
 transport with fake network, including cancellation during mapping/body reads,
 deadline expiry, response overflow, error sanitization and option mapping.

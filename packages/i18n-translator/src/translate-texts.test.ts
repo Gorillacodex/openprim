@@ -214,3 +214,28 @@ describe('translateTexts: the format rules and the host instructions', () => {
     expect(user(fixture)).toContain('- title: התקשרו ⟦0⟧ עוד היום')
   })
 })
+
+describe('translateTexts: why an answer could not be used', () => {
+  const answering = (content: string, finishReason?: string): AIAdapter => ({
+    provider: 'fixture',
+    async call(req) {
+      return { content, model: req.model, provider: 'fixture', usage: { promptTokens: 1, completionTokens: 1 }, ...(finishReason === undefined ? {} : { finishReason }) }
+    },
+  })
+  const run = (adapter: AIAdapter) => translateTexts({ sourceLocale: 'he', targetLocale: 'en', fields: { title: 'כותרת' }, fallbackChain: [{ adapter, model: 'fixture-model' }] })
+  it.each([
+    ['text that is not the JSON asked for', 'Sure! Here is the translation: Title', 'STOP', 'invalid_json'],
+    ['JSON without the field', '{"other":"x"}', 'STOP', 'invalid_json'],
+    ['an empty answer', '', 'STOP', 'empty'],
+    ['an empty answer with no finish reason', '   ', undefined, 'empty'],
+    ['an answer cut at the output limit', '{"title":"Tit', 'MAX_TOKENS', 'truncated'],
+    ['an answer cut at the output limit (length)', '{"title":"Tit', 'length', 'truncated'],
+    ['an empty answer the safety filters stopped', '', 'SAFETY', 'blocked'],
+    ['an empty answer refused by the model', '', 'refusal', 'blocked'],
+  ] as const)('%s', async (_label, content, finishReason, reason) => {
+    const failure = await run(answering(content, finishReason)).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(GenerationResponseError)
+    expect((failure as GenerationResponseError).code).toBe('invalid_response')
+    expect((failure as GenerationResponseError).failure).toEqual({ reason, ...(finishReason === undefined || reason === 'empty' || reason === 'invalid_json' ? {} : { status: finishReason }) })
+  })
+})
