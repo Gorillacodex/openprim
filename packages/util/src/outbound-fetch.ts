@@ -58,17 +58,29 @@ export interface OutboundFetchOptions {
   /** The caller's cancellation; it also cancels a body still being read. */
   signal?: AbortSignal | null
   /**
-   * A deadline for the request, in milliseconds (any positive finite number, rounded up to a whole millisecond). It ends when
-   * the response arrives: it never cuts off a body being read. Bound the body read with readBoundedBytes' own `timeoutMs`
+   * A deadline for the request, in milliseconds (any positive finite number, rounded up to a whole millisecond, at most
+   * OUTBOUND_MAX_TIMEOUT_MS). It ends when the response arrives: it never cuts off a body being read. It holds even against a
+   * transport that ignores its signal. Bound the body read with readBoundedBytes' own `timeoutMs`
    * (remainingMs gives what is left of a budget).
    */
   timeoutMs?: number
 }
 
-/** A positive finite number of milliseconds, rounded up to a whole millisecond; anything else is a RangeError. */
+/**
+ * The longest deadline: 2^31 - 1 ms (about 24.8 days), the largest delay a timer keeps. Node clamps a longer setTimeout delay
+ * to 1 ms, so a longer `timeoutMs` would fire at once; it is refused instead (RangeError, before anything is sent or read).
+ */
+export const OUTBOUND_MAX_TIMEOUT_MS = 2_147_483_647
+
+/**
+ * A positive finite number of milliseconds, rounded up to a whole millisecond, at most OUTBOUND_MAX_TIMEOUT_MS after rounding;
+ * anything else is a RangeError.
+ */
 function wholeMs(value: number, name: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new RangeError(name + ' must be a positive finite number')
-  return Math.ceil(value)
+  const ms = Math.ceil(value)
+  if (ms > OUTBOUND_MAX_TIMEOUT_MS) throw new RangeError(name + ' must be at most ' + OUTBOUND_MAX_TIMEOUT_MS + ' ms')
+  return ms
 }
 
 /**
@@ -76,7 +88,7 @@ function wholeMs(value: number, name: string): number {
  * read the remainder of the request's budget.
  */
 export function remainingMs(startedAt: number, budgetMs: number, now: number = Date.now()): number {
-  return Math.max(1, Math.ceil(budgetMs - (now - startedAt)))
+  return Math.min(OUTBOUND_MAX_TIMEOUT_MS, Math.max(1, Math.ceil(budgetMs - (now - startedAt))))
 }
 
 /** True when a response is a redirect answer: an opaque redirect, or any 3xx status. */
@@ -100,23 +112,37 @@ export async function outboundFetch(input: string | URL | Request, init: Outboun
   if (typeof transport !== 'function') throw new OutboundFetchError('network')
   const timeoutMs = options.timeoutMs === undefined ? undefined : wholeMs(options.timeoutMs, 'timeoutMs')
   const caller = options.signal ?? undefined
+  if (caller?.aborted) throw new OutboundFetchError('canceled')
   // The request's deadline is a timer of its own, cleared when the response arrives, so it never aborts the body afterwards.
   const deadline = timeoutMs === undefined ? undefined : new AbortController()
   const signal = caller && deadline ? AbortSignal.any([caller, deadline.signal]) : (caller ?? deadline?.signal)
   const { redirect: _redirect, signal: _signal, ...rest } = init as RequestInit
+  // The call races the deadline and the caller's cancellation, so a transport that ignores its signal still ends here at the
+  // deadline (or the abort) with the typed error; a response it hands over later has its body cancelled.
   let timer: ReturnType<typeof setTimeout> | undefined
+  let interrupted: OutboundFetchError | undefined
+  let stop: ((error: OutboundFetchError) => void) | undefined
+  const interrupt = new Promise<never>((_, reject) => { stop = (error) => { interrupted ??= error; reject(interrupted) } })
+  interrupt.catch(() => undefined)
+  const onAbort = () => stop!(new OutboundFetchError('canceled'))
+  caller?.addEventListener('abort', onAbort, { once: true })
   let response: Response
   try {
-    if (caller?.aborted) throw new OutboundFetchError('canceled')
-    if (deadline) timer = setTimeout(() => deadline.abort(new OutboundFetchError('deadline')), timeoutMs)
-    response = await transport(input, { ...rest, redirect: 'manual', ...(signal ? { signal } : {}) })
+    if (deadline) timer = setTimeout(() => { const error = new OutboundFetchError('deadline'); deadline.abort(error); stop!(error) }, timeoutMs)
+    let sent: Promise<Response>
+    try { sent = Promise.resolve(transport(input, { ...rest, redirect: 'manual', ...(signal ? { signal } : {}) })) }
+    catch (error) { sent = Promise.reject(error) }
+    sent.then(late => { if (interrupted !== undefined) cancelBody(late) }, () => undefined)
+    response = await Promise.race([sent, interrupt])
   } catch (error) {
+    if (interrupted !== undefined) throw new OutboundFetchError(interrupted.code, error === interrupted ? {} : { cause: error })
     if (isOutboundFetchError(error)) throw error
     if (caller?.aborted) throw new OutboundFetchError('canceled', { cause: error })
     if (deadline?.signal.aborted) throw new OutboundFetchError('deadline', { cause: error })
     throw new OutboundFetchError('network', { cause: error })
   } finally {
     clearTimeout(timer)
+    caller?.removeEventListener('abort', onAbort)
   }
   if (isRedirectResponse(response)) {
     cancelBody(response)
@@ -155,12 +181,14 @@ export async function readBoundedBytes(response: Response, options: BoundedReadO
   if (response.body === null) return new Uint8Array(0)
   const reader = response.body.getReader()
   const cancel = () => { void reader.cancel().catch(() => undefined) }
-  signal?.addEventListener('abort', cancel, { once: true })
   let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  // A source that ignores cancel never settles its pending read: the race ends the wait anyway.
+  let onAbort: (() => void) | undefined
+  // A source that ignores cancel never settles its pending read: racing the deadline and the caller's abort ends the wait.
   const deadline = new Promise<never>((_, reject) => {
     if (timeoutMs !== undefined) timer = setTimeout(() => { expired = true; cancel(); reject(new OutboundFetchError('deadline')) }, timeoutMs)
+    onAbort = () => { cancel(); reject(new OutboundFetchError('canceled')) }
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
   deadline.catch(() => undefined)
   const chunks: Uint8Array[] = []
@@ -181,7 +209,7 @@ export async function readBoundedBytes(response: Response, options: BoundedReadO
     }
   } finally {
     clearTimeout(timer)
-    signal?.removeEventListener('abort', cancel)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
     // A read left pending by the deadline race: releasing may throw where the runtime predates releasing with a pending read.
     try { reader.releaseLock() } catch { /* the stream is cancelled; the lock goes with it */ }
   }

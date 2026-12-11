@@ -6,7 +6,7 @@ const captured = [], key = 'offline-public-fixture'
 let rejected = false
 const adapter = makeResendAdapter({ apiKey: key, fetchImpl: async (url, init) => {
   assert.equal(url, 'https://api.resend.com/emails')
-  assert.equal(init.method, 'POST'); assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store'); assert.equal(init.credentials, 'omit')
+  assert.equal(init.method, 'POST'); assert.equal(init.redirect, 'manual'); assert.equal(init.cache, 'no-store'); assert.equal(init.credentials, 'omit')
   assert.ok(init.signal instanceof AbortSignal)
   assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + key)
   captured.push({ body: JSON.parse(init.body), key: new Headers(init.headers).get('idempotency-key') })

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   isOutboundFetchError, isRedirectResponse, OUTBOUND_MAX_BYTES, OutboundFetchError, outboundFetch, readBoundedBytes, readBoundedText,
-  remainingMs,
+  OUTBOUND_MAX_TIMEOUT_MS, remainingMs,
 } from './outbound-fetch.js'
 
 afterEach(() => {
@@ -16,7 +16,8 @@ const failure = async (promise: Promise<unknown>): Promise<unknown> => promise.t
 describe('outboundFetch (Node)', () => {
   it('sends one request with redirect manual, whatever the init asked, and resolves a non-redirect answer', async () => {
     const transport = vi.fn<typeof fetch>(async () => new Response('fine', { status: 200 }))
-    const init = { method: 'POST', headers: { authorization: 'Bearer secret-fixture' }, body: '{}', redirect: 'error' } as RequestInit
+    // redirect-error-allowed: the caller's own redirect is overridden, never sent.
+    const init = { method: 'POST', headers: { authorization: 'Bearer secret-fixture' }, body: '{}', redirect: 'error' } as RequestInit // redirect-error-allowed
     const response = await outboundFetch('https://api.example.test/v1', init, { fetch: transport })
     expect(await response.text()).toBe('fine')
     expect(transport).toHaveBeenCalledTimes(1)
@@ -221,5 +222,71 @@ describe('deadline values', () => {
     expect(remainingMs(1_000, 15_000, 4_000)).toBe(12_000)
     expect(remainingMs(1_000, 15_000, 20_000)).toBe(1)
     expect(remainingMs(1_000, 1.5, 1_000)).toBe(2)
+  })
+})
+
+describe('a transport that ignores its abort signal (review round 3, A)', () => {
+  // Answers after 400 ms whatever its signal says.
+  const deaf = (cancel = vi.fn(async () => undefined)) => {
+    const transport = vi.fn<typeof fetch>(() => new Promise(resolve => setTimeout(() => resolve(new Response(new ReadableStream({ cancel }))), 400)))
+    return { transport, cancel }
+  }
+
+  it('the request still ends at its deadline with the typed error, and the late response\'s body is cancelled', async () => {
+    const { transport, cancel } = deaf()
+    const started = Date.now()
+    const error = await failure(outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs: 50 }))
+    expect(Date.now() - started).toBeLessThan(350)
+    expect(error).toBeInstanceOf(OutboundFetchError)
+    expect(error).toMatchObject({ code: 'deadline', retryable: true })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it('the caller\'s abort ends the request at once with canceled', async () => {
+    const { transport } = deaf()
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(), 30)
+    const started = Date.now()
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: transport, signal: controller.signal }))).toMatchObject({ code: 'canceled' })
+    expect(Date.now() - started).toBeLessThan(350)
+  })
+
+  it('a transport that throws synchronously is a network error', async () => {
+    const transport = (() => { throw new TypeError('sync fixture') }) as unknown as typeof fetch
+    expect(await failure(outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs: 1_000 }))).toMatchObject({ code: 'network' })
+  })
+
+  it('a body whose source ignores cancel ends at the caller\'s abort with canceled', async () => {
+    const controller = new AbortController()
+    const body = new ReadableStream<Uint8Array>({ pull: () => new Promise<void>(() => undefined) })
+    setTimeout(() => controller.abort(), 30)
+    expect(await failure(readBoundedBytes(new Response(body), { signal: controller.signal }))).toMatchObject({ code: 'canceled' })
+  })
+})
+
+describe('timeoutMs above 2^31 - 1 ms (review round 3, B): refused, never clamped to an instant timeout', () => {
+  it('OUTBOUND_MAX_TIMEOUT_MS is 2^31 - 1', () => {
+    expect(OUTBOUND_MAX_TIMEOUT_MS).toBe(2 ** 31 - 1)
+  })
+
+  it.each([2 ** 31, 2 ** 31 - 0.5, 30 * 24 * 3_600_000, Number.MAX_SAFE_INTEGER])('refuses a request timeoutMs of %s before sending', async timeoutMs => {
+    const transport = vi.fn<typeof fetch>()
+    await expect(outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs })).rejects.toBeInstanceOf(RangeError)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it.each([2 ** 31, 30 * 24 * 3_600_000])('refuses a body read timeoutMs of %s', async timeoutMs => {
+    await expect(readBoundedBytes(new Response('x'), { timeoutMs })).rejects.toBeInstanceOf(RangeError)
+  })
+
+  it('accepts exactly 2^31 - 1 ms, and it does not fire at once', async () => {
+    const transport = vi.fn<typeof fetch>(() => new Promise(resolve => setTimeout(() => resolve(new Response('slow but fine')), 50)))
+    const response = await outboundFetch('https://api.example.test/', {}, { fetch: transport, timeoutMs: OUTBOUND_MAX_TIMEOUT_MS })
+    expect(await readBoundedText(response, { timeoutMs: OUTBOUND_MAX_TIMEOUT_MS })).toBe('slow but fine')
+  })
+
+  it('remainingMs never exceeds the maximum', () => {
+    expect(remainingMs(0, 2 ** 40, 0)).toBe(OUTBOUND_MAX_TIMEOUT_MS)
   })
 })

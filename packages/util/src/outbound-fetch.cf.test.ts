@@ -1,13 +1,13 @@
 // Runs inside workerd (vitest.cloudflare.config.ts), against the outbound service that config defines: the Workers
 // runtime's own fetch, whose init validation is what a Node test with a stubbed fetch never sees.
 import { describe, expect, it } from 'vitest'
-import { OutboundFetchError, outboundFetch, readBoundedBytes, readBoundedText } from './outbound-fetch.js'
+import { OUTBOUND_MAX_TIMEOUT_MS, OutboundFetchError, outboundFetch, readBoundedBytes, readBoundedText } from './outbound-fetch.js'
 
 const failure = async (promise: Promise<unknown>): Promise<unknown> => promise.then(() => 'resolved', (error: unknown) => error)
 
 describe('outboundFetch in the Workers runtime', () => {
   it('workerd itself refuses redirect "error": the reason this module exists', async () => {
-    const error = await failure(fetch('https://outbound.test/ok', { redirect: 'error' }))
+    const error = await failure(fetch('https://outbound.test/ok', { redirect: 'error' })) // redirect-error-allowed: proves workerd refuses it
     expect(error).toBeInstanceOf(TypeError)
     expect(String((error as Error).message)).toMatch(/redirect/i)
   })
@@ -56,5 +56,19 @@ describe('outboundFetch in the Workers runtime', () => {
     expect((await readBoundedBytes(await outboundFetch('https://outbound.test/bytes/2048'), { maxBytes: 2048 })).byteLength).toBe(2048)
     expect(await failure(readBoundedBytes(await outboundFetch('https://outbound.test/bytes/2049'), { maxBytes: 2048 })))
       .toMatchObject({ code: 'too_large' })
+  })
+
+  it('a transport that ignores its signal still ends at the deadline with the typed error', async () => {
+    const deaf: typeof fetch = () => new Promise(resolve => setTimeout(() => resolve(new Response('late')), 400))
+    const started = Date.now()
+    expect(await failure(outboundFetch('https://outbound.test/ok', {}, { fetch: deaf, timeoutMs: 50 }))).toMatchObject({ code: 'deadline' })
+    expect(Date.now() - started).toBeLessThan(350)
+  })
+
+  it('refuses a timeoutMs above 2^31 - 1 ms (it would fire at once where timers clamp it) and accepts the maximum', async () => {
+    await expect(outboundFetch('https://outbound.test/ok', {}, { timeoutMs: 2 ** 31 })).rejects.toBeInstanceOf(RangeError)
+    await expect(readBoundedBytes(new Response('x'), { timeoutMs: 2 ** 31 })).rejects.toBeInstanceOf(RangeError)
+    const response = await outboundFetch('https://outbound.test/ok', {}, { timeoutMs: OUTBOUND_MAX_TIMEOUT_MS })
+    expect(await readBoundedText(response, { timeoutMs: OUTBOUND_MAX_TIMEOUT_MS })).toBe('ok')
   })
 })
