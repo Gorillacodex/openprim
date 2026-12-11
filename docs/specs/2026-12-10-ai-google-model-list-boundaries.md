@@ -12,7 +12,26 @@ Pages are read in order until a page has no `nextPageToken`: the field is absent
 
 ## Result
 
-An entry is kept when its `name` is `models/<id>` with `<id>` matching `[A-Za-z0-9][A-Za-z0-9._-]{0,199}` and its `supportedGenerationMethods` array includes `generateContent`. Other entries, including tuned models, non-objects and unsafe names, are skipped. Each kept model is `{ id, label, capabilities: { generate: true } }`: the id without the `models/` prefix, and the trimmed `displayName` as label when it is a nonblank string of at most 200 characters, otherwise the id. The first entry for an id wins; order follows the pages.
+An entry is kept when its `name` is `models/<id>` with `<id>` matching `[A-Za-z0-9][A-Za-z0-9._-]{0,199}` and its `supportedGenerationMethods` array includes `generateContent`. Other entries, including tuned models, non-objects and unsafe names, are skipped. Each kept model is `{ id, label, capabilities: { generate: true }, output, systemInstruction }`: the id without the `models/` prefix, and the trimmed `displayName` as label when it is a nonblank string of at most 200 characters, otherwise the id. The first entry for an id wins; order follows the pages.
+
+## Output and system instruction
+
+`generateContent` is offered by text models and also by text-to-speech, image, live audio, robotics and computer-use models, and by Gemma, which refuses a system instruction (`Developer instruction is not enabled`). `models.list` has no output-modality field, so the adapter classifies each kept model with `classifyGoogleModel({ id, displayName, description })`, exported from `@openprim/ai/google` so a host can classify a stored id the same way. The classification is **best effort**, from names and descriptions only, using rules, never a list of model names. Each capability is known-yes, known-no or unknown, and a model with no evidence is unknown, never "text that takes a system instruction".
+
+- The id and the display name are read as lower-case words (split on every character that is not a letter or a digit), so `imagine` is not `image` and `latest` is not `live`.
+- The description is read up to its first 2000 characters, by the list and by `classifyGoogleModel` alike, so the same metadata gives the same answer on both paths.
+- `output: 'audio'` when a word is `tts`, `audio` (`native-audio`), `live`, `speech`, `lyria` or `music`.
+- Otherwise `output: 'image'` when a word is `image` (`-image`, `image-generation`) or `imagen`, or the words `nano` `banana` follow each other.
+- Otherwise `output: 'other'` when a word is `robotics`, `video`, `veo`, `omni`, `genie`, `embedding`, `transcribe` or `decision`, or the pairs `computer` `use` or `deep` `research` occur.
+- Otherwise the description counts for phrases that name a non-text output: "text-to-speech" or "native audio" → audio; "image generation", "image editing", "image preview" or "generates images" → image; "video generation" → other. A description that says what a model accepts ("understands text, images and audio") changes nothing.
+- Otherwise `output: 'text'` when a word is `gemini`, `gemma` or `learnlm` (families whose models output text), or the description names text output ("text generation", "generates text", "large language model").
+- Otherwise `output: 'unknown'`.
+- Text output is known-yes for `'text'`, known-no for `'image'`, `'audio'` and `'other'`, unknown for `'unknown'`.
+- `systemInstruction` (`ModelCapability`: `'yes' | 'no' | 'unknown'`): `'no'` when a word is `gemma`; `'yes'` for a text model with the word `gemini` or `learnlm`; `'unknown'` for everything else, including non-text models and text known only from a description.
+
+## Filters
+
+`listModels(options?: ListModelsOptions)`: `{ output?: ModelOutput; systemInstruction?: ModelCapability }`. Each field given keeps only the models whose field equals it, applied after every page is read and deduplicated. The strict match `listModels({ output: 'text', systemInstruction: 'yes' })` returns only models known to output text and known to take a system instruction; a model unknown on either count is excluded. With no options, or `{}`, the list is every kept model, as before. The page cap and the errors are the same with or without options. `ModelOption.output` and `ModelOption.systemInstruction` are optional in the shared type; other adapters may leave them out, and a host doing a strict match treats an absent field as unknown.
 
 ## Errors
 

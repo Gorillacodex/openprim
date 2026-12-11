@@ -15,7 +15,10 @@ import {
   type AIContentBlock,
   type AIMessage,
   type AIRequest,
+  type ListModelsOptions,
+  type ModelCapability,
   type ModelOption,
+  type ModelOutput,
 } from './index.js'
 import { isOutboundFetchError, outboundFetch, readBoundedBytes, type OutboundRequestInit } from '@openprim/util/outbound-fetch'
 
@@ -393,17 +396,77 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
   }
 }
 
+/** A model as `classifyGoogleModel` reads it: its id (without `models/`), and its display name and description when known. */
+export type GoogleModelFacts = { id: string; displayName?: string; description?: string }
+
+/** The words of a name, lower case: split on everything that is not a letter or a digit. */
+const words = (value: string | undefined): string[] => (value ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+const hasPair = (list: string[], first: string, second: string): boolean => list.some((word, index) => word === first && list[index + 1] === second)
+
+/** Words (or families) in the id or display name that mark a model's output. */
+const AUDIO_WORDS = ['tts', 'audio', 'live', 'speech', 'lyria', 'music']
+const IMAGE_WORDS = ['image', 'imagen']
+const OTHER_WORDS = ['robotics', 'video', 'veo', 'omni', 'genie', 'embedding', 'transcribe', 'decision']
+/** Description phrases that name what a model outputs (a description that says what it accepts, such as images, is not one). */
+const AUDIO_DESCRIPTION = /\btext[- ]to[- ]speech\b|\bnative audio\b/i
+const IMAGE_DESCRIPTION = /\bimage (?:generation|editing|preview)\b|\bgenerat(?:es|ing|e) images?\b/i
+const OTHER_DESCRIPTION = /\bvideo generation\b/i
+/** Families whose models output text unless a word above says otherwise, and description phrases that name text output. */
+const TEXT_FAMILIES = ['gemini', 'gemma', 'learnlm']
+const TEXT_DESCRIPTION = /\btext generation\b|\bgenerates? text\b|\blarge language model\b/i
+/** How much of a description is read, by the list and by classifyGoogleModel alike. */
+const MAX_DESCRIPTION_CHARS = 2000
+
+function outputOf(names: string[], description: string | undefined): ModelOutput {
+  if (AUDIO_WORDS.some((word) => names.includes(word))) return 'audio'
+  if (IMAGE_WORDS.some((word) => names.includes(word)) || hasPair(names, 'nano', 'banana')) return 'image'
+  if (OTHER_WORDS.some((word) => names.includes(word)) || hasPair(names, 'computer', 'use') || hasPair(names, 'deep', 'research')) return 'other'
+  if (description !== undefined) {
+    if (AUDIO_DESCRIPTION.test(description)) return 'audio'
+    if (IMAGE_DESCRIPTION.test(description)) return 'image'
+    if (OTHER_DESCRIPTION.test(description)) return 'other'
+  }
+  if (TEXT_FAMILIES.some((word) => names.includes(word))) return 'text'
+  if (description !== undefined && TEXT_DESCRIPTION.test(description)) return 'text'
+  return 'unknown'
+}
+
+/**
+ * What a Google model outputs and whether it accepts a system instruction, best effort: `models.list` has no output-modality
+ * field, so this reads the id and display name as words, and the first 2000 characters of the description only for phrases
+ * that name an output. `tts`, `audio` (`native-audio`), `live`, `speech`, `lyria` or `music` → audio; `image`
+ * (`image-generation`), `imagen` or `nano-banana` → image; `robotics`, `computer-use`, `video`, `veo`, `omni`, `genie`,
+ * `embedding`, `transcribe`, `decision` or `deep-research` → other; then the `gemini`, `gemma` or `learnlm` family, or a
+ * description naming text output → text; no evidence → unknown. System instruction: `'no'` for the Gemma family, `'yes'` for a
+ * Gemini or LearnLM text model, `'unknown'` otherwise. A strict match excludes unknown.
+ */
+export function classifyGoogleModel(model: GoogleModelFacts): { output: ModelOutput; systemInstruction: ModelCapability } {
+  const names = [...words(model.id), ...words(model.displayName)]
+  const output = outputOf(names, model.description?.slice(0, MAX_DESCRIPTION_CHARS))
+  const systemInstruction: ModelCapability = names.includes('gemma') ? 'no'
+    : output === 'text' && (names.includes('gemini') || names.includes('learnlm')) ? 'yes' : 'unknown'
+  return { output, systemInstruction }
+}
+
+const stringOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+
 /** One entry of `models.list` as a ModelOption, or null when it can't generate text or its name is not a model's. */
 function modelOptionOf(entry: unknown): ModelOption | null {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
-  const { name, displayName, supportedGenerationMethods } = entry as Record<string, unknown>
+  const { name, displayName, description, supportedGenerationMethods } = entry as Record<string, unknown>
   if (typeof name !== 'string') return null
   const id = MODEL_NAME.exec(name)?.[1]
   if (id === undefined) return null
   if (!Array.isArray(supportedGenerationMethods) || !supportedGenerationMethods.includes('generateContent')) return null
   const label = typeof displayName === 'string' && displayName.trim() !== '' && displayName.length <= 200 ? displayName.trim() : id
-  return { id, label, capabilities: { generate: true } }
+  const { output, systemInstruction } = classifyGoogleModel({ id, displayName: stringOf(displayName), description: stringOf(description) })
+  return { id, label, capabilities: { generate: true }, output, systemInstruction }
 }
+
+/** Whether a model passes listModels' filters. */
+const passes = (model: ModelOption, options: ListModelsOptions | undefined): boolean =>
+  (options?.output === undefined || model.output === options.output) &&
+  (options?.systemInstruction === undefined || model.systemInstruction === options.systemInstruction)
 
 export function makeGoogleAdapter(creds: GoogleCreds) {
   const capabilities = { provider: 'google', supportsCancellation: true, supportsDeadline: true, supportsJsonOutput: true }
@@ -473,9 +536,11 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
    * for generation (AuthError for a refused or malformed key, QuotaExhaustedError, RateLimitError, TransientError for 5xx or
    * network failures, FatalError for other refusals); a malformed page is a GenerationResponseError. At most MAX_MODEL_PAGES
    * pages are read: when the last still names a next page, ModelListTruncatedError, never a partial list. An injected client
-   * without `models.list` rejects with GenerationControlError('unsupported_capability').
+   * without `models.list` rejects with GenerationControlError('unsupported_capability'). Each model carries `output` and
+   * `systemInstruction` (classifyGoogleModel); `options` keeps only the models whose fields equal the ones given, after the
+   * whole list is read and deduplicated.
    */
-  async function listModels(): Promise<ModelOption[]> {
+  async function listModels(options?: ListModelsOptions): Promise<ModelOption[]> {
     try {
       const client = await createGoogleClient(creds)
       const list = client.models.list?.bind(client.models)
@@ -492,7 +557,7 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
           if (option !== null && !models.has(option.id)) models.set(option.id, option)
         }
         // Only an absent or empty token ends the list; any other non-string token is a malformed page, never the end.
-        if (nextPageToken === undefined || nextPageToken === '') return [...models.values()]
+        if (nextPageToken === undefined || nextPageToken === '') return [...models.values()].filter((model) => passes(model, options))
         if (typeof nextPageToken !== 'string') throw new GenerationResponseError('google')
         pageToken = nextPageToken
       }

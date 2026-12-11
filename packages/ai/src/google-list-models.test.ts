@@ -34,8 +34,8 @@ describe('google adapter listModels', () => {
     const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(models).toEqual([
-      { id: 'fixture-text-a', label: 'Fixture A', capabilities: { generate: true } },
-      { id: 'fixture-text-b', label: 'fixture-text-b', capabilities: { generate: true } },
+      { id: 'fixture-text-a', label: 'Fixture A', capabilities: { generate: true }, output: 'unknown', systemInstruction: 'unknown' },
+      { id: 'fixture-text-b', label: 'fixture-text-b', capabilities: { generate: true }, output: 'unknown', systemInstruction: 'unknown' },
     ])
   })
 
@@ -47,7 +47,7 @@ describe('google adapter listModels', () => {
       model('fixture-good', ['generateContent'], ' '),
     ] })))
     expect(await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()).toEqual([
-      { id: 'fixture-good', label: 'fixture-good', capabilities: { generate: true } },
+      { id: 'fixture-good', label: 'fixture-good', capabilities: { generate: true }, output: 'unknown', systemInstruction: 'unknown' },
     ])
   })
 
@@ -144,7 +144,7 @@ describe('google adapter listModels', () => {
     const list = vi.fn(async () => ({ models: [model('fixture-injected', ['generateContent'], 'Injected')] }))
     const client: GoogleGenAIClient = { models: { list, generateContent: vi.fn() } }
     expect(await makeGoogleAdapter({ apiKey: 'k', createClient: () => client }).listModels()).toEqual([
-      { id: 'fixture-injected', label: 'Injected', capabilities: { generate: true } },
+      { id: 'fixture-injected', label: 'Injected', capabilities: { generate: true }, output: 'unknown', systemInstruction: 'unknown' },
     ])
     expect(list).toHaveBeenCalledWith({ pageSize: 1000 })
     const bare: GoogleGenAIClient = { models: { generateContent: vi.fn() } }
