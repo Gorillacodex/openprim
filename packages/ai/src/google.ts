@@ -261,8 +261,13 @@ export function mapGeminiResponse(body: GeminiResponse, provider: string, model:
 
 /** Google's message for a key it does not know (HTTP 400): reason API_KEY_INVALID, "API key not valid. Please pass a valid API key." */
 const INVALID_KEY = /API_KEY_INVALID|API key not valid/i
-/** Google's wording of a billing failure: prepaid credits used up ("Your prepayment credits are depleted"), billing not enabled. */
-const BILLING_WORDS = /prepay|prepaid|\bcredits?\b|billing/i
+/**
+ * Google's wording of a billing failure: prepaid credits used up ("Your prepayment credits are depleted"). On a 400 or 403 also
+ * billing not enabled ("Please enable billing on your project"). Never the bare word "billing": Google's quota answer (429) says
+ * "please check your plan and billing details".
+ */
+const CREDITS_WORDS = /prepay|prepaid|credits? (?:are |is |have been )?(?:depleted|exhausted|used up)/i
+const BILLING_OFF_WORDS = /enable billing|billing (?:is )?(?:not enabled|disabled)|billing account/i
 /** ErrorInfo reasons that say the key may not call this API: the API is not enabled for its project, or the key is restricted. */
 const ACCESS_REASONS = /^(?:SERVICE_DISABLED|API_KEY_[A-Z_]*BLOCKED|CONSUMER_INVALID|ACCESS_TOKEN_SCOPE_INSUFFICIENT)$/
 /** Finish or prompt block reasons that mean the safety filters (or a policy) stopped the reply. */
@@ -275,7 +280,8 @@ function googleReason(httpStatus: number | undefined, status: string | undefined
   if (httpStatus === 400 && (reasons.includes('API_KEY_INVALID') || INVALID_KEY.test(message))) return 'key_invalid'
   if (httpStatus === 403 && /leaked/i.test(message)) return 'key_invalid'
   if (reasons.some(reason => ACCESS_REASONS.test(reason))) return 'permission_denied'
-  if (httpStatus === 402 || ((httpStatus === 400 || httpStatus === 403 || httpStatus === 429) && BILLING_WORDS.test(message))) return 'billing'
+  if (httpStatus === 402 || ((httpStatus === 400 || httpStatus === 403 || httpStatus === 429) && CREDITS_WORDS.test(message))) return 'billing'
+  if ((httpStatus === 400 || httpStatus === 403) && BILLING_OFF_WORDS.test(message)) return 'billing'
   if (httpStatus === 403) return 'permission_denied'
   if (httpStatus === 429) return status === 'RESOURCE_EXHAUSTED' || /RESOURCE_EXHAUSTED|quota/i.test(message) ? 'quota' : 'rate_limit'
   if (httpStatus === 404) return 'model_not_found'

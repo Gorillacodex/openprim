@@ -28,7 +28,7 @@ From the HTTP status, `error.status`, the `ErrorInfo` reasons in `error.details`
 2. 400 with reason `API_KEY_INVALID` or the message "API key not valid" → `key_invalid`.
 3. 403 whose message says the key was reported as leaked → `key_invalid`.
 4. Reason `SERVICE_DISABLED`, `API_KEY_…BLOCKED` (service, HTTP referrer, IP address, Android or iOS app), `CONSUMER_INVALID` or `ACCESS_TOKEN_SCOPE_INSUFFICIENT` → `permission_denied` (the API is not enabled for the key's project, or the key is restricted).
-5. 402, or 400, 403 or 429 whose message names prepayment, prepaid, credits or billing → `billing` ("Your prepayment credits are depleted", "Please enable billing").
+5. 402, or 400, 403 or 429 whose message says the prepaid credits are used up (prepay, prepaid, credits depleted, exhausted or used up) → `billing` ("Your prepayment credits are depleted"); a 400 or 403 whose message says billing is off (enable billing, billing not enabled or disabled, billing account) → `billing`. Never the bare word "billing": Google's quota answer (429) says "please check your plan and billing details", which is a quota.
 6. Other 403 → `permission_denied`.
 7. 429 with status `RESOURCE_EXHAUSTED` or a message naming it or a quota → `quota`; other 429 → `rate_limit`.
 8. 404 → `model_not_found`.

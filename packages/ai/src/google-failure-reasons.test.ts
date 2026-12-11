@@ -32,6 +32,8 @@ describe('Google failure reasons', () => {
     ['credits wording on a 429', 429, googleError(429, 'RESOURCE_EXHAUSTED', 'Your prepayment credits are depleted.'), QuotaExhaustedError, 'billing'],
     ['billing not enabled (400 FAILED_PRECONDITION)', 400, googleError(400, 'FAILED_PRECONDITION', 'Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.'), FatalError, 'billing'],
     ['a quota used up (429)', 429, googleError(429, 'RESOURCE_EXHAUSTED', 'You exceeded your current quota, please check your plan.'), QuotaExhaustedError, 'quota'],
+    // Google's own quota text names billing too: it is a quota, not credits used up.
+    ["a quota used up, in Google's words (429)", 429, googleError(429, 'RESOURCE_EXHAUSTED', 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.'), QuotaExhaustedError, 'quota'],
     ['too many requests (429, no status)', 429, {}, RateLimitError, 'rate_limit'],
     ['a key Google does not know (400 API_KEY_INVALID)', 400, googleError(400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.', ['API_KEY_INVALID']), AuthError, 'key_invalid'],
     ['unauthenticated (401)', 401, googleError(401, 'UNAUTHENTICATED', 'Request had invalid authentication credentials.'), AuthError, 'key_invalid'],
