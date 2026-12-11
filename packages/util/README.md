@@ -23,7 +23,9 @@ fetch refuses `redirect: 'error'` with a TypeError before any request, so every 
 never reach it. Transport failures are `network`, `deadline` or `canceled` with fixed messages (the
 transport's own error is the non-enumerable `cause`); an injected `fetch` keeps a package's test seam. The
 request's `timeoutMs` ends when the response arrives; a body read has its own `timeoutMs` (pass `remainingMs` of the
-call's budget). Deadlines take any positive finite number of milliseconds, rounded up. The
+call's budget). Deadlines take any positive finite number of milliseconds, rounded up, at most `OUTBOUND_MAX_TIMEOUT_MS`
+(2^31 - 1 ms; a longer one is a `RangeError`, as Node would clamp it to an instant timeout), and they hold even
+against a transport or body source that ignores cancellation. The
 leaf is tested under Node and inside workerd (`vitest.cloudflare.config.ts`).
 
 ## Message templates
