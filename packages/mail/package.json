@@ -60,7 +60,7 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.cloudflare.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -86,6 +86,7 @@
     }
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
     "@openprim/record-store": "workspace:*",
     "@aws-sdk/client-sesv2": "catalog:",
     "@tooling/tsdown-config": "workspace:*",

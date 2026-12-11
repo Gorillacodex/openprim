@@ -28,7 +28,7 @@ describe('PayPal subscription management', () => {
     expect(new Headers(request.init?.headers).get('PayPal-Request-Id')).toBe('operation-1')
     expect(JSON.parse(String(request.init?.body))).toMatchObject({ plan_id: plan, custom_id: input.customId,
       plan: { billing_cycles: [{ sequence: 1, pricing_scheme: { fixed_price: { currency_code: 'USD', value: '25.00' } } }] } })
-    expect(request.init?.redirect).toBe('error')
+    expect(request.init?.redirect).toBe('manual')
   })
   it('recovers checkout approval from an existing resource without another create', async () => {
     const { provider, requests } = setup(snapshot)

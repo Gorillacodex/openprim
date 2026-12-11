@@ -58,7 +58,7 @@ let httpCalls = 0
 globalThis.fetch = async (input, init) => {
   httpCalls++
   if (String(input) !== 'https://generativelanguage.googleapis.com/v1beta/models/fixture:generateContent' ||
-      init?.redirect !== 'error' || new Headers(init.headers).get('x-goog-api-key') !== 'synthetic') {
+      init?.redirect !== 'manual' || new Headers(init.headers).get('x-goog-api-key') !== 'synthetic') {
     throw new Error('packed HTTP wire mismatch')
   }
   return Response.json({

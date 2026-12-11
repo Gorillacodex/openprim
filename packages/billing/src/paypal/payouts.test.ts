@@ -30,7 +30,7 @@ describe('secaudit-reviewed-payout PayPal adapter', () => {
     const sent = calls.find(call => call.url.endsWith('/v1/payments/payouts'))!
     expect(new Headers(sent.init?.headers).get('PayPal-Request-Id')).toBe(payoutRequestKey(request.payoutId))
     expect(JSON.parse(String(sent.init?.body))).toEqual({ sender_batch_header: { sender_batch_id: key }, items: [{ recipient_type: 'EMAIL', receiver: request.recipient.id, sender_item_id: key, amount: { value: '50.31', currency: 'USD' } }] })
-    expect(sent.init?.redirect).toBe('error')
+    expect(sent.init?.redirect).toBe('manual')
     expect(sent.init?.signal).toBeInstanceOf(AbortSignal)
   })
   it('never calls a batch SUCCESS response paid without verified item success', async () => {

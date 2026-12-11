@@ -16,7 +16,7 @@ function json(value: unknown, status = 200) { return new Response(JSON.stringify
 function fixture(search: unknown = page(), fresh: unknown = document()) {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const path = String(input)
-    expect(init).toMatchObject({ redirect: 'error', cache: 'no-store' })
+    expect(init).toMatchObject({ redirect: 'manual', cache: 'no-store' })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     if (path === baseUrl + '/account/token') {
       expect(init?.method).toBe('POST'); expect(JSON.parse(String(init?.body))).toEqual({ id: credentials.apiUser, secret: credentials.apiPass })

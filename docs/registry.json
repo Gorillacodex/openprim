@@ -199,7 +199,8 @@
         "@openprim/db",
         "@openprim/jobs",
         "@openprim/ledger",
-        "@openprim/tax"
+        "@openprim/tax",
+        "@openprim/util"
       ],
       "peer": [
         "drizzle-orm",
@@ -1914,6 +1915,9 @@
         },
         {
           "name": "memo"
+        },
+        {
+          "name": "outbound-fetch"
         },
         {
           "name": "password"

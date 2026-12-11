@@ -292,7 +292,7 @@ describe('billing/paypal', () => {
       currency: 'USD', refundKey: 'staff-refund-1' })).resolves.toEqual({ kind: 'confirmed',
       providerRefundId: 'REFUND-1', amountMinor: 325n, currency: 'USD' })
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/v1/payments/sale/SALE-1/refund'),
-      expect.objectContaining({ redirect: 'error', headers: expect.objectContaining({ 'PayPal-Request-Id': 'staff-refund-1' }),
+      expect.objectContaining({ redirect: 'manual', headers: expect.objectContaining({ 'PayPal-Request-Id': 'staff-refund-1' }),
         body: JSON.stringify({ amount: { total: '3.25', currency: 'USD' } }) }))
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/v2/payments/captures/SALE-1'), expect.anything())
   })

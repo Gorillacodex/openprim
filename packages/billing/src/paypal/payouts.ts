@@ -1,6 +1,10 @@
 import { assertPayoutRequest, formatPayoutAmount, parsePayoutAmount, payoutRequestKey, PayoutError, type PayoutOutcome, type PayoutRequest } from '../payouts.js'
 import type { PaypalClient } from './client.js'
 import { PaypalApiError } from './types.js'
+import { isOutboundFetchError, outboundFetch, readBoundedBytes, remainingMs } from '@openprim/util/outbound-fetch'
+
+/** Statuses whose response has no body (a Response for them must be built with a null body). */
+const NULL_BODY = new Set([101, 103, 204, 205, 304])
 
 const CURRENCIES = new Set(['AUD', 'BRL', 'CAD', 'CHF', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'ILS', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'THB', 'USD'])
 const REJECTED = new Set(['SENDER_EMAIL_UNCONFIRMED', 'AUTHORIZATION_ERROR', 'PERMISSION_DENIED', 'NOT_AUTHORIZED', 'INSUFFICIENT_FUNDS'])
@@ -83,8 +87,17 @@ export function payoutFetch(base: string, fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.origin !== base || url.username || url.password) throw new PayoutError('PAYOUT_INVALID_INPUT')
-    const response = await fetcher(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(15_000) })
-    if (response.status >= 300 && response.status < 400) throw new PayoutError('PAYOUT_INVALID_RESPONSE')
-    return response
+    // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is never followed with the token.
+    // The request's deadline ends when the answer arrives; the body is read here within the rest of the budget, so the client's
+    // own reads of it never wait on the network.
+    const started = Date.now()
+    try {
+      const response = await outboundFetch(input, init, { fetch: fetcher, timeoutMs: 15_000 })
+      const body = NULL_BODY.has(response.status) ? null : await readBoundedBytes(response, { timeoutMs: remainingMs(started, 15_000) })
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+    } catch (error) {
+      if (isOutboundFetchError(error) && error.code === 'redirect') throw new PayoutError('PAYOUT_INVALID_RESPONSE')
+      throw isOutboundFetchError(error) && error.cause !== undefined ? error.cause : error
+    }
   }
 }

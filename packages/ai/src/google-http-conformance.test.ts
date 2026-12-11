@@ -137,7 +137,7 @@ describe('Google REST transport conformance', () => {
     const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent')
       expect(init?.method).toBe('POST')
-      expect(init?.redirect).toBe('error')
+      expect(init?.redirect).toBe('manual')
       expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('synthetic-key')
       expect(String(url)).not.toContain('synthetic-key')
       expect(JSON.parse(String(init?.body))).toEqual({

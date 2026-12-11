@@ -1,6 +1,7 @@
 import { PaypalSubscriptionError, subscriptionStateRequest, type PaypalSubscriptionStateInput, subscriptionCreateBody, subscriptionResourceId, subscriptionSnapshot, subscriptionApproval, subscriptionTransactionPath, subscriptionTransactions, type PaypalSubscriptionCheckoutInput, type PaypalSubscriptionRevisionInput, type PaypalSubscriptionTransactionQuery, type PaypalSubscriptionCheckout, type PaypalSubscriptionSnapshot, type PaypalSubscriptionRevision, type PaypalSubscriptionTransaction } from './subscription-management.js'
 import type { ChargeRequest, RefundRequest, RefundReconciliationRequest } from '../index.js'
 import type { CreateSubscriptionInput } from '../subscriptions/index.js'
+import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
 import {
   buildOrderCreateBody,
   buildSubscriptionCreateBody,
@@ -93,7 +94,7 @@ export class PaypalClient {
   async refundSale(req: RefundReconciliationRequest): Promise<PaypalRefund> {
     return this.requestJson<PaypalRefund>(
       `/v1/payments/sale/${req.providerChargeId}/refund`,
-      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'PayPal-Request-Id': req.refundKey },
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'PayPal-Request-Id': req.refundKey },
         body: JSON.stringify({ amount: { total: `${req.amountMinor / 100n}.${(req.amountMinor % 100n).toString().padStart(2, '0')}`, currency: req.currency } }) },
       [200, 201, 202],
     )
@@ -191,14 +192,22 @@ export class PaypalClient {
     okStatuses: readonly number[] = [200],
   ): Promise<T> {
     const token = await this.getAccessToken()
-    const response = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
-      ...init,
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(init.headers ?? {}),
-      },
-    })
+    // @openprim/util/outbound-fetch: redirect 'manual' (Workers refuse 'error'); a redirect is a PaypalApiError, never followed
+    // with the bearer token. Other transport failures rethrow the transport's own error, as before.
+    let response: Response
+    try {
+      response = await outboundFetch(`${this.apiBaseUrl}${path}`, {
+        ...init,
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(init.headers ?? {}),
+        },
+      }, { fetch: this.fetchImpl })
+    } catch (error) {
+      if (isOutboundFetchError(error) && error.code === 'redirect') throw new PaypalApiError(path, error.status ?? 0, null)
+      throw isOutboundFetchError(error) && error.cause !== undefined ? error.cause : error
+    }
 
     if (!okStatuses.includes(response.status)) {
       throw new PaypalApiError(path, response.status, await safeParseBody(response))
