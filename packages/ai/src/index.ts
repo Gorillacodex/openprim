@@ -153,6 +153,11 @@ export type ProviderFailure = {
   status?: string
   detailReason?: string
   providerMessage?: string
+  /**
+   * How long the provider asked to wait before trying again (ms): Google's RetryInfo `retryDelay`, else a Retry-After header.
+   * Absent when it said nothing. A host's retry honours it only when it is short (callWithRetry, isTransientFailure).
+   */
+  retryAfterMs?: number
 }
 
 /** The most of a provider's message a failure carries. */
@@ -469,6 +474,8 @@ export function assertUsageBoundary(usage: AIUsage): void {
     )
   }
 }
+
+export { callWithRetry, failureReasonOf, isTransientFailure, parseRetryAfter, withRetry, type RetryPolicy } from './retry.js'
 
 export async function executeWithFallback(
   req: AIRequest,

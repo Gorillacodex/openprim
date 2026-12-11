@@ -149,3 +149,60 @@ describe('withTimeout', () => {
     expect(failure.failure).toEqual({ reason: 'timeout' })
   })
 })
+
+describe('the wait Google asks for (retryAfterMs)', () => {
+  const retryInfo = (retryDelay: string) => ({ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay })
+
+  it("a 429 quota answer with RetryInfo carries its retryDelay", async () => {
+    const body = googleError(429, 'RESOURCE_EXHAUSTED', 'You exceeded your current quota, please check your plan and billing details.')
+    body.error.details.push({ '@type': 'type.googleapis.com/google.rpc.QuotaFailure' } as never, retryInfo('34s') as never)
+    vi.stubGlobal('fetch', answer(429, body))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(request))
+    expect(failure).toBeInstanceOf(QuotaExhaustedError)
+    expect(failure.failure).toMatchObject({ reason: 'quota', httpStatus: 429, retryAfterMs: 34_000 })
+  })
+
+  it.each([['0.5s', 500], ['1.000340s', 1_001], ['0s', 0]])('RetryInfo %s is %d ms', async (delay, ms) => {
+    const body = googleError(503, 'UNAVAILABLE', 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.')
+    body.error.details.push(retryInfo(delay) as never)
+    vi.stubGlobal('fetch', answer(503, body))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(request))
+    expect(failure).toBeInstanceOf(TransientError)
+    expect(failure.failure).toMatchObject({ reason: 'unavailable', retryAfterMs: ms })
+  })
+
+  it('a malformed retryDelay is no wait', async () => {
+    const body = googleError(429, 'RESOURCE_EXHAUSTED', 'quota')
+    body.error.details.push(retryInfo('soon') as never)
+    vi.stubGlobal('fetch', answer(429, body))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(request))
+    expect(failure.failure).not.toHaveProperty('retryAfterMs')
+  })
+
+  it('a Retry-After header when the answer has no RetryInfo', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(googleError(503, 'UNAVAILABLE', 'The model is overloaded.'), { status: 503, headers: { 'retry-after': '2' } })))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(request))
+    expect(failure.failure).toMatchObject({ reason: 'unavailable', httpStatus: 503, retryAfterMs: 2_000 })
+  })
+
+  it('RetryInfo wins over the header', async () => {
+    const body = googleError(429, 'RESOURCE_EXHAUSTED', 'quota')
+    body.error.details.push(retryInfo('3s') as never)
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body, { status: 429, headers: { 'retry-after': '9' } })))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(request))
+    expect(failure.failure).toMatchObject({ retryAfterMs: 3_000 })
+  })
+
+  it('an error answer with no JSON keeps the header\'s wait', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>busy</html>', { status: 503, headers: { 'retry-after': '1' } })))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).callWithMetadata(request))
+    expect(failure).toBeInstanceOf(TransientError)
+    expect(failure.failure).toEqual({ reason: 'unavailable', httpStatus: 503, retryAfterMs: 1_000 })
+  })
+
+  it("an injected client's error keeps a numeric retryAfterMs and drops any other", async () => {
+    const createClient = () => ({ models: { generateContent: async () => { throw new TransientError('x', 'google', undefined, { reason: 'unavailable', retryAfterMs: 'later' as never }) } } })
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY, createClient } as never).call(request))
+    expect(failure.failure).toEqual({ reason: 'unavailable' })
+  })
+})

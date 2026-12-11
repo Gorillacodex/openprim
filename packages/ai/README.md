@@ -138,6 +138,17 @@ Each model carries `output` (`'text' | 'image' | 'audio' | 'other' | 'unknown'`)
 `systemInstruction` (`'yes' | 'no' | 'unknown'`), set best effort by `classifyGoogleModel` from rules on
 its id, display name and description (TTS, image, live audio, robotics, computer-use and decision models
 are not text; Gemma refuses a system instruction; a model with no evidence is unknown on both counts).
+
+The adapters never retry. A Google failure's `retryAfterMs` is the wait Google asked for (its `RetryInfo` `retryDelay`,
+else a `Retry-After` header). A host that wants another try before it reports a failure wraps the adapter with
+`withRetry(adapter, { budgetMs })`, or runs its own call through `callWithRetry`. Only a passing failure is tried again, by
+its `failure.reason` (`failureReasonOf`, `isTransientFailure`): `unavailable`, `network` and `timeout` always, `quota`
+and `rate_limit` only when `retryAfterMs` is at most `maxRetryAfterMs` (5 s by default); never billing (a 429 that names
+prepaid credits included), a refused key, denied access, a missing model, a blocked or unusable reply or a bad request, and
+never an error that is not an `AIError`. The waits back off exponentially with equal jitter (`baseDelayMs` 500, doubling,
+at most `maxDelayMs` 4 000; the provider's own wait when it gave one), all inside one `budgetMs`; each try gets the time
+left (as `deadlineMs` too when the adapter supports deadlines, so the request is aborted), and no wait or try starts that
+the budget cannot fit. The last failure is thrown as it was.
 The strict match `listModels({ output: 'text', systemInstruction: 'yes' })` returns only models known to
 output text and take a system message, never an unknown one; with no options the list is unchanged.
 `metadata.billingUsage` preserves bounded allowlisted provider token counts for
