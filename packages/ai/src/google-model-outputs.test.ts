@@ -1,6 +1,8 @@
 // What a Google model outputs and whether it takes a system instruction (classifyGoogleModel), and listModels' filter.
 // models.list has no output-modality field, so the adapter reads the model id, display name and description by rules
-// (tokens and families), never a list of model names. Ids below are from Google's model list as published in 2026.
+// (tokens and families), never a list of model names: best effort, and a model it has no evidence for is unknown on both
+// counts, which a strict match ({ output: 'text', systemInstruction: 'yes' }) excludes. Ids below are from Google's model list
+// as published in 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { classifyGoogleModel, makeGoogleAdapter, type GoogleGenAIClient } from './google.js'
 
@@ -9,7 +11,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const text = { output: 'text', systemInstruction: true }
+const text = { output: 'text', systemInstruction: 'yes' }
+const unknown = { output: 'unknown', systemInstruction: 'unknown' }
 
 describe('classifyGoogleModel', () => {
   it.each([
@@ -62,22 +65,38 @@ describe('classifyGoogleModel', () => {
 
   it('the Gemma family is text that refuses a system instruction', () => {
     for (const id of ['gemma-3-27b-it', 'gemma-3n-e4b-it', 'gemma-3-1b-it', 'gemma-4-31b-it']) {
-      expect(classifyGoogleModel({ id })).toEqual({ output: 'text', systemInstruction: false })
+      expect(classifyGoogleModel({ id })).toEqual({ output: 'text', systemInstruction: 'no' })
     }
   })
 
-  it('reads tokens, never substrings', () => {
-    // "imagine", "deliver", "oliver", "gemmaology" and "latest" hold no image, live, gemma or tts token.
-    for (const id of ['gemini-imagine-1', 'deliver-2', 'oliver-flash', 'gemmaology-1', 'gemini-pro-latest', 'attest-1']) {
-      expect(classifyGoogleModel({ id })).toEqual(text)
+  it('a model with no evidence is unknown on both counts, never text that takes a system instruction', () => {
+    for (const id of ['antigravity-preview-09-2026', 'fixture-text', 'aqa', 'model-x-2']) {
+      expect(classifyGoogleModel({ id })).toEqual(unknown)
     }
+    expect(classifyGoogleModel({ id: 'fixture-plain', displayName: 'Fixture plain', description: 'A new model.' })).toEqual(unknown)
+  })
+
+  it('a description that names text output is evidence for text, not for a system instruction', () => {
+    expect(classifyGoogleModel({ id: 'fixture-t', description: 'A large language model for text generation.' })).toEqual({ output: 'text', systemInstruction: 'unknown' })
+  })
+
+  it('non-text models: what they output is known, whether they take a system instruction is not', () => {
+    expect(classifyGoogleModel({ id: 'gemini-2.5-flash-preview-tts' })).toEqual({ output: 'audio', systemInstruction: 'unknown' })
+    expect(classifyGoogleModel({ id: 'gemini-2.5-flash-image' })).toEqual({ output: 'image', systemInstruction: 'unknown' })
+  })
+
+  it('reads tokens, never substrings', () => {
+    // "imagine", "latest" and "geminis" hold no image, live or gemini token; "gemmaology" and "attest" no gemma or tts token.
+    for (const id of ['gemini-imagine-1', 'gemini-pro-latest']) expect(classifyGoogleModel({ id })).toEqual(text)
+    for (const id of ['deliver-2', 'oliver-flash', 'gemmaology-1', 'attest-1', 'geminis-1']) expect(classifyGoogleModel({ id })).toEqual(unknown)
   })
 
   it('the display name is read with the same rules', () => {
     expect(classifyGoogleModel({ id: 'fixture-a', displayName: 'Gemini 2.5 Flash Preview TTS' }).output).toBe('audio')
     expect(classifyGoogleModel({ id: 'fixture-b', displayName: 'Nano Banana Pro' }).output).toBe('image')
     expect(classifyGoogleModel({ id: 'fixture-c', displayName: 'Gemini 2.5 Flash Image' }).output).toBe('image')
-    expect(classifyGoogleModel({ id: 'fixture-d', displayName: 'Gemma 3 27B' })).toEqual({ output: 'text', systemInstruction: false })
+    expect(classifyGoogleModel({ id: 'fixture-d', displayName: 'Gemma 3 27B' })).toEqual({ output: 'text', systemInstruction: 'no' })
+    expect(classifyGoogleModel({ id: 'fixture-e', displayName: 'Gemini 2.5 Flash' })).toEqual(text)
   })
 
   it('a description counts only when it names what the model outputs, not what it accepts', () => {
@@ -92,6 +111,12 @@ describe('classifyGoogleModel', () => {
     ]) {
       expect(classifyGoogleModel({ id: 'gemini-2.5-flash', description })).toEqual(text)
     }
+  })
+
+  it('reads only the first 2000 characters of a description, as the list does', () => {
+    const long = 'x '.repeat(1000) + 'image generation'
+    expect(classifyGoogleModel({ id: 'gemini-long', description: long })).toEqual(text)
+    expect(classifyGoogleModel({ id: 'gemini-long', description: 'x '.repeat(990) + 'image generation' }).output).toBe('image')
   })
 })
 
@@ -110,6 +135,7 @@ const PAGE = { models: [
   entry('gemini-2.5-computer-use-preview-10-2025', 'Gemini 2.5 Computer Use Preview 10-2025'),
   entry('gemma-3-27b-it', 'Gemma 3 27B'),
   entry('gemini-3.1-pro-preview', 'Gemini 3.1 Pro Preview'),
+  entry('antigravity-preview-09-2026', 'Antigravity Preview'),
   entry('gemini-embedding-001', 'Gemini Embedding 001', undefined, ['embedContent']),
 ] }
 
@@ -118,22 +144,23 @@ describe('listModels with output and system-instruction fields', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(PAGE)))
     const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()
     expect(models.map(({ id, output, systemInstruction }) => [id, output, systemInstruction])).toEqual([
-      ['gemini-2.5-flash', 'text', true],
-      ['gemini-2.5-flash-preview-tts', 'audio', true],
-      ['gemini-2.5-flash-image', 'image', true],
-      ['nano-banana-pro-preview', 'image', true],
-      ['gemini-2.5-flash-native-audio-latest', 'audio', true],
-      ['gemini-robotics-er-1.5-preview', 'other', true],
-      ['gemini-2.5-computer-use-preview-10-2025', 'other', true],
-      ['gemma-3-27b-it', 'text', false],
-      ['gemini-3.1-pro-preview', 'text', true],
+      ['gemini-2.5-flash', 'text', 'yes'],
+      ['gemini-2.5-flash-preview-tts', 'audio', 'unknown'],
+      ['gemini-2.5-flash-image', 'image', 'unknown'],
+      ['nano-banana-pro-preview', 'image', 'unknown'],
+      ['gemini-2.5-flash-native-audio-latest', 'audio', 'unknown'],
+      ['gemini-robotics-er-1.5-preview', 'other', 'unknown'],
+      ['gemini-2.5-computer-use-preview-10-2025', 'other', 'unknown'],
+      ['gemma-3-27b-it', 'text', 'no'],
+      ['gemini-3.1-pro-preview', 'text', 'yes'],
+      ['antigravity-preview-09-2026', 'unknown', 'unknown'],
     ])
-    expect(models[0]).toEqual({ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', capabilities: { generate: true }, output: 'text', systemInstruction: true })
+    expect(models[0]).toEqual({ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', capabilities: { generate: true }, output: 'text', systemInstruction: 'yes' })
   })
 
-  it("{ output: 'text', systemInstruction: true } keeps only text models that take a system instruction", async () => {
+  it("the strict match { output: 'text', systemInstruction: 'yes' } keeps only known text models that take a system instruction; unknown is excluded", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(PAGE)))
-    const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels({ output: 'text', systemInstruction: true })
+    const models = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels({ output: 'text', systemInstruction: 'yes' })
     expect(models.map((model) => model.id)).toEqual(['gemini-2.5-flash', 'gemini-3.1-pro-preview'])
   })
 
@@ -142,8 +169,20 @@ describe('listModels with output and system-instruction fields', () => {
     const adapter = makeGoogleAdapter({ apiKey: 'synthetic-key' })
     expect((await adapter.listModels({ output: 'text' })).map((model) => model.id)).toEqual(['gemini-2.5-flash', 'gemma-3-27b-it', 'gemini-3.1-pro-preview'])
     expect((await adapter.listModels({ output: 'image' })).map((model) => model.id)).toEqual(['gemini-2.5-flash-image', 'nano-banana-pro-preview'])
-    expect((await adapter.listModels({ systemInstruction: false })).map((model) => model.id)).toEqual(['gemma-3-27b-it'])
-    expect(await adapter.listModels({})).toHaveLength(9)
+    expect((await adapter.listModels({ systemInstruction: 'no' })).map((model) => model.id)).toEqual(['gemma-3-27b-it'])
+    expect((await adapter.listModels({ output: 'unknown' })).map((model) => model.id)).toEqual(['antigravity-preview-09-2026'])
+    expect(await adapter.listModels({})).toHaveLength(10)
+  })
+
+  it('the list and the standalone classifier agree on a description longer than 2000 characters', async () => {
+    for (const at of [990, 1000]) {
+      const description = 'x '.repeat(at) + 'image generation'
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [entry('gemini-long', 'Gemini Long', description)] })))
+      const [listed] = await makeGoogleAdapter({ apiKey: 'synthetic-key' }).listModels()
+      const alone = classifyGoogleModel({ id: 'gemini-long', displayName: 'Gemini Long', description })
+      expect({ output: listed!.output, systemInstruction: listed!.systemInstruction }).toEqual(alone)
+      expect(alone.output).toBe(at === 990 ? 'image' : 'text')
+    }
   })
 
   it('the filter applies to an injected client too, and first-wins deduplication runs before it', async () => {

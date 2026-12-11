@@ -16,6 +16,7 @@ import {
   type AIMessage,
   type AIRequest,
   type ListModelsOptions,
+  type ModelCapability,
   type ModelOption,
   type ModelOutput,
 } from './index.js'
@@ -402,7 +403,7 @@ export type GoogleModelFacts = { id: string; displayName?: string; description?:
 const words = (value: string | undefined): string[] => (value ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 const hasPair = (list: string[], first: string, second: string): boolean => list.some((word, index) => word === first && list[index + 1] === second)
 
-/** Words (or families) in the id or display name that mark a model's output; text is what none of them marks. */
+/** Words (or families) in the id or display name that mark a model's output. */
 const AUDIO_WORDS = ['tts', 'audio', 'live', 'speech', 'lyria', 'music']
 const IMAGE_WORDS = ['image', 'imagen']
 const OTHER_WORDS = ['robotics', 'video', 'veo', 'omni', 'genie', 'embedding', 'transcribe', 'decision']
@@ -410,6 +411,11 @@ const OTHER_WORDS = ['robotics', 'video', 'veo', 'omni', 'genie', 'embedding', '
 const AUDIO_DESCRIPTION = /\btext[- ]to[- ]speech\b|\bnative audio\b/i
 const IMAGE_DESCRIPTION = /\bimage (?:generation|editing|preview)\b|\bgenerat(?:es|ing|e) images?\b/i
 const OTHER_DESCRIPTION = /\bvideo generation\b/i
+/** Families whose models output text unless a word above says otherwise, and description phrases that name text output. */
+const TEXT_FAMILIES = ['gemini', 'gemma', 'learnlm']
+const TEXT_DESCRIPTION = /\btext generation\b|\bgenerates? text\b|\blarge language model\b/i
+/** How much of a description is read, by the list and by classifyGoogleModel alike. */
+const MAX_DESCRIPTION_CHARS = 2000
 
 function outputOf(names: string[], description: string | undefined): ModelOutput {
   if (AUDIO_WORDS.some((word) => names.includes(word))) return 'audio'
@@ -420,20 +426,26 @@ function outputOf(names: string[], description: string | undefined): ModelOutput
     if (IMAGE_DESCRIPTION.test(description)) return 'image'
     if (OTHER_DESCRIPTION.test(description)) return 'other'
   }
-  return 'text'
+  if (TEXT_FAMILIES.some((word) => names.includes(word))) return 'text'
+  if (description !== undefined && TEXT_DESCRIPTION.test(description)) return 'text'
+  return 'unknown'
 }
 
 /**
- * What a Google model outputs and whether it accepts a system instruction. `models.list` has no output-modality field, so this
- * reads the id and display name as words, and the description only for phrases that name an output: `tts`, `audio`
- * (`native-audio`), `live`, `speech`, `lyria` or `music` → audio; `image` (`image-generation`), `imagen` or `nano-banana` →
- * image; `robotics`, `computer-use`, `video`, `veo`, `omni`, `genie`, `embedding`, `transcribe`, `decision` or `deep-research` →
- * other;
- * anything else → text. The Gemma family (`gemma` as a word) refuses a system instruction; every other model accepts one.
+ * What a Google model outputs and whether it accepts a system instruction, best effort: `models.list` has no output-modality
+ * field, so this reads the id and display name as words, and the first 2000 characters of the description only for phrases
+ * that name an output. `tts`, `audio` (`native-audio`), `live`, `speech`, `lyria` or `music` → audio; `image`
+ * (`image-generation`), `imagen` or `nano-banana` → image; `robotics`, `computer-use`, `video`, `veo`, `omni`, `genie`,
+ * `embedding`, `transcribe`, `decision` or `deep-research` → other; then the `gemini`, `gemma` or `learnlm` family, or a
+ * description naming text output → text; no evidence → unknown. System instruction: `'no'` for the Gemma family, `'yes'` for a
+ * Gemini or LearnLM text model, `'unknown'` otherwise. A strict match excludes unknown.
  */
-export function classifyGoogleModel(model: GoogleModelFacts): { output: ModelOutput; systemInstruction: boolean } {
+export function classifyGoogleModel(model: GoogleModelFacts): { output: ModelOutput; systemInstruction: ModelCapability } {
   const names = [...words(model.id), ...words(model.displayName)]
-  return { output: outputOf(names, model.description), systemInstruction: !names.includes('gemma') }
+  const output = outputOf(names, model.description?.slice(0, MAX_DESCRIPTION_CHARS))
+  const systemInstruction: ModelCapability = names.includes('gemma') ? 'no'
+    : output === 'text' && (names.includes('gemini') || names.includes('learnlm')) ? 'yes' : 'unknown'
+  return { output, systemInstruction }
 }
 
 const stringOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
@@ -447,7 +459,7 @@ function modelOptionOf(entry: unknown): ModelOption | null {
   if (id === undefined) return null
   if (!Array.isArray(supportedGenerationMethods) || !supportedGenerationMethods.includes('generateContent')) return null
   const label = typeof displayName === 'string' && displayName.trim() !== '' && displayName.length <= 200 ? displayName.trim() : id
-  const { output, systemInstruction } = classifyGoogleModel({ id, displayName: stringOf(displayName), description: stringOf(description)?.slice(0, 2000) })
+  const { output, systemInstruction } = classifyGoogleModel({ id, displayName: stringOf(displayName), description: stringOf(description) })
   return { id, label, capabilities: { generate: true }, output, systemInstruction }
 }
 

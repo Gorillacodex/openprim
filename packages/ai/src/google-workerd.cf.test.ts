@@ -9,7 +9,7 @@ const request = { model: 'fixture-text', messages: [{ role: 'user' as const, con
 describe('Google adapter in the Workers runtime', () => {
   it('lists the models of a key', async () => {
     expect(await makeGoogleAdapter({ apiKey: 'workerd-ok' }).listModels())
-      .toEqual([{ id: 'fixture-text', label: 'Fixture text', capabilities: { generate: true }, output: 'text', systemInstruction: true }])
+      .toEqual([{ id: 'fixture-text', label: 'Fixture text', capabilities: { generate: true }, output: 'unknown', systemInstruction: 'unknown' }])
   })
 
   it('generates', async () => {

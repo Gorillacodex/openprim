@@ -130,11 +130,12 @@ the models whose `supportedGenerationMethods` include `generateContent`. When th
 still names a next page it rejects with `ModelListTruncatedError` (guard
 `isModelListTruncatedError`) rather than return a partial list. Its other errors, the
 filtering and the label rule are in `docs/specs/2026-12-10-ai-google-model-list-boundaries.md`.
-Each model carries `output` (`'text' | 'image' | 'audio' | 'other'`) and `systemInstruction`, set by
-`classifyGoogleModel` from rules on its id, display name and description (TTS, image, live audio,
-robotics, computer-use and decision models are not text; Gemma refuses a system instruction).
-`listModels({ output: 'text', systemInstruction: true })` returns only the text models a host can send a
-system message to; with no options the list is unchanged.
+Each model carries `output` (`'text' | 'image' | 'audio' | 'other' | 'unknown'`) and
+`systemInstruction` (`'yes' | 'no' | 'unknown'`), set best effort by `classifyGoogleModel` from rules on
+its id, display name and description (TTS, image, live audio, robotics, computer-use and decision models
+are not text; Gemma refuses a system instruction; a model with no evidence is unknown on both counts).
+The strict match `listModels({ output: 'text', systemInstruction: 'yes' })` returns only models known to
+output text and take a system message, never an unknown one; with no options the list is unchanged.
 `metadata.billingUsage` preserves bounded allowlisted provider token counts for
 prompt, completion, thoughts, total, cached content and tool-use prompt tokens.
 Only explicitly supplied nonnegative safe integers are retained; missing counts

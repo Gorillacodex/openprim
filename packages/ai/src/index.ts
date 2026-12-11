@@ -82,27 +82,35 @@ export type AIGenerationResponse = Omit<AIResponse, 'usage'> & {
   metadata: AIGenerationMetadata
 }
 
-/** What a model answers with: text, images, audio (speech, music or a live audio session), or something else (video, robot or UI actions, embeddings, transcripts of speech). */
-export type ModelOutput = 'text' | 'image' | 'audio' | 'other'
+/**
+ * What a model answers with: text, images, audio (speech, music or a live audio session), something else (video, robot or UI
+ * actions, embeddings, transcripts of speech, decisions), or unknown (no evidence either way). Its text-output capability is
+ * known-yes for `'text'`, known-no for `'image'`, `'audio'` and `'other'`, and unknown for `'unknown'`.
+ */
+export type ModelOutput = 'text' | 'image' | 'audio' | 'other' | 'unknown'
+
+/** A capability as an adapter knows it: known-yes, known-no, or unknown (no evidence either way). */
+export type ModelCapability = 'yes' | 'no' | 'unknown'
 
 export type ModelOption = {
   id: string
   label: string
   /** Missing metadata never authorizes evaluation. */
   capabilities?: { generate?: boolean; evaluate?: EvaluationCapabilities }
-  /** What the model outputs, when the adapter can tell (the Google adapter always sets it). */
+  /** What the model outputs, best effort (the Google adapter always sets it, `'unknown'` without evidence); absent: not classified. */
   output?: ModelOutput
-  /** Whether the model accepts a system instruction, when the adapter can tell (false for Gemma on Google). */
-  systemInstruction?: boolean
+  /** Whether the model accepts a system instruction, best effort (Google: `'no'` for Gemma, `'yes'` for Gemini text models, else `'unknown'`). */
+  systemInstruction?: ModelCapability
 }
 
 /**
- * Filters for `listModels`: each field given keeps only the models whose field equals it (`{ output: 'text', systemInstruction: true }`:
- * text models that take a system instruction). No field: every model, as without options.
+ * Filters for `listModels`: each field given keeps only the models whose field equals it. The strict match
+ * `{ output: 'text', systemInstruction: 'yes' }` keeps only models known to output text and known to take a system instruction;
+ * a model unknown on either count is excluded. No field: every model, as without options.
  */
 export type ListModelsOptions = {
   output?: ModelOutput
-  systemInstruction?: boolean
+  systemInstruction?: ModelCapability
 }
 
 export type AIAdapter = {
