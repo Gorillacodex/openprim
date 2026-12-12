@@ -15,6 +15,7 @@ import {
   type AIResponse,
   type FallbackChainEntry,
   type ProviderFailure,
+  type ProviderStatus,
 } from '@openprim/ai'
 import { NoAdaptersConfiguredError, SourceUnavailableError, UnknownLocaleError } from './errors.js'
 import { hashSource } from './hash.js'
@@ -133,12 +134,11 @@ const TRUNCATED_FINISH = new Set(['MAX_TOKENS', 'LENGTH'])
  * refusal stopped it, else empty), cut at the output limit (truncated), or text that is not the JSON asked for (invalid_json).
  */
 function unusableAnswer(response: AIResponse): ProviderFailure {
-  const finish = typeof response.finishReason === 'string' && response.finishReason !== '' ? response.finishReason : undefined
-  const upper = finish?.toUpperCase()
+  const upper = typeof response.finishReason === 'string' && response.finishReason !== '' ? response.finishReason.toUpperCase() : undefined
   if (response.content.trim() === '') {
-    return upper !== undefined && BLOCKED_FINISH.has(upper) ? { reason: 'blocked', status: finish! } : { reason: 'empty' }
+    return upper !== undefined && BLOCKED_FINISH.has(upper) ? { reason: 'blocked', status: upper as ProviderStatus } : { reason: 'empty' }
   }
-  if (upper !== undefined && TRUNCATED_FINISH.has(upper)) return { reason: 'truncated', status: finish! }
+  if (upper !== undefined && TRUNCATED_FINISH.has(upper)) return { reason: 'truncated', status: upper as ProviderStatus }
   return { reason: 'invalid_json' }
 }
 

@@ -236,6 +236,6 @@ describe('translateTexts: why an answer could not be used', () => {
     const failure = await run(answering(content, finishReason)).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(GenerationResponseError)
     expect((failure as GenerationResponseError).code).toBe('invalid_response')
-    expect((failure as GenerationResponseError).failure).toEqual({ reason, ...(finishReason === undefined || reason === 'empty' || reason === 'invalid_json' ? {} : { status: finishReason }) })
+    expect((failure as GenerationResponseError).failure).toEqual({ reason, ...(finishReason === undefined || reason === 'empty' || reason === 'invalid_json' ? {} : { status: finishReason.toUpperCase() }) })
   })
 })

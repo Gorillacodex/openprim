@@ -22,7 +22,9 @@ import {
   type ModelOutput,
   type ProviderFailure,
   type ProviderFailureReason,
-  redactProviderMessage,
+  providerDetailReasonOf,
+  providerFailureOf,
+  providerStatusOf,
 } from './index.js'
 import { isOutboundFetchError, outboundFetch, readBoundedBytes, type OutboundRequestInit } from '@openprim/util/outbound-fetch'
 
@@ -281,7 +283,7 @@ function googleReason(httpStatus: number | undefined, status: string | undefined
   if (httpStatus === 403 && /leaked/i.test(message)) return 'key_invalid'
   if (reasons.some(reason => ACCESS_REASONS.test(reason))) return 'permission_denied'
   if (httpStatus === 402 || ((httpStatus === 400 || httpStatus === 403 || httpStatus === 429) && CREDITS_WORDS.test(message))) return 'billing'
-  if ((httpStatus === 400 || httpStatus === 403) && BILLING_OFF_WORDS.test(message)) return 'billing'
+  if (reasons.includes('BILLING_DISABLED') || ((httpStatus === 400 || httpStatus === 403) && BILLING_OFF_WORDS.test(message))) return 'billing'
   if (httpStatus === 403) return 'permission_denied'
   if (httpStatus === 429) return status === 'RESOURCE_EXHAUSTED' || /RESOURCE_EXHAUSTED|quota/i.test(message) ? 'quota' : 'rate_limit'
   if (httpStatus === 404) return 'model_not_found'
@@ -304,11 +306,12 @@ function googleErrorOf(httpStatus: number | undefined, failure: ProviderFailure,
 
 /**
  * The typed error for Google's error answer (its `error` object: `code`, `status`, `message`, `details[].reason`), with the
- * failure it carries; Google's message is kept only redacted (redactProviderMessage, the key given removed). Never the key.
+ * failure it carries: only closed values (providerFailureOf). Google's message is read to tell the reason, never kept: it can
+ * repeat the prompt. Never the key.
  */
-function googleAnswerError(httpStatus: number | undefined, error: unknown, apiKey: string | undefined): AIError {
+function googleAnswerError(httpStatus: number | undefined, error: unknown): AIError {
   const record = error && typeof error === 'object' && !Array.isArray(error) ? error as Record<string, unknown> : {}
-  const status = typeof record.status === 'string' && /^[A-Z_]{1,64}$/.test(record.status) ? record.status : undefined
+  const status = providerStatusOf(record.status)
   const message = typeof record.message === 'string' ? record.message : ''
   const reasons = Array.isArray(record.details)
     ? record.details.flatMap((detail: unknown) => {
@@ -316,13 +319,13 @@ function googleAnswerError(httpStatus: number | undefined, error: unknown, apiKe
       return typeof reason === 'string' && /^[A-Z0-9_]{1,64}$/.test(reason) ? [reason] : []
     })
     : []
-  const providerMessage = message.trim() === '' ? '' : redactProviderMessage(message, apiKey)
+  // The first ErrorInfo reason of the closed list, else OTHER when Google gave one that is not on it.
+  const detailReason = reasons.map(providerDetailReasonOf).find(reason => reason !== 'OTHER') ?? providerDetailReasonOf(reasons[0])
   const failure: ProviderFailure = {
     reason: googleReason(httpStatus, status, reasons, message),
     ...(httpStatus === undefined ? {} : { httpStatus }),
     ...(status === undefined ? {} : { status }),
-    ...(reasons[0] === undefined ? {} : { detailReason: reasons[0] }),
-    ...(providerMessage === '' ? {} : { providerMessage }),
+    ...(detailReason === undefined ? {} : { detailReason }),
   }
   return googleErrorOf(httpStatus, failure, SAFE_FAILURE, 'google')
 }
@@ -332,20 +335,7 @@ export function classifyGoogleError(status: number | undefined, message: string,
   return googleErrorOf(status, failure, message, provider)
 }
 
-/** A failure as re-thrown: only its known fields, its message redacted again (an injected client's error may carry anything). */
-function safeFailure(failure: ProviderFailure | undefined, apiKey: string | undefined): ProviderFailure | undefined {
-  if (failure === undefined) return undefined
-  const { reason, httpStatus, status, detailReason, providerMessage } = failure
-  return {
-    reason,
-    ...(typeof httpStatus === 'number' ? { httpStatus } : {}),
-    ...(typeof status === 'string' ? { status } : {}),
-    ...(typeof detailReason === 'string' ? { detailReason } : {}),
-    ...(typeof providerMessage === 'string' ? { providerMessage: redactProviderMessage(providerMessage, apiKey) } : {}),
-  }
-}
-
-function mapSdkError(err: unknown, provider: string, apiKey?: string): never {
+function mapSdkError(err: unknown, provider: string): never {
   const record = err && typeof err === 'object' ? err as Record<string, unknown> : {}
   const status = typeof record.status === 'number' ? record.status : undefined
   const code = record.code
@@ -357,19 +347,19 @@ function mapSdkError(err: unknown, provider: string, apiKey?: string): never {
     const parsed: unknown = msg.trimStart().startsWith('{') ? JSON.parse(msg) : undefined
     if (parsed && typeof parsed === 'object' && 'error' in parsed) answer = (parsed as { error: unknown }).error
   } catch { /* not JSON: the message is the text */ }
-  throw googleAnswerError(status, answer, apiKey)
+  throw googleAnswerError(status, answer)
 }
 
 /** Re-throws an error of the adapter's own call with the safe message and its failure (never an injected client's text). */
-function rethrowSafe(err: unknown, apiKey: string | undefined): never {
+function rethrowSafe(err: unknown): never {
   if (err instanceof GenerationControlError || err instanceof GenerationResponseError || err instanceof ModelListTruncatedError) throw err
-  const failure = err instanceof AIError ? safeFailure(err.failure, apiKey) : undefined
+  const failure = err instanceof AIError ? providerFailureOf(err.failure) : undefined
   if (err instanceof QuotaExhaustedError) throw new QuotaExhaustedError(SAFE_FAILURE, 'google', undefined, failure)
   if (err instanceof RateLimitError) throw new RateLimitError(SAFE_FAILURE, 'google', undefined, failure)
   if (err instanceof AuthError) throw new AuthError(SAFE_FAILURE, 'google', undefined, failure)
   if (err instanceof TransientError) throw new TransientError(SAFE_FAILURE, 'google', undefined, failure)
   if (err instanceof FatalError && failure !== undefined) throw new FatalError(SAFE_FAILURE, 'google', undefined, failure)
-  return mapSdkError(err, 'google', apiKey)
+  return mapSdkError(err, 'google')
 }
 
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com/v1beta/models/'
@@ -413,7 +403,7 @@ async function googleFetch(url: string, init: OutboundRequestInit, signal?: Abor
   }
 }
 
-async function googleJsonOrThrow(response: Response, apiKey: string, signal?: AbortSignal): Promise<unknown> {
+async function googleJsonOrThrow(response: Response, signal?: AbortSignal): Promise<unknown> {
   let parsed: unknown
   try {
     parsed = await readGoogleJson(response, signal)
@@ -425,10 +415,10 @@ async function googleJsonOrThrow(response: Response, apiKey: string, signal?: Ab
     const error = (parsed as { error?: unknown }).error
     // A key Google does not know is refused whatever else the answer says (its ErrorInfo reason or its message).
     if (isInvalidKeyAnswer(response.status, error)) {
-      const typed = googleAnswerError(response.status, error, apiKey)
+      const typed = googleAnswerError(response.status, error)
       throw typed instanceof AuthError ? typed : new AuthError(SAFE_FAILURE, 'google', undefined, { ...typed.failure!, reason: 'key_invalid' })
     }
-    throw googleAnswerError(response.status, error, apiKey)
+    throw googleAnswerError(response.status, error)
   }
   return parsed
 }
@@ -448,7 +438,7 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
           method: 'GET',
           headers: { 'x-goog-api-key': creds.apiKey },
         })
-        return googleJsonOrThrow(response, creds.apiKey)
+        return googleJsonOrThrow(response)
       },
       async generateContent({ model, contents, config }) {
         const leaf = model.startsWith('models/') ? model.slice(7) : model
@@ -472,7 +462,7 @@ async function createGoogleClient(creds: GoogleCreds): Promise<GoogleGenAIClient
           headers: { 'content-type': 'application/json', 'x-goog-api-key': creds.apiKey },
           body,
         }, config?.abortSignal)
-        return googleJsonOrThrow(response, creds.apiKey, config?.abortSignal)
+        return googleJsonOrThrow(response, config?.abortSignal)
       },
     },
   }
@@ -593,7 +583,7 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
         // The text call has no metadata to say a reply was blocked: a blocked reply with no text is an error that says so.
         const block = response.metadata.promptBlockReason ?? (response.metadata.finishReason !== null && BLOCK_REASONS.has(response.metadata.finishReason) ? response.metadata.finishReason : null)
         if (legacy && result.content === '' && (block !== null || response.metadata.candidateBlocked === true)) {
-          throw new GenerationResponseError('google', { reason: 'blocked', ...(block === null ? {} : { status: block }) })
+          throw new GenerationResponseError('google', { reason: 'blocked', ...(providerStatusOf(block) === undefined ? {} : { status: providerStatusOf(block)! }) })
         }
         if (req.responseFormat === 'json' && response.metadata.candidateCount === 1 &&
             response.metadata.finishReason === 'STOP' && !response.metadata.promptBlockReason &&
@@ -606,7 +596,7 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
       assertGenerationCapabilities(capabilities, req)
       return result
     } catch (err) {
-      return rethrowSafe(err, creds.apiKey)
+      return rethrowSafe(err)
     } finally {
       if (timeout !== undefined) clearTimeout(timeout)
       req.signal?.removeEventListener('abort', cancel)
@@ -646,7 +636,7 @@ export function makeGoogleAdapter(creds: GoogleCreds) {
       // The cap was reached with a next page still named: the list is not complete, so it is not returned.
       throw new ModelListTruncatedError(MAX_MODEL_PAGES, 'google')
     } catch (err) {
-      return rethrowSafe(err, creds.apiKey)
+      return rethrowSafe(err)
     }
   }
   return {

@@ -120,7 +120,8 @@ refuse `'error'`), refuses any redirect answer with `FatalError` without followi
 request without retry/fallback. An HTTP 400 naming an invalid key (reason `API_KEY_INVALID` or the
 message "API key not valid") is an `AuthError`. Every error carries `failure` (`ProviderFailure`): why it failed (`key_invalid`,
 `permission_denied`, `billing`, `quota`, `rate_limit`, `model_not_found`, `blocked`, `invalid_response` and more), the HTTP status,
-Google's status word and `ErrorInfo` reason, and Google's message redacted by `redactProviderMessage` (never the key); the
+Google's status word and `ErrorInfo` reason, each from a closed list (`PROVIDER_STATUSES`, `PROVIDER_DETAIL_REASONS`, else
+`OTHER`), never Google's message, which can repeat the prompt, and never the key (`providerFailureOf`); the
 class still follows the HTTP status. The rules are in `docs/specs/2026-12-11-ai-provider-failure-reasons.md`. The text call
 `call` rejects a reply with no text that the safety filters blocked (`GenerationResponseError`, `blocked`). The adapter is also tested inside workerd. Response bodies
 are bounded at 16 MiB. The HTTP conformance fixture exercises the actual default

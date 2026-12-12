@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeGoogleAdapter } from './google.js'
 import {
   AuthError, FatalError, GenerationResponseError, QuotaExhaustedError, RateLimitError, TransientError,
-  redactProviderMessage, withTimeout, type AIRequest,
+  PROVIDER_DETAIL_REASONS, PROVIDER_STATUSES, providerFailureOf, withTimeout, type AIRequest,
 } from './index.js'
 
-// Why a Google call failed, carried on the typed error as `failure` (the reason, the HTTP status, Google's status word, its
-// ErrorInfo reason and its own message with anything key-like removed), so a host can tell a person what happened. The
-// error classes and their `.message` (no provider text) are unchanged.
+// Why a Google call failed, carried on the typed error as `failure` (the reason, the HTTP status, Google's status word and its
+// ErrorInfo reason, each from a closed list), so a host can tell a person what happened. Never Google's own message: it can
+// repeat the prompt. The error classes and their `.message` (no provider text) are unchanged.
 
 const KEY = 'AIzaSyFixtureFixtureFixtureFixture12345'
 const request: AIRequest = { model: 'gemini-fixture', messages: [{ role: 'user', content: 'bounded synthetic fixture' }] }
@@ -53,7 +53,6 @@ describe('Google failure reasons', () => {
       reason, httpStatus: status,
       ...(sent?.status === undefined ? {} : { status: sent.status }),
       ...(sent?.details?.[0] === undefined ? {} : { detailReason: sent.details[0].reason }),
-      ...(sent?.message === undefined ? {} : { providerMessage: sent.message }),
     })
   })
 
@@ -78,24 +77,103 @@ describe('Google failure reasons', () => {
     expect(failure.failure).toEqual({ reason: 'invalid_response' })
   })
 
-  it("never carries the key, a key-shaped token or a key= value in Google's message", async () => {
+  it("never carries the key or Google's message", async () => {
     const other = 'AIzaSyOtherOtherOtherOtherOtherOther9876'
-    const long = 'x'.repeat(600)
-    vi.stubGlobal('fetch', answer(400, googleError(400, 'INVALID_ARGUMENT', `bad ${KEY} and ${other} at https://x.invalid/v1?key=${KEY}&alt=json token=Ab3dEf6hIj9kLm2nOp5qRs8tUv1w ${long}`)))
+    vi.stubGlobal('fetch', answer(400, googleError(400, 'INVALID_ARGUMENT', `bad ${KEY} and ${other} at https://x.invalid/v1?key=${KEY}&alt=json`)))
     const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).callWithMetadata(request))
-    const text = String(failure.failure?.providerMessage)
-    expect(text).not.toContain(KEY)
-    expect(text).not.toContain(other)
-    expect(text).not.toContain('Ab3dEf6hIj9kLm2nOp5qRs8tUv1w')
-    expect(text).toContain('[redacted]')
-    expect(text.length).toBeLessThanOrEqual(300)
-    expect(JSON.stringify(failure)).not.toContain(KEY)
+    expect(failure.failure).toEqual({ reason: 'bad_request', httpStatus: 400, status: 'INVALID_ARGUMENT' })
+    const serialized = JSON.stringify(failure) + String(failure) + failure.message
+    expect(serialized).not.toContain(KEY)
+    expect(serialized).not.toContain(other)
+    expect(serialized).not.toContain('x.invalid')
   })
 
-  it('redactProviderMessage keeps plain words, including long ones', () => {
-    expect(redactProviderMessage('Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests', KEY))
-      .toBe('Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests')
-    expect(redactProviderMessage('  two\n\nlines  ')).toBe('two lines')
+  describe('a Google error that repeats the prompt', () => {
+    const PROMPT = 'Penthouse on Rothschild, owner asks 4.2M, call Dana after six'
+    const echoing = { model: 'gemini-fixture', messages: [{ role: 'user' as const, content: PROMPT }] }
+    const words = ['Rothschild', 'Dana', '4.2M', 'Penthouse']
+    const leaks = (error: unknown) => {
+      const e = error as Error & { failure?: unknown; cause?: unknown }
+      const text = JSON.stringify(e) + JSON.stringify(e.failure) + String(e) + e.message + String(e.stack) + JSON.stringify(e.cause ?? null)
+      return words.filter(word => text.includes(word))
+    }
+
+    it('never reaches the failure, its message or its serialized form', async () => {
+      vi.stubGlobal('fetch', answer(400, {
+        error: {
+          code: 400, status: 'INVALID_ARGUMENT', message: `Invalid value at 'contents[0].parts[0].text' ("${PROMPT}")`,
+          details: [
+            { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'PROMPT_TOO_LONG', domain: 'googleapis.com', metadata: { text: PROMPT } },
+            { '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'contents', description: PROMPT }] },
+          ],
+        },
+      }))
+      const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).callWithMetadata(echoing))
+      expect(failure).toBeInstanceOf(FatalError)
+      // Only closed values: an ErrorInfo reason Google may add later is the generic OTHER.
+      expect(failure.failure).toEqual({ reason: 'bad_request', httpStatus: 400, status: 'INVALID_ARGUMENT', detailReason: 'OTHER' })
+      expect(leaks(failure)).toEqual([])
+    })
+
+    it('a status word or reason made of the prompt is left out', async () => {
+      vi.stubGlobal('fetch', answer(400, { error: { code: 400, status: 'DANA_AFTER_SIX', message: PROMPT, details: [{ reason: 'ROTHSCHILD_PENTHOUSE' }] } }))
+      const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(echoing))
+      expect(failure.failure).toEqual({ reason: 'bad_request', httpStatus: 400, detailReason: 'OTHER' })
+      expect(leaks(failure)).toEqual([])
+    })
+
+    it('the text call and the model list keep only the codes too', async () => {
+      vi.stubGlobal('fetch', answer(503, googleError(503, 'UNAVAILABLE', PROMPT, ['ROTHSCHILD'])))
+      const call = await failureOf(makeGoogleAdapter({ apiKey: KEY }).call(echoing))
+      expect(call.failure).toEqual({ reason: 'unavailable', httpStatus: 503, status: 'UNAVAILABLE', detailReason: 'OTHER' })
+      expect(leaks(call)).toEqual([])
+      const list = await failureOf(makeGoogleAdapter({ apiKey: KEY }).listModels())
+      expect(leaks(list)).toEqual([])
+    })
+
+    it("an injected client's error carrying the prompt is cut down to the codes", async () => {
+      const createClient = () => ({ models: { generateContent: async () => {
+        throw Object.assign(new Error(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: PROMPT, details: [{ reason: 'RATE_LIMIT_EXCEEDED' }] } })), { status: 429 })
+      } } })
+      const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY, createClient } as never).call(echoing))
+      expect(failure).toBeInstanceOf(QuotaExhaustedError)
+      expect(failure.failure).toEqual({ reason: 'quota', httpStatus: 429, status: 'RESOURCE_EXHAUSTED', detailReason: 'RATE_LIMIT_EXCEEDED' })
+      expect(leaks(failure)).toEqual([])
+    })
+
+    it("an injected client's typed error with its own fields keeps only the allowed ones", async () => {
+      const typed = new TransientError('x', 'google', undefined, { reason: 'unavailable', httpStatus: 503, status: 'UNAVAILABLE', providerMessage: PROMPT, detailReason: 'DANA' } as never)
+      const createClient = () => ({ models: { generateContent: async () => { throw typed } } })
+      const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY, createClient } as never).call(echoing))
+      expect(failure.failure).toEqual({ reason: 'unavailable', httpStatus: 503, status: 'UNAVAILABLE', detailReason: 'OTHER' })
+      expect(leaks(failure)).toEqual([])
+    })
+  })
+
+  it('every error class keeps only the allowed fields of a failure it is given', () => {
+    const given = { reason: 'billing', httpStatus: 402, status: 'RESOURCE_EXHAUSTED', detailReason: 'BILLING_DISABLED', providerMessage: 'words', extra: 1 } as never
+    for (const error of [
+      new RateLimitError('x', 'p', undefined, given), new TransientError('x', 'p', undefined, given), new QuotaExhaustedError('x', 'p', undefined, given),
+      new AuthError('x', 'p', undefined, given), new FatalError('x', 'p', undefined, given), new GenerationResponseError('p', given),
+    ]) {
+      expect(error.failure).toEqual({ reason: 'billing', httpStatus: 402, status: 'RESOURCE_EXHAUSTED', detailReason: 'BILLING_DISABLED' })
+    }
+    expect(new FatalError('x', 'p').failure).toBeUndefined()
+  })
+
+  it('providerFailureOf maps what is not allowed to the generic codes or leaves it out', () => {
+    expect(providerFailureOf({ reason: 'something_new', httpStatus: 1_000, status: 'Hello there', detailReason: 'NEW_REASON' })).toEqual({ reason: 'unknown', detailReason: 'OTHER' })
+    expect(providerFailureOf({ reason: 'quota', httpStatus: 429.5, status: 42, detailReason: '' })).toEqual({ reason: 'quota' })
+    expect(providerFailureOf('quota')).toBeUndefined()
+    expect(PROVIDER_STATUSES).toContain('RESOURCE_EXHAUSTED')
+    expect(PROVIDER_DETAIL_REASONS).toEqual(expect.arrayContaining(['API_KEY_INVALID', 'BILLING_DISABLED', 'SERVICE_DISABLED', 'OTHER']))
+  })
+
+  it('billing off by its ErrorInfo reason (BILLING_DISABLED), whatever the message says', async () => {
+    vi.stubGlobal('fetch', answer(403, googleError(403, 'PERMISSION_DENIED', 'The request was refused.', ['BILLING_DISABLED'])))
+    const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY }).callWithMetadata(request))
+    expect(failure).toBeInstanceOf(AuthError)
+    expect(failure.failure).toEqual({ reason: 'billing', httpStatus: 403, status: 'PERMISSION_DENIED', detailReason: 'BILLING_DISABLED' })
   })
 
   it('the model list carries the reason too', async () => {
@@ -109,8 +187,9 @@ describe('Google failure reasons', () => {
     const createClient = () => ({ models: { generateContent: async () => { throw Object.assign(new Error('Your prepayment credits are depleted. ' + KEY), { status: 402 }) } } })
     const failure = await failureOf(makeGoogleAdapter({ apiKey: KEY, createClient } as never).call(request))
     expect(failure).toBeInstanceOf(FatalError)
-    expect(failure.failure).toMatchObject({ reason: 'billing', httpStatus: 402 })
-    expect(String(failure.failure?.providerMessage)).not.toContain(KEY)
+    expect(failure.failure).toEqual({ reason: 'billing', httpStatus: 402 })
+    expect(JSON.stringify(failure)).not.toContain(KEY)
+    expect(JSON.stringify(failure)).not.toContain('prepayment')
   })
 
   describe('a reply blocked by the safety filters (the text call)', () => {

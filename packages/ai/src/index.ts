@@ -137,42 +137,87 @@ export type AIAdapter = {
  * requests now, the model is not there, the reply was blocked by the safety filters, empty, cut at the output limit, not the
  * JSON asked for, or unreadable, no answer within the deadline, the provider unreachable or down, another refusal, or unknown.
  */
-export type ProviderFailureReason =
-  | 'key_invalid' | 'permission_denied' | 'billing' | 'quota' | 'rate_limit' | 'model_not_found'
-  | 'blocked' | 'empty' | 'truncated' | 'invalid_json' | 'invalid_response'
-  | 'timeout' | 'network' | 'unavailable' | 'bad_request' | 'unknown'
+export const PROVIDER_FAILURE_REASONS = [
+  'key_invalid', 'permission_denied', 'billing', 'quota', 'rate_limit', 'model_not_found',
+  'blocked', 'empty', 'truncated', 'invalid_json', 'invalid_response',
+  'timeout', 'network', 'unavailable', 'bad_request', 'unknown',
+] as const
+export type ProviderFailureReason = (typeof PROVIDER_FAILURE_REASONS)[number]
 
 /**
- * What a provider said about a failure, safe to show a person: the reason, the HTTP status, the provider's status word (Google's
- * `error.status`, or a finish or block reason), its machine reason (Google's ErrorInfo `reason`) and its own message with
- * anything key-like removed (redactProviderMessage). Never the request, never the key. A field is absent when not known.
+ * The provider status words a failure may carry: Google's `error.status` (the google.rpc.Code names), and the finish or block
+ * reasons that say a reply was blocked or cut. Any other word is left out, so a status can never be text from the request.
+ */
+export const PROVIDER_STATUSES = [
+  'CANCELLED', 'UNKNOWN', 'INVALID_ARGUMENT', 'DEADLINE_EXCEEDED', 'NOT_FOUND', 'ALREADY_EXISTS', 'PERMISSION_DENIED',
+  'UNAUTHENTICATED', 'RESOURCE_EXHAUSTED', 'FAILED_PRECONDITION', 'ABORTED', 'OUT_OF_RANGE', 'UNIMPLEMENTED', 'INTERNAL',
+  'UNAVAILABLE', 'DATA_LOSS',
+  'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY', 'CONTENT_FILTER', 'REFUSAL', 'OTHER',
+  'MAX_TOKENS', 'LENGTH',
+] as const
+export type ProviderStatus = (typeof PROVIDER_STATUSES)[number]
+
+/**
+ * The machine reasons a failure may carry: Google's `ErrorInfo` reasons (the google.api.ErrorReason names). A reason the
+ * provider gave that is not one of them is `OTHER`, so a reason can never be text from the request.
+ */
+export const PROVIDER_DETAIL_REASONS = [
+  'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED',
+  'API_KEY_ANDROID_APP_BLOCKED', 'API_KEY_IOS_APP_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED',
+  'RESOURCE_QUOTA_EXCEEDED', 'LOCATION_TAX_POLICY_VIOLATED', 'USER_PROJECT_DENIED', 'CONSUMER_SUSPENDED', 'CONSUMER_INVALID',
+  'SECURITY_POLICY_VIOLATED', 'ACCESS_TOKEN_EXPIRED', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'ACCOUNT_STATE_INVALID',
+  'ACCESS_TOKEN_TYPE_UNSUPPORTED', 'CREDENTIALS_MISSING', 'RESOURCE_PROJECT_INVALID', 'SESSION_COOKIE_INVALID',
+  'USER_BLOCKED_BY_ADMIN', 'RESOURCE_USAGE_RESTRICTION_VIOLATED', 'SYSTEM_PARAMETER_UNSUPPORTED', 'ORG_RESTRICTION_VIOLATION',
+  'ORG_RESTRICTION_HEADER_INVALID', 'SERVICE_NOT_VISIBLE', 'GCP_SUSPENDED', 'LOCATION_POLICY_VIOLATED', 'MISSING_ORIGIN',
+  'OVERLOADED_CREDENTIALS',
+  'OTHER',
+] as const
+export type ProviderDetailReason = (typeof PROVIDER_DETAIL_REASONS)[number]
+
+const FAILURE_REASON_SET: ReadonlySet<string> = new Set(PROVIDER_FAILURE_REASONS)
+const STATUS_SET: ReadonlySet<string> = new Set(PROVIDER_STATUSES)
+const DETAIL_REASON_SET: ReadonlySet<string> = new Set(PROVIDER_DETAIL_REASONS)
+
+/** A status word as a failure may carry it: one of PROVIDER_STATUSES, else undefined. */
+export function providerStatusOf(value: unknown): ProviderStatus | undefined {
+  return typeof value === 'string' && STATUS_SET.has(value) ? value as ProviderStatus : undefined
+}
+
+/** A machine reason as a failure may carry it: one of PROVIDER_DETAIL_REASONS, `OTHER` for any other string, else undefined. */
+export function providerDetailReasonOf(value: unknown): ProviderDetailReason | undefined {
+  if (typeof value !== 'string' || value === '') return undefined
+  return DETAIL_REASON_SET.has(value) ? value as ProviderDetailReason : 'OTHER'
+}
+
+/**
+ * Why a provider call failed, made only of closed values a host may show a person or keep: the reason, the HTTP status, the
+ * provider's status word (PROVIDER_STATUSES) and its machine reason (PROVIDER_DETAIL_REASONS). Never the provider's own
+ * message: it can repeat the request (the prompt, the text sent), so no failure carries it. Never the key. A field is absent
+ * when not known.
  */
 export type ProviderFailure = {
   reason: ProviderFailureReason
   httpStatus?: number
-  status?: string
-  detailReason?: string
-  providerMessage?: string
+  status?: ProviderStatus
+  detailReason?: ProviderDetailReason
 }
 
-/** The most of a provider's message a failure carries. */
-export const MAX_PROVIDER_MESSAGE_CHARS = 300
-
 /**
- * A provider's message as a failure may carry it: one line, at most MAX_PROVIDER_MESSAGE_CHARS characters, with the key given
- * removed, and every Google-key-shaped token (`AIza…`), `key=` / `token=` value and long mixed-case token with digits replaced
- * by `[redacted]` (plain words, however long, stay).
+ * A failure as an error keeps it: only the fields above, each one of its allowed values (an unknown reason is `unknown`, an
+ * unknown machine reason `OTHER`, an unknown status word or an HTTP status outside 100-599 is left out). Every other field,
+ * such as a message an injected client put there, is dropped. Undefined for anything that is not an object.
  */
-export function redactProviderMessage(message: string, apiKey?: string): string {
-  let text = message
-  if (apiKey !== undefined && apiKey.length > 0) text = text.split(apiKey).join('[redacted]')
-  text = text
-    .replace(/AIza[0-9A-Za-z_-]{8,}/g, '[redacted]')
-    .replace(/\b((?:api[_-]?)?key|token|access_token|secret)=[^\s&"'<>]+/gi, '$1=[redacted]')
-    .replace(/[A-Za-z0-9_-]{20,}/g, token => (/[0-9]/.test(token) && /[a-z]/.test(token) && /[A-Z]/.test(token) ? '[redacted]' : token))
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.length > MAX_PROVIDER_MESSAGE_CHARS ? text.slice(0, MAX_PROVIDER_MESSAGE_CHARS - 1) + '…' : text
+export function providerFailureOf(value: unknown): ProviderFailure | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const { reason, httpStatus, status, detailReason } = value as Record<string, unknown>
+  const safeStatus = providerStatusOf(status)
+  const safeDetail = providerDetailReasonOf(detailReason)
+  return {
+    reason: typeof reason === 'string' && FAILURE_REASON_SET.has(reason) ? reason as ProviderFailureReason : 'unknown',
+    ...(typeof httpStatus === 'number' && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}),
+    ...(safeStatus === undefined ? {} : { status: safeStatus }),
+    ...(safeDetail === undefined ? {} : { detailReason: safeDetail }),
+  }
 }
 
 export abstract class AIError extends Error {
@@ -184,70 +229,80 @@ export abstract class AIError extends Error {
 export class RateLimitError extends AIError {
   override readonly name = 'RateLimitError'
   readonly retryable = true
+  override readonly failure: ProviderFailure | undefined
 
   constructor(
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
-    override readonly failure?: ProviderFailure,
+    failure?: ProviderFailure,
   ) {
     super(message)
+    this.failure = providerFailureOf(failure)
   }
 }
 
 export class TransientError extends AIError {
   override readonly name = 'TransientError'
   readonly retryable = true
+  override readonly failure: ProviderFailure | undefined
 
   constructor(
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
-    override readonly failure?: ProviderFailure,
+    failure?: ProviderFailure,
   ) {
     super(message)
+    this.failure = providerFailureOf(failure)
   }
 }
 
 export class QuotaExhaustedError extends AIError {
   override readonly name = 'QuotaExhaustedError'
   readonly retryable = true
+  override readonly failure: ProviderFailure | undefined
 
   constructor(
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
-    override readonly failure?: ProviderFailure,
+    failure?: ProviderFailure,
   ) {
     super(message)
+    this.failure = providerFailureOf(failure)
   }
 }
 
 export class AuthError extends AIError {
   override readonly name = 'AuthError'
   readonly retryable = false
+  override readonly failure: ProviderFailure | undefined
 
   constructor(
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
-    override readonly failure?: ProviderFailure,
+    failure?: ProviderFailure,
   ) {
     super(message)
+    this.failure = providerFailureOf(failure)
   }
 }
 
 export class FatalError extends AIError {
   override readonly name = 'FatalError'
   readonly retryable = false
+  override readonly failure: ProviderFailure | undefined
 
   constructor(
     message: string,
     readonly provider?: string,
     readonly cause?: unknown,
-    override readonly failure?: ProviderFailure,
+    failure?: ProviderFailure,
   ) {
     super(message)
+    this.failure = providerFailureOf(failure)
   }
 }
 
@@ -309,7 +364,11 @@ export class GenerationResponseError extends AIError {
   /** Validation failed after a completed provider response, not a submission/cancellation proof. */
   readonly submissionStatus = 'response_received'
   /** Why the answer could not be used, when known: blocked, empty, truncated, invalid_json or invalid_response. */
-  constructor(readonly provider?: string, override readonly failure?: ProviderFailure) { super('Invalid generation response') }
+  override readonly failure: ProviderFailure | undefined
+  constructor(readonly provider?: string, failure?: ProviderFailure) {
+    super('Invalid generation response')
+    this.failure = providerFailureOf(failure)
+  }
 }
 
 export function isGenerationResponseError(value: unknown): value is GenerationResponseError {
