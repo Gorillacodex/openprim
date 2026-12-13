@@ -191,7 +191,7 @@ export function providerDetailReasonOf(value: unknown): ProviderDetailReason | u
 
 /**
  * Why a provider call failed, made only of closed values a host may show a person or keep: the reason, the HTTP status, the
- * provider's status word (PROVIDER_STATUSES) and its machine reason (PROVIDER_DETAIL_REASONS). Never the provider's own
+ * provider's status word (PROVIDER_STATUSES), its machine reason (PROVIDER_DETAIL_REASONS) and the wait it asked for. Never the provider's own
  * message: it can repeat the request (the prompt, the text sent), so no failure carries it. Never the key. A field is absent
  * when not known.
  */
@@ -200,16 +200,22 @@ export type ProviderFailure = {
   httpStatus?: number
   status?: ProviderStatus
   detailReason?: ProviderDetailReason
+  /**
+   * How long the provider asked to wait before trying again (ms): Google's RetryInfo `retryDelay`, else a Retry-After header.
+   * Absent when it said nothing. A host's retry honours it only when it is short (callWithRetry, isTransientFailure).
+   */
+  retryAfterMs?: number
 }
 
 /**
  * A failure as an error keeps it: only the fields above, each one of its allowed values (an unknown reason is `unknown`, an
- * unknown machine reason `OTHER`, an unknown status word or an HTTP status outside 100-599 is left out). Every other field,
+ * unknown machine reason `OTHER`, an unknown status word, an HTTP status outside 100-599 or a wait that is not a number of
+ * ms is left out). Every other field,
  * such as a message an injected client put there, is dropped. Undefined for anything that is not an object.
  */
 export function providerFailureOf(value: unknown): ProviderFailure | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const { reason, httpStatus, status, detailReason } = value as Record<string, unknown>
+  const { reason, httpStatus, status, detailReason, retryAfterMs } = value as Record<string, unknown>
   const safeStatus = providerStatusOf(status)
   const safeDetail = providerDetailReasonOf(detailReason)
   return {
@@ -217,6 +223,7 @@ export function providerFailureOf(value: unknown): ProviderFailure | undefined {
     ...(typeof httpStatus === 'number' && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}),
     ...(safeStatus === undefined ? {} : { status: safeStatus }),
     ...(safeDetail === undefined ? {} : { detailReason: safeDetail }),
+    ...(typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? { retryAfterMs: Math.ceil(retryAfterMs) } : {}),
   }
 }
 
@@ -528,6 +535,8 @@ export function assertUsageBoundary(usage: AIUsage): void {
     )
   }
 }
+
+export { callWithRetry, failureReasonOf, isTransientFailure, parseRetryAfter, withRetry, type RetryPolicy } from './retry.js'
 
 export async function executeWithFallback(
   req: AIRequest,

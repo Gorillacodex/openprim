@@ -27,6 +27,7 @@ import {
   providerStatusOf,
 } from './index.js'
 import { isOutboundFetchError, outboundFetch, readBoundedBytes, type OutboundRequestInit } from '@openprim/util/outbound-fetch'
+import { parseRetryAfter } from './retry.js'
 
 export type GoogleGenAIClient = {
   models: {
@@ -304,12 +305,29 @@ function googleErrorOf(httpStatus: number | undefined, failure: ProviderFailure,
   return new FatalError(message, provider, undefined, failure)
 }
 
+/** The most wait a retry delay may say (ms): a longer one is read as none. */
+const MAX_RETRY_DELAY_MS = 2_147_483_647
+/** RetryInfo's `retryDelay`, a protobuf Duration in JSON ("34s", "0.5s", "1.000340s"), in ms; undefined when it is not one. */
+function retryInfoDelayMs(details: unknown): number | undefined {
+  if (!Array.isArray(details)) return undefined
+  for (const detail of details) {
+    if (!detail || typeof detail !== 'object') continue
+    const { '@type': type, retryDelay } = detail as { '@type'?: unknown; retryDelay?: unknown }
+    if (typeof type !== 'string' || !type.endsWith('google.rpc.RetryInfo') || typeof retryDelay !== 'string') continue
+    const seconds = /^(\d{1,10}(?:\.\d{1,9})?)s$/.exec(retryDelay)?.[1]
+    const ms = seconds === undefined ? NaN : Math.ceil(Number(seconds) * 1_000)
+    return Number.isFinite(ms) && ms >= 0 && ms <= MAX_RETRY_DELAY_MS ? ms : undefined
+  }
+  return undefined
+}
+
 /**
  * The typed error for Google's error answer (its `error` object: `code`, `status`, `message`, `details[].reason`), with the
  * failure it carries: only closed values (providerFailureOf). Google's message is read to tell the reason, never kept: it can
- * repeat the prompt. Never the key.
+ * repeat the prompt. Never the key. The wait Google asked for (its RetryInfo detail, else the answer's Retry-After header) is
+ * the failure's `retryAfterMs`.
  */
-function googleAnswerError(httpStatus: number | undefined, error: unknown): AIError {
+function googleAnswerError(httpStatus: number | undefined, error: unknown, retryAfterHeader?: string | null): AIError {
   const record = error && typeof error === 'object' && !Array.isArray(error) ? error as Record<string, unknown> : {}
   const status = providerStatusOf(record.status)
   const message = typeof record.message === 'string' ? record.message : ''
@@ -321,17 +339,23 @@ function googleAnswerError(httpStatus: number | undefined, error: unknown): AIEr
     : []
   // The first ErrorInfo reason of the closed list, else OTHER when Google gave one that is not on it.
   const detailReason = reasons.map(providerDetailReasonOf).find(reason => reason !== 'OTHER') ?? providerDetailReasonOf(reasons[0])
+  const retryAfterMs = retryInfoDelayMs(record.details) ?? parseRetryAfter(retryAfterHeader)
   const failure: ProviderFailure = {
     reason: googleReason(httpStatus, status, reasons, message),
     ...(httpStatus === undefined ? {} : { httpStatus }),
     ...(status === undefined ? {} : { status }),
     ...(detailReason === undefined ? {} : { detailReason }),
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
   }
   return googleErrorOf(httpStatus, failure, SAFE_FAILURE, 'google')
 }
 
-export function classifyGoogleError(status: number | undefined, message: string, provider: string) {
-  const failure: ProviderFailure = { reason: googleReason(status, undefined, [], message), ...(status === undefined ? {} : { httpStatus: status }) }
+export function classifyGoogleError(status: number | undefined, message: string, provider: string, retryAfterMs?: number) {
+  const failure: ProviderFailure = {
+    reason: googleReason(status, undefined, [], message),
+    ...(status === undefined ? {} : { httpStatus: status }),
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+  }
   return googleErrorOf(status, failure, message, provider)
 }
 
@@ -408,17 +432,17 @@ async function googleJsonOrThrow(response: Response, signal?: AbortSignal): Prom
   try {
     parsed = await readGoogleJson(response, signal)
   } catch {
-    if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google')
+    if (!response.ok) throw classifyGoogleError(response.status, SAFE_FAILURE, 'google', parseRetryAfter(response.headers.get('retry-after')))
     throw new GenerationResponseError('google', INVALID_RESPONSE)
   }
   if (!response.ok) {
     const error = (parsed as { error?: unknown }).error
     // A key Google does not know is refused whatever else the answer says (its ErrorInfo reason or its message).
     if (isInvalidKeyAnswer(response.status, error)) {
-      const typed = googleAnswerError(response.status, error)
+      const typed = googleAnswerError(response.status, error, response.headers.get('retry-after'))
       throw typed instanceof AuthError ? typed : new AuthError(SAFE_FAILURE, 'google', undefined, { ...typed.failure!, reason: 'key_invalid' })
     }
-    throw googleAnswerError(response.status, error)
+    throw googleAnswerError(response.status, error, response.headers.get('retry-after'))
   }
   return parsed
 }

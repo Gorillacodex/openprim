@@ -139,6 +139,24 @@ Each model carries `output` (`'text' | 'image' | 'audio' | 'other' | 'unknown'`)
 `systemInstruction` (`'yes' | 'no' | 'unknown'`), set best effort by `classifyGoogleModel` from rules on
 its id, display name and description (TTS, image, live audio, robotics, computer-use and decision models
 are not text; Gemma refuses a system instruction; a model with no evidence is unknown on both counts).
+
+The adapters never retry. A Google failure's `retryAfterMs` is the wait Google asked for (its `RetryInfo` `retryDelay`,
+else a `Retry-After` header). A host that wants another try before it reports a failure wraps the adapter with
+`withRetry(adapter, { budgetMs })`, or runs its own call through `callWithRetry`. Only a passing failure is tried again, by
+its `failure.reason` (`failureReasonOf`, `isTransientFailure`): `unavailable`, `network` and `timeout` always, `quota`
+and `rate_limit` only when `retryAfterMs` is at most `maxRetryAfterMs` (5 s by default); never billing (a 429 that names
+prepaid credits included), a refused key, denied access, a missing model, a blocked or unusable reply or a bad request, and
+never an error that is not an `AIError`. The waits back off exponentially with equal jitter (`baseDelayMs` 500, doubling,
+at most `maxDelayMs` 4 000; the provider's own wait when it gave one), all inside one `budgetMs`; each try gets the time
+left (as `deadlineMs` too when the adapter supports deadlines, so the request is aborted). Immediately before every try,
+the first included, the cancel (`signal`; `withRetry` uses the request's) and the time left are checked: a cancelled caller
+gets `GenerationControlError('canceled')`, and with less than `minAttemptMs` (1 000) left no try starts, so a zero budget
+makes no call (`GenerationControlError('deadline_exceeded')`, or the last failure after a try). A wait starts only when a try
+still fits after it, the cancel ends it at once, and a wait that runs long is caught by the check after it. The caller's
+deadline (`RetryPolicy.deadlineMs`, or the request's `deadlineMs` through `withRetry`) bounds the whole operation with the
+budget, the earlier of the two: no try starts after it, no wait runs past it, and every try's own time ends by it. A
+`withRetry` adapter takes a deadline whatever the inner adapter does (an inner one without deadlines never sees it). The
+last failure is thrown as it was.
 The strict match `listModels({ output: 'text', systemInstruction: 'yes' })` returns only models known to
 output text and take a system message, never an unknown one; with no options the list is unchanged.
 `metadata.billingUsage` preserves bounded allowlisted provider token counts for
