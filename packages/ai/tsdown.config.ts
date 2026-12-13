@@ -1,8 +1,8 @@
 import { defineConfig } from 'tsdown'
 import { tsdownBase } from '@tooling/tsdown-config'
 
-export default defineConfig(
-  tsdownBase({
+export default defineConfig({
+  ...tsdownBase({
     entry: [
       'src/index.ts',
       'src/evaluation.ts',
@@ -17,4 +17,6 @@ export default defineConfig(
     ],
     neverBundle: ['@google/genai'],
   }),
-)
+  // Keep the published Google adapter within its native transport bundle budget.
+  minify: { mangle: { keepNames: true } },
+})
