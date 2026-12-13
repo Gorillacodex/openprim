@@ -91,15 +91,39 @@ const defaultSleep = (ms: number, signal?: AbortSignal) => new Promise<void>(res
   signal?.addEventListener('abort', stop, { once: true })
 })
 
-/** The wait between tries: rejects with GenerationControlError('canceled') as soon as `signal` aborts, whatever `sleep` does. */
-function waitFor(sleep: (ms: number, signal?: AbortSignal) => Promise<void>, ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal === undefined) return sleep(ms)
-  if (signal.aborted) return Promise.reject(new GenerationControlError('canceled'))
-  return new Promise<void>((resolve, reject) => {
-    const cancel = () => reject(new GenerationControlError('canceled'))
-    signal.addEventListener('abort', cancel, { once: true })
-    sleep(ms, signal).then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+/** Bound the wait even when an injected sleep ignores cancellation or never settles. */
+async function waitFor(
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+  remainingMs: () => number,
+  lastError: unknown,
+): Promise<void> {
+  if (signal?.aborted) throw new GenerationControlError('canceled')
+  if (remainingMs() <= 0) throw lastError
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
+  const interrupted = new Promise<never>((_, reject) => {
+    cancel = () => reject(new GenerationControlError('canceled'))
+    signal?.addEventListener('abort', cancel, { once: true })
+    const arm = () => {
+      const remaining = remainingMs()
+      if (remaining <= 0) reject(lastError)
+      else timer = setTimeout(arm, Math.min(Math.ceil(remaining), 2_147_483_647))
+    }
+    arm()
   })
+  try {
+    await Promise.race([Promise.resolve().then(() => {
+      if (signal?.aborted) throw new GenerationControlError('canceled')
+      if (remainingMs() <= 0) throw lastError
+      return sleep(ms, signal)
+    }), interrupted])
+  } finally {
+    clearTimeout(timer)
+    if (cancel) signal?.removeEventListener('abort', cancel)
+  }
 }
 
 /**
@@ -146,7 +170,7 @@ export async function callWithRetry<T>(attempt: (timeoutMs: number, index: numbe
       if (end - now() - delayMs < minAttempt) throw error
       policy.onRetry?.({ attempt: index + 1, reason: failureReasonOf(error)!, delayMs })
       failed = { error }
-      await waitFor(sleep, delayMs, signal)
+      await waitFor(sleep, delayMs, signal, () => end - now(), error)
     }
   }
 }

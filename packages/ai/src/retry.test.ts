@@ -261,6 +261,28 @@ describe("callWithRetry: the caller's deadline bounds the whole operation", () =
   // it, no wait runs past it, and each try's own time ends by it.
   const controlCode = (error: unknown) => (error instanceof GenerationControlError ? error.code : error)
 
+  it('ends a backoff that never settles at the earlier request deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = busy()
+      const attempt = vi.fn().mockRejectedValueOnce(first).mockResolvedValue('too late')
+      const sleep = vi.fn(() => new Promise<void>(() => {}))
+      const pending = callWithRetry(attempt, {
+        budgetMs: 20_000,
+        deadlineMs: Date.now() + 2_000,
+        sleep,
+      }).catch((error: unknown) => error)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(sleep).toHaveBeenCalledOnce()
+      expect(await pending).toBe(first)
+      expect(attempt).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a deadline earlier than the budget: each try gets only the time to the deadline, and none starts after it', async () => {
     const clock = fakeClock()
     const deadline = clock.now() + 3_000
