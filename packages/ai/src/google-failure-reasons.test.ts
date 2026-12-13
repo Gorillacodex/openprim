@@ -9,7 +9,7 @@ import {
 // ErrorInfo reason, each from a closed list), so a host can tell a person what happened. Never Google's own message: it can
 // repeat the prompt. The error classes and their `.message` (no provider text) are unchanged.
 
-const KEY = 'AIzaSyFixtureFixtureFixtureFixture12345'
+const KEY = 'fixture-key'
 const request: AIRequest = { model: 'gemini-fixture', messages: [{ role: 'user', content: 'bounded synthetic fixture' }] }
 const ok = {
   candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'fine' }] } }],
