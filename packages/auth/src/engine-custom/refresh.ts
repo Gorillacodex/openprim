@@ -137,11 +137,9 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       return { kind: 'grace', user, accessToken: await mintAccessToken(user, jwtSecrets) }
     }
 
-    // Only an active session can trigger replay revocation.
-    const activeReplay = and(
-      eq(tables.userSessions.previousRefreshTokenHash, oldHash),
-      eq(tables.userSessions.status, 'active'),
-    )
+    // Only a live session can trigger replay revocation: a token from one that ran out proves nothing about the others.
+    const live = and(eq(tables.userSessions.status, 'active'), gt(tables.userSessions.expiresAt, now))
+    const activeReplay = and(eq(tables.userSessions.previousRefreshTokenHash, oldHash), live)
     let [reuseRow] = await db
       .select({
         sessionId: tables.userSessions.id,
@@ -164,9 +162,8 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
           .where(
             and(
               eq(tables.userSessions.id, sessionId),
-              // An expired current token is not a replay.
               ne(tables.userSessions.refreshTokenHash, oldHash),
-              eq(tables.userSessions.status, 'active'),
+              live,
             ),
           )
           .limit(1)
@@ -174,7 +171,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
     }
 
     if (reuseRow) {
-      if (hasD1Storage(db)) return revokeD1RefreshReplay(db, tables, reuseRow)
+      if (hasD1Storage(db)) return revokeD1RefreshReplay(db, tables, { ...reuseRow, tokenHash: oldHash })
       return db.transaction(async (tx): Promise<RotateRefreshResult> => {
         // A nested transaction inherits the caller's isolation. The session query needs a fresh snapshot after locking.
         const [settings] = await tx.execute<{ isolation: string }>(sql`
@@ -198,6 +195,8 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
             eq(tables.userSessions.id, reuseRow.sessionId),
             eq(tables.userSessions.userId, user.id),
             eq(tables.userSessions.status, 'active'),
+            // The lookup may have read an older row, where this token was not current yet.
+            ne(tables.userSessions.refreshTokenHash, oldHash),
           ))
           .for('no key update')
         if (!replayedSession) return { kind: 'invalid' }

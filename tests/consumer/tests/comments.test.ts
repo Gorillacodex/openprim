@@ -37,7 +37,7 @@ function sanitize(raw: string): string {
 }
 
 const target: CommentTarget = { type: 'post', id: 'consumer-p1' }
-const author: Actor = { id: 'consumer-u1' }
+const author: Actor = { id: 'u1' }
 const moderator: Actor = { id: 'consumer-openprim', canModerate: true }
 
 async function createCommentsDb(): Promise<{ db: CommentsDb; client: PGlite }> {
@@ -164,8 +164,7 @@ describe('comments consumer fixture (Gate 3 — full write contract through the 
 
   // ── edit re-sanitizes + bumps editedAt ─────────────────────────────────
   it('edit re-sanitizes bodyHtml and bumps editedAt', async () => {
-    // author.id = 'consumer-u1'; post with matching userId so authz passes
-    const ref = await post(db, { target, author: { kind: 'user', userId: 'consumer-u1' }, body: 'original' }, author, sanitize)
+    const ref = await post(db, { target, author: { kind: 'user', userId: 'u1' }, body: 'original' }, author, sanitize)
     const before = await getById(db, ref.id)
     expect(before!.editedAt).toBeNull()
     await edit(db, ref.id, 'updated<script>evil</script>', author, sanitize)
@@ -194,7 +193,7 @@ describe('comments consumer fixture (Gate 3 — full write contract through the 
   it('delete-parent-with-children tombstones (row kept, body blanked, PII nulled, child resolves parentId)', async () => {
     const parent = await post(
       db,
-      { target, author: { kind: 'user', userId: 'consumer-u1' }, body: 'parent', initialStatus: 'published' },
+      { target, author: { kind: 'user', userId: 'u1' }, body: 'parent', initialStatus: 'published' },
       moderator,
       sanitize,
     )
@@ -220,7 +219,7 @@ describe('comments consumer fixture (Gate 3 — full write contract through the 
   it('delete-leaf hard-deletes (no tombstone)', async () => {
     const ref = await post(
       db,
-      { target, author: { kind: 'user', userId: 'consumer-u1' }, body: 'leaf', initialStatus: 'published' },
+      { target, author: { kind: 'user', userId: 'u1' }, body: 'leaf', initialStatus: 'published' },
       moderator,
       sanitize,
     )

@@ -14,8 +14,20 @@ function isValidUrl(s: string): boolean {
   }
 }
 
+/** A web address, or a path on this site. */
+function isMediaUrl(url: unknown): boolean {
+  try {
+    const { protocol } = new URL(String(url), 'https://relative.invalid')
+    return typeof url === 'string' && (protocol === 'http:' || protocol === 'https:')
+  } catch {
+    return false
+  }
+}
+
 function isMediaRef(v: unknown): v is MediaRef {
-  return typeof v === 'object' && v !== null && typeof (v as MediaRef).key === 'string' && (v as MediaRef).key.length > 0
+  if (typeof v !== 'object' || v === null) return false
+  const { key, url } = v as MediaRef
+  return typeof key === 'string' && key.length > 0 && (url === undefined || url === null || isMediaUrl(url))
 }
 
 function isRelRef(v: unknown): v is RelRef {

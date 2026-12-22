@@ -118,6 +118,8 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
 
     const refundId = refund.id?.trim()
     if (!refundId) throw new PaypalPayloadError('PayPal refund response has no refund ID')
+    // Completed, but the amount could not be read: reconcileRefund confirms it later.
+    if (refund.status === 'COMPLETED' && !refund.amount) return { kind: 'pending' }
     const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
     const amount = normalizeMinorUnits(amountMinor)
 

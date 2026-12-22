@@ -108,8 +108,9 @@ export class PaypalPayloadError extends Error {
 }
 
 export function getPaypalFetch(creds: PaypalCreds): typeof fetch {
-  // Workers' fetch throws when it is called as a method of another object.
-  return creds.fetch ?? ((input, init) => fetch(input, init))
+  // Workers' fetch throws when it is called as a method of another object, also when a host passes it in.
+  const custom = creds.fetch
+  return custom ? (input, init) => custom(input, init) : (input, init) => fetch(input, init)
 }
 
 export function getPaypalApiBaseUrl(creds: PaypalCreds): string {

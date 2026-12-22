@@ -23,6 +23,8 @@ export async function issueRefreshToken(sessionId: string, secret: string): Prom
 
 /** The session a genuine refresh token was issued for; null for tokens of the older format and for forged ones. */
 export async function refreshTokenSession(token: string, secrets: readonly string[]): Promise<string | null> {
+  // Untyped callers may pass a missing cookie.
+  if (typeof token !== 'string') return null
   const parts = token.split('.')
   if (parts.length !== 4 || parts[0] !== VERSION) return null
   const [, session, random, signature] = parts as [string, string, string, string]

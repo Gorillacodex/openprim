@@ -294,13 +294,26 @@ export type WebPushChannelOpts = {
   vapid: WebPushVapidKeys
   ttl?: number
   fetch?: typeof fetch
+  /**
+   * Narrows the public HTTPS hosts a subscription may name. Set it when the server can reach internal hosts that have a public
+   * name and certificate. `isKnownPushService` accepts the services of the major browsers.
+   */
+  allowEndpoint?: (endpoint: URL) => boolean
 }
 
-const LOCAL_NAMES = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|corp|arpa)$/
+const PUSH_SERVICES = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com']
+const PUSH_SERVICE_DOMAINS = ['.push.apple.com', '.notify.windows.com', '.push.services.mozilla.com']
+
+/** True for the push services of Chrome, Edge, Firefox and Safari. */
+export function isKnownPushService(endpoint: URL): boolean {
+  return PUSH_SERVICES.includes(endpoint.hostname) || PUSH_SERVICE_DOMAINS.some((domain) => endpoint.hostname.endsWith(domain))
+}
+
+const LOCAL_NAMES = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|corp|arpa|svc|consul)$/
 
 /**
  * The browser supplies the endpoint, so it may name any address. Push services are public HTTPS hosts on the default port.
- * A public name that resolves to a private address still fails, because the certificate check needs a valid one for that name.
+ * This checks the name only: a public name can point at a private address, which `allowEndpoint` is for.
  */
 function pushEndpoint(value: unknown): URL | null {
   let url: URL
@@ -309,7 +322,7 @@ function pushEndpoint(value: unknown): URL | null {
   } catch {
     return null
   }
-  const host = url.hostname.replace(/\.$/, '')
+  const host = url.hostname.replace(/\.+$/, '')
   const literalAddress = host.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(host)
   if (url.protocol !== 'https:' || url.port !== '' || url.username !== '' || url.password !== '') return null
   if (literalAddress || !host.includes('.') || LOCAL_NAMES.test(host)) return null
@@ -325,10 +338,10 @@ export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
     async send(rendered: RenderedMessage, recipient): Promise<ChannelResult> {
       const sub = recipient as WebPushSubscription
       const endpoint = pushEndpoint(sub?.endpoint)
-      if (endpoint === null) {
+      if (endpoint === null || opts.allowEndpoint?.(endpoint) === false) {
         return {
           ok: false,
-          error: { message: 'push endpoint is not a public HTTPS address', code: 'invalid_endpoint', retryable: false },
+          error: { message: 'push endpoint is not allowed', code: 'invalid_endpoint', retryable: false },
         }
       }
       try {

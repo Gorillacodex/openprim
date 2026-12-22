@@ -99,7 +99,12 @@ export class PaypalClient {
       [200, 201, 202],
     )
     // The money has moved by now, so read the missing amount instead of reporting a failure.
-    return refund.status === 'COMPLETED' && refund.id && !refund.amount ? this.getRefund(refund.id) : refund
+    if (refund.status !== 'COMPLETED' || !refund.id || refund.amount) return refund
+    try {
+      return await this.getRefund(refund.id)
+    } catch {
+      return refund
+    }
   }
 
   /** The one refund made under this key, or undefined. Only reads: PayPal lists the refunds of a capture on its order. */

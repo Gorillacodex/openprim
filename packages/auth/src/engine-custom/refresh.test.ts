@@ -161,6 +161,29 @@ describe('rotateRefreshToken (P2)', () => {
     expect(await statusOf(db)).toBe('active')
   })
 
+  it('does not sign other devices out over a token from a session that ran out', async () => {
+    const db = await setupDb()
+    const old = await issueRefreshToken('session-1', JWT_SECRET)
+    const { userId } = await seedSession(db, old)
+    await db.execute(sql`
+      INSERT INTO user_sessions (id, user_id, refresh_token_hash, expires_at, status)
+      VALUES ('session-2', ${userId}, 'other-device', NOW() + INTERVAL '30 days', 'active')
+    `)
+    const once = await rotate(db, old)
+    await rotate(db, once)
+    await db.execute(sql`UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 day', last_refreshed_at = NOW() - INTERVAL '31 days' WHERE id = 'session-1'`)
+    for (const token of [old, once]) {
+      expect((await rotateRefreshToken(db, customAuthSchema, token, [JWT_SECRET])).kind).toBe('invalid')
+    }
+    const [other] = await db.select().from(customAuthSchema.userSessions).where(eq(customAuthSchema.userSessions.id, 'session-2'))
+    expect(other?.status).toBe('active')
+  })
+
+  it('treats a missing token as invalid', async () => {
+    const db = await setupDb()
+    expect((await rotateRefreshToken(db, customAuthSchema, undefined as never, [JWT_SECRET])).kind).toBe('invalid')
+  })
+
   it('refuses a disabled user, also inside the grace window', async () => {
     const db = await setupDb()
     const token = await issueRefreshToken('session-1', JWT_SECRET)
