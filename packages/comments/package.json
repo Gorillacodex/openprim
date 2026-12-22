@@ -1,6 +1,6 @@
 {
   "name": "@openprim/comments",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Threaded comments with moderation; AI spam screening is optional.",
   "publishConfig": {
     "access": "public",

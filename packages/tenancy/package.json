@@ -1,6 +1,6 @@
 {
   "name": "@openprim/tenancy",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Tenants, members and roles, with isolation by foreign key or Postgres row-level security.",
   "publishConfig": {
     "access": "public",

@@ -1,6 +1,6 @@
 {
   "name": "@openprim/content",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Posts and pages with drafts, scheduling, revisions, taxonomy and feeds.",
   "publishConfig": {
     "access": "public",

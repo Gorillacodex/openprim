@@ -1,6 +1,6 @@
 {
   "name": "@openprim/invoicing",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Issues invoices through a provider, without issuing the same one twice. Morning is built in.",
   "publishConfig": {
     "access": "public",

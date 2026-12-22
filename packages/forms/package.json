@@ -1,6 +1,6 @@
 {
   "name": "@openprim/forms",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Form definitions, validation, spam checks and stored submissions.",
   "publishConfig": {
     "access": "public",

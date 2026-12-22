@@ -1,6 +1,6 @@
 {
   "name": "@openprim/affiliate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Referral links, commissions, fraud checks and reviewed payouts.",
   "publishConfig": {
     "access": "public",

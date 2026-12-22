@@ -1,6 +1,6 @@
 {
   "name": "@openprim/util",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Small helpers for tokens, passwords, encryption, CSRF, logging, config and safe outbound HTTP.",
   "publishConfig": {
     "access": "public",
@@ -124,6 +124,11 @@
       "types": "./dist/preload/browser.d.ts",
       "import": "./dist/preload/browser.js",
       "default": "./dist/preload/browser.js"
+    },
+    "./preload/document": {
+      "types": "./dist/preload/document.d.ts",
+      "import": "./dist/preload/document.js",
+      "default": "./dist/preload/document.js"
     },
     "./relative-url": {
       "types": "./dist/relative-url.d.ts",

@@ -1,6 +1,6 @@
 {
   "name": "@openprim/mail",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Sends transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.",
   "publishConfig": {
     "access": "public",

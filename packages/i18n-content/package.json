@@ -1,6 +1,6 @@
 {
   "name": "@openprim/i18n-content",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Stores translations of your own records, field by field, and marks stale ones.",
   "publishConfig": {
     "access": "public",

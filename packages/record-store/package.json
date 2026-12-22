@@ -1,6 +1,6 @@
 {
   "name": "@openprim/record-store",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Append records and page through them, in memory, in Postgres or in D1.",
   "publishConfig": {
     "access": "public",

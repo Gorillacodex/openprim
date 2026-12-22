@@ -1,6 +1,6 @@
 {
   "name": "@openprim/audit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "An append-only record of who did what to which item.",
   "publishConfig": {
     "access": "public",

@@ -1,6 +1,6 @@
 {
   "name": "@openprim/tax",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "VAT arithmetic with dated rates for Israel, Germany and France; you can supply other schedules.",
   "publishConfig": {
     "access": "public",

@@ -5,7 +5,7 @@
   },
   "modules": {
     "@openprim/affiliate": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/affiliate",
       "description": "Referral links, commissions, fraud checks and reviewed payouts.",
       "deps": [
@@ -51,7 +51,7 @@
       ]
     },
     "@openprim/affiliate-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/affiliate-react",
       "description": "Headless React bindings for a partner's links, earnings and payout requests.",
       "deps": [
@@ -74,7 +74,7 @@
       ]
     },
     "@openprim/ai": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "directory": "packages/ai",
       "description": "One interface for text generation and structured evaluation across AI providers.",
       "deps": [],
@@ -112,7 +112,7 @@
       ]
     },
     "@openprim/audit": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/audit",
       "description": "An append-only record of who did what to which item.",
       "deps": [
@@ -131,7 +131,7 @@
       ]
     },
     "@openprim/auth": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/auth",
       "description": "Sign-in, sessions, API keys and OAuth, on a built-in engine or on Better Auth.",
       "deps": [
@@ -199,7 +199,7 @@
       ]
     },
     "@openprim/billing": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/billing",
       "description": "Charges, refunds and payment webhooks for Stripe, PayPal and Morning.",
       "deps": [
@@ -258,7 +258,7 @@
       ]
     },
     "@openprim/cache": {
-      "version": "0.1.1",
+      "version": "0.2.0",
       "directory": "packages/cache",
       "description": "A typed key-value cache over memory, Redis or Cloudflare KV.",
       "deps": [
@@ -277,10 +277,22 @@
           "name": "."
         },
         {
+          "name": "edge"
+        },
+        {
+          "name": "edge/cloudflare"
+        },
+        {
+          "name": "edge/memory"
+        },
+        {
           "name": "health"
         },
         {
           "name": "kv"
+        },
+        {
+          "name": "local"
         },
         {
           "name": "memory"
@@ -290,11 +302,20 @@
         },
         {
           "name": "shared"
+        },
+        {
+          "name": "snapshot"
+        },
+        {
+          "name": "snapshot/durable-object"
+        },
+        {
+          "name": "snapshot/memory"
         }
       ]
     },
     "@openprim/comments": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/comments",
       "description": "Threaded comments with moderation; AI spam screening is optional.",
       "deps": [
@@ -317,7 +338,7 @@
       ]
     },
     "@openprim/commerce-cart": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-cart",
       "description": "Cart rules, a database store, and carts tied to a signed-in owner.",
       "deps": [
@@ -365,7 +386,7 @@
       ]
     },
     "@openprim/commerce-catalog": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-catalog",
       "description": "Products, variants, categories and per-currency prices.",
       "deps": [
@@ -408,7 +429,7 @@
       ]
     },
     "@openprim/commerce-checkout": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-checkout",
       "description": "Takes a cart to a paid order, and recovers charges that got stuck.",
       "deps": [
@@ -450,7 +471,7 @@
       ]
     },
     "@openprim/commerce-checkout-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-checkout-react",
       "description": "React provider and hooks for starting and confirming checkout.",
       "deps": [
@@ -477,7 +498,7 @@
       ]
     },
     "@openprim/commerce-fulfillment": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-fulfillment",
       "description": "Digital access, vouchers and shipments. You connect the carrier.",
       "deps": [
@@ -513,7 +534,7 @@
       ]
     },
     "@openprim/commerce-inventory": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-inventory",
       "description": "Holds stock for a checkout so the same unit is not sold twice.",
       "deps": [
@@ -535,7 +556,7 @@
       ]
     },
     "@openprim/commerce-marketplace": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-marketplace",
       "description": "Seller onboarding, listings, commission, earnings and payouts.",
       "deps": [
@@ -608,7 +629,7 @@
       ]
     },
     "@openprim/commerce-orders": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-orders",
       "description": "Orders, payment state, returns and refunds.",
       "deps": [
@@ -659,7 +680,7 @@
       ]
     },
     "@openprim/commerce-promotions": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-promotions",
       "description": "Discount codes: percentage, fixed or buy-one-get-one, with usage limits.",
       "deps": [
@@ -678,7 +699,7 @@
       ]
     },
     "@openprim/commerce-reviews": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-reviews",
       "description": "Ratings and reviews with purchase checks, moderation and seller replies.",
       "deps": [
@@ -719,7 +740,7 @@
       ]
     },
     "@openprim/content": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/content",
       "description": "Posts and pages with drafts, scheduling, revisions, taxonomy and feeds.",
       "deps": [
@@ -781,7 +802,7 @@
       ]
     },
     "@openprim/db": {
-      "version": "0.2.0",
+      "version": "0.3.0",
       "directory": "packages/db",
       "description": "One typed Drizzle database contract with drivers for Postgres and Cloudflare D1.",
       "deps": [
@@ -849,7 +870,7 @@
       ]
     },
     "@openprim/entitlements": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/entitlements",
       "description": "Records which plan tier an account holds, until when, and that tier's quota numbers.",
       "deps": [
@@ -865,7 +886,7 @@
       ]
     },
     "@openprim/fields": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/fields",
       "description": "Custom fields for any record, including content blocks and faceted queries.",
       "deps": [
@@ -905,7 +926,7 @@
       ]
     },
     "@openprim/forms": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/forms",
       "description": "Form definitions, validation, spam checks and stored submissions.",
       "deps": [
@@ -949,7 +970,7 @@
       ]
     },
     "@openprim/helpdesk": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/helpdesk",
       "description": "Messages, status history, attachments and response deadlines for support cases you define.",
       "deps": [
@@ -968,7 +989,7 @@
       ]
     },
     "@openprim/i18n": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/i18n",
       "description": "Translated messages, plurals, number formats, right-to-left and locale URLs.",
       "deps": [
@@ -1008,7 +1029,7 @@
       ]
     },
     "@openprim/i18n-content": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/i18n-content",
       "description": "Stores translations of your own records, field by field, and marks stale ones.",
       "deps": [
@@ -1053,7 +1074,7 @@
       ]
     },
     "@openprim/i18n-translator": {
-      "version": "0.1.1",
+      "version": "0.2.0",
       "directory": "packages/i18n-translator",
       "description": "Translates stored content with an AI model and tracks what needs redoing.",
       "deps": [
@@ -1075,7 +1096,7 @@
       ]
     },
     "@openprim/inventory": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/inventory",
       "description": "Stock accounting by location: receipts, issues, transfers, counts and cost of goods.",
       "deps": [
@@ -1092,7 +1113,7 @@
       ]
     },
     "@openprim/invoicing": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/invoicing",
       "description": "Issues invoices through a provider, without issuing the same one twice. Morning is built in.",
       "deps": [
@@ -1128,7 +1149,7 @@
       ]
     },
     "@openprim/jobs": {
-      "version": "0.2.0",
+      "version": "0.3.0",
       "directory": "packages/jobs",
       "description": "Background jobs with retries, a Postgres queue, an outbox, and Cloudflare Queues support.",
       "deps": [
@@ -1170,7 +1191,7 @@
       ]
     },
     "@openprim/ledger": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/ledger",
       "description": "An append-only journal of balance changes, with guarded debits and per-currency accounts.",
       "deps": [
@@ -1201,7 +1222,7 @@
       ]
     },
     "@openprim/mail": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/mail",
       "description": "Sends transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.",
       "deps": [
@@ -1248,7 +1269,7 @@
       ]
     },
     "@openprim/marketing": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/marketing",
       "description": "Contact lists and campaigns, with consent and unsubscribe checks before sending.",
       "deps": [
@@ -1277,7 +1298,7 @@
       ]
     },
     "@openprim/menus": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/menus",
       "description": "Nested navigation menus that can be reordered.",
       "deps": [
@@ -1293,7 +1314,7 @@
       ]
     },
     "@openprim/menus-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/menus-react",
       "description": "A React menu editor and menu hooks.",
       "deps": [
@@ -1310,7 +1331,7 @@
       ]
     },
     "@openprim/metering": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/metering",
       "description": "Reserves, commits and releases usage against included units and hard limits.",
       "deps": [
@@ -1331,7 +1352,7 @@
       ]
     },
     "@openprim/notifications": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/notifications",
       "description": "Sends one event to email, web push and an in-app inbox, following each user's preferences.",
       "deps": [
@@ -1361,7 +1382,7 @@
       ]
     },
     "@openprim/notifications-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/notifications-react",
       "description": "A notification bell and list for React.",
       "deps": [
@@ -1398,7 +1419,7 @@
       ]
     },
     "@openprim/query-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/query-react",
       "description": "TanStack Query helpers for prefetching, optimistic updates and saved caches.",
       "deps": [
@@ -1473,7 +1494,7 @@
       ]
     },
     "@openprim/record-store": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/record-store",
       "description": "Append records and page through them, in memory, in Postgres or in D1.",
       "deps": [
@@ -1500,7 +1521,7 @@
       ]
     },
     "@openprim/search": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/search",
       "description": "Runs one cleaned-up query across the search providers you write, and groups the results.",
       "deps": [
@@ -1543,7 +1564,7 @@
       ]
     },
     "@openprim/tax": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/tax",
       "description": "VAT arithmetic with dated rates for Israel, Germany and France; you can supply other schedules.",
       "deps": [
@@ -1562,7 +1583,7 @@
       ]
     },
     "@openprim/tenancy": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/tenancy",
       "description": "Tenants, members and roles, with isolation by foreign key or Postgres row-level security.",
       "deps": [
@@ -1860,7 +1881,7 @@
       ]
     },
     "@openprim/uploads": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/uploads",
       "description": "Checks files by their real bytes and size, and stores them in Cloudflare R2 or Postgres.",
       "deps": [
@@ -1934,7 +1955,7 @@
       ]
     },
     "@openprim/util": {
-      "version": "0.2.0",
+      "version": "0.3.0",
       "directory": "packages/util",
       "description": "Small helpers for tokens, passwords, encryption, CSRF, logging, config and safe outbound HTTP.",
       "deps": [
@@ -2006,6 +2027,9 @@
         },
         {
           "name": "preload/browser"
+        },
+        {
+          "name": "preload/document"
         },
         {
           "name": "relative-url"

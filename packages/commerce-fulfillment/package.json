@@ -1,6 +1,6 @@
 {
   "name": "@openprim/commerce-fulfillment",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Digital access, vouchers and shipments. You connect the carrier.",
   "publishConfig": {
     "access": "public",

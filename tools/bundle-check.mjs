@@ -1181,6 +1181,34 @@ for (const token of [...cacheCoreForbidden, 'createRedisRefreshLock', 'createMem
 }
 console.log(`TREE-SHAKE PASS: cache/shared ${Buffer.byteLength(cacheSharedOut, 'utf8')} bytes, no lock or backend adapter`)
 
+// @openprim/cache/edge: works on the EdgeStore port only; must NOT pull a store or name a platform.
+const cacheEdgeResult = await build({
+  stdin: {
+    contents: "import { createEdgeCache } from '@openprim/cache/edge'; globalThis.x = createEdgeCache;",
+    resolveDir: process.cwd(), sourcefile: 'cache-edge-bundle-proof.mjs',
+  },
+  bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent',
+})
+const cacheEdgeOut = cacheEdgeResult.outputFiles[0].text
+for (const token of [...cacheCoreForbidden, 'createMemoryEdgeStore', 'cloudflareEdge', 'waitUntil']) {
+  if (cacheEdgeOut.includes(token)) throw new Error(`TREE-SHAKE FAIL: cache/edge pulled a store token: ${token}`)
+}
+console.log(`TREE-SHAKE PASS: cache/edge ${Buffer.byteLength(cacheEdgeOut, 'utf8')} bytes, no store adapter`)
+
+// @openprim/cache/snapshot: works on the SnapshotStore port only; must NOT pull a store or a provider's API.
+const cacheSnapshotResult = await build({
+  stdin: {
+    contents: "import { createSnapshots } from '@openprim/cache/snapshot'; globalThis.x = createSnapshots;",
+    resolveDir: process.cwd(), sourcefile: 'cache-snapshot-bundle-proof.mjs',
+  },
+  bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent',
+})
+const cacheSnapshotOut = cacheSnapshotResult.outputFiles[0].text
+for (const token of [...cacheCoreForbidden, 'cloudflare:', 'createDurableObjectSnapshotStore', 'createMemorySnapshotStore', '.transaction(']) {
+  if (cacheSnapshotOut.includes(token)) throw new Error(`TREE-SHAKE FAIL: cache/snapshot pulled a store token: ${token}`)
+}
+console.log(`TREE-SHAKE PASS: cache/snapshot ${Buffer.byteLength(cacheSnapshotOut, 'utf8')} bytes, no store`)
+
 
 // @openprim/db/health — a SELECT 1 probe; needs drizzle `sql` but NOT any concrete driver.
 const dbHealthEntry = 'tmp-db-health-entry.mjs'

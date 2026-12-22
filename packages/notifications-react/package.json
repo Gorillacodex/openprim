@@ -1,6 +1,6 @@
 {
   "name": "@openprim/notifications-react",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A notification bell and list for React.",
   "publishConfig": {
     "access": "public",

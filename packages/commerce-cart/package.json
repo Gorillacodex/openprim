@@ -1,6 +1,6 @@
 {
   "name": "@openprim/commerce-cart",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Cart rules, a database store, and carts tied to a signed-in owner.",
   "publishConfig": {
     "access": "public",

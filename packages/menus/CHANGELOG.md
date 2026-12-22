@@ -1,5 +1,14 @@
 # @openprim/menus
 
+## 0.1.2
+
+### Patch Changes
+
+- 2fe182f: Use a portable item count when adding a menu link so the editor works on Cloudflare D1.
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+  - @openprim/db@0.3.0
+
 ## 0.1.1
 
 ### Patch Changes

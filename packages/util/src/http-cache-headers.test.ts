@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CacheHeaderError, cacheHeaders, etagFrom, notModified } from './http-cache-headers'
+import { CacheHeaderError, cacheHeaders, etagFrom, notModified, sharedMaxAge } from './http-cache-headers'
 
 describe('cacheHeaders', () => {
   it('emits Cache-Control for the browser block', () => {
@@ -116,6 +116,106 @@ describe('cacheHeaders', () => {
       'Cache-Control',
       'Cloudflare-CDN-Cache-Control',
     ])
+  })
+})
+
+describe('sharedMaxAge', () => {
+  const read = (headers: Record<string, string>) => sharedMaxAge(new Headers(headers))
+
+  it.each(['cloudflare', 'generic', 'fastly'] as const)('reads the CDN lifetime cacheHeaders writes for %s', (profile) => {
+    expect(read(cacheHeaders({ profile, cdn: { maxAge: 600, staleWhileRevalidate: 60 } }))).toBe(600)
+    expect(read(cacheHeaders({ profile, cdn: { sMaxage: 300 } }))).toBe(300)
+    expect(read(cacheHeaders({ profile, browser: { maxAge: 30 }, cdn: { maxAge: 600 } }))).toBe(600)
+    for (const cdn of [{ maxAge: 0 }, { noStore: true, maxAge: 600 }, { noCache: true, maxAge: 600 }, { private: true, maxAge: 600 }]) {
+      expect(read(cacheHeaders({ profile, cdn })), JSON.stringify(cdn)).toBeNull()
+    }
+  })
+
+  it('does not share what cacheHeaders writes for the browser alone', () => {
+    expect(read(cacheHeaders({}))).toBeNull()
+    expect(read(cacheHeaders({ browser: { maxAge: 600 } }))).toBeNull()
+    expect(read(cacheHeaders({ browser: { private: true, maxAge: 600 } }))).toBeNull()
+  })
+
+  it.each([
+    ['public, max-age=600', 600],
+    ['max-age=600, public', 600],
+    ['s-maxage=60', 60],
+    ['public, max-age=600, s-maxage=60', 60],
+    ['PUBLIC ,\tMax-Age=600', 600],
+    ['public,, max-age=600,', 600],
+    ['public, max-age="600"', 600],
+    ['public, max-age=600, extension="a, b", other=1', 600],
+    ['s-maxage=99999999999999999999', 2 ** 31],
+  ])('Cache-Control: %s is shareable for %d seconds', (value, seconds) => {
+    expect(read({ 'Cache-Control': value })).toBe(seconds)
+  })
+
+  it.each([
+    '',
+    'public',
+    'max-age=600',
+    'must-revalidate',
+    'public, max-age=0',
+    's-maxage=0, public, max-age=600',
+    'private, s-maxage=600',
+    'Private="Set-Cookie", s-maxage=600',
+    'no-store, s-maxage=600',
+    'NO-CACHE, s-maxage=600',
+    'no-cache="Set-Cookie", s-maxage=600',
+  ])('Cache-Control: %s is not shareable', (value) => {
+    expect(read({ 'Cache-Control': value })).toBeNull()
+  })
+
+  it.each([
+    'public, max-age',
+    'public, max-age=',
+    'public, max-age=""',
+    'public, max-age=-1',
+    'public, max-age=+60',
+    'public, max-age=1.5',
+    'public, max-age=1e3',
+    'public, max-age=60s',
+    'public, max-age=0x10',
+    'public, max-age = 60',
+    'public, max-age=60;x=1',
+    'public max-age=60',
+    'public, max-age=60, max-age=60',
+    's-maxage=60, S-MaxAge=600',
+    's-maxage=x, public, max-age=600',
+    'extension="a, s-maxage=600"',
+    'extension="a, s-maxage=600',
+    'extension="a\\", s-maxage=600, other="b"',
+  ])('a malformed or ambiguous value is not shareable: %s', (value) => {
+    expect(read({ 'Cache-Control': value })).toBeNull()
+  })
+
+  it('joins the lines of a repeated header', () => {
+    const headers = new Headers({ 'Cache-Control': 'public' })
+    headers.append('Cache-Control', 'max-age=600')
+    expect(sharedMaxAge(headers)).toBe(600)
+    headers.append('Cache-Control', 'private')
+    expect(sharedMaxAge(headers)).toBeNull()
+  })
+
+  it.each(['Cloudflare-CDN-Cache-Control', 'CDN-Cache-Control', 'Surrogate-Control'])(
+    '%s decides over Cache-Control, except for a refusal there',
+    (name) => {
+      expect(read({ [name]: 'max-age=60', 'Cache-Control': 'public, max-age=600' })).toBe(60)
+      for (const value of ['', 'max-age=0', 'max-age=x', 'must-revalidate', 'no-store']) {
+        expect(read({ [name]: value, 'Cache-Control': 'public, max-age=600' }), value).toBeNull()
+      }
+      for (const value of ['private', 'no-store', 'no-cache', 'max-age="']) {
+        expect(read({ [name]: 'max-age=60', 'Cache-Control': value }), value).toBeNull()
+      }
+    },
+  )
+
+  it('needs every CDN header present to agree, and takes the shortest lifetime', () => {
+    expect(read({ 'Cloudflare-CDN-Cache-Control': 'max-age=600', 'CDN-Cache-Control': 's-maxage=60' })).toBe(60)
+    expect(read({ 'Cloudflare-CDN-Cache-Control': 'max-age=60', 'CDN-Cache-Control': 's-maxage=600' })).toBe(60)
+    expect(read({ 'Cloudflare-CDN-Cache-Control': 'max-age=600', 'CDN-Cache-Control': 'no-store' })).toBeNull()
+    expect(read({ 'CDN-Cache-Control': 'max-age=600', 'Surrogate-Control': 'content="ESI/1.0"' })).toBeNull()
   })
 })
 

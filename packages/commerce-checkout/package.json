@@ -1,6 +1,6 @@
 {
   "name": "@openprim/commerce-checkout",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Takes a cart to a paid order, and recovers charges that got stuck.",
   "publishConfig": {
     "access": "public",

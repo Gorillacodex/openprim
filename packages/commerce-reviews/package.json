@@ -1,6 +1,6 @@
 {
   "name": "@openprim/commerce-reviews",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ratings and reviews with purchase checks, moderation and seller replies.",
   "publishConfig": {
     "access": "public",

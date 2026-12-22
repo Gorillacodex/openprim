@@ -1,5 +1,13 @@
 # @openprim/menus-react
 
+## 0.1.1
+
+### Patch Changes
+
+- 8489bd0: Show rejected menu additions in the editor and keep the unsaved label and target available for correction.
+- Updated dependencies [2fe182f]
+  - @openprim/menus@0.1.2
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

@@ -22,6 +22,7 @@ export default defineConfig(
       'src/memo.ts',
       'src/preload.ts',
       'src/preload/browser.ts',
+      'src/preload/document.ts',
       'src/datetime.ts',
       'src/timezone.ts',
       'src/fts/sanitize-tsquery.ts',

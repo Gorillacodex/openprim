@@ -1,5 +1,19 @@
 # @openprim/comments
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [3c593b9]
+- Updated dependencies [cd02914]
+- Updated dependencies [2ed560c]
+- Updated dependencies [6b0b58f]
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+- Updated dependencies [8567d13]
+  - @openprim/ai@0.2.0
+  - @openprim/db@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

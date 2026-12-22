@@ -1,6 +1,6 @@
 {
   "name": "@openprim/uploads",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Checks files by their real bytes and size, and stores them in Cloudflare R2 or Postgres.",
   "publishConfig": {
     "access": "public",

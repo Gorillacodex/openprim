@@ -1,6 +1,6 @@
 {
   "name": "@openprim/cache",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A typed key-value cache over memory, Redis or Cloudflare KV.",
   "publishConfig": {
     "access": "public",
@@ -19,9 +19,25 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./edge": {
+      "types": "./dist/edge.d.ts",
+      "import": "./dist/edge.js"
+    },
+    "./edge/cloudflare": {
+      "types": "./dist/edge/cloudflare.d.ts",
+      "import": "./dist/edge/cloudflare.js"
+    },
+    "./edge/memory": {
+      "types": "./dist/edge/memory.d.ts",
+      "import": "./dist/edge/memory.js"
+    },
     "./health": {
       "types": "./dist/health.d.ts",
       "import": "./dist/health.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "import": "./dist/local.js"
     },
     "./memory": {
       "types": "./dist/memory.d.ts",
@@ -38,6 +54,18 @@
     "./shared": {
       "types": "./dist/shared.d.ts",
       "import": "./dist/shared.js"
+    },
+    "./snapshot": {
+      "types": "./dist/snapshot.d.ts",
+      "import": "./dist/snapshot.js"
+    },
+    "./snapshot/durable-object": {
+      "types": "./dist/snapshot/durable-object.d.ts",
+      "import": "./dist/snapshot/durable-object.js"
+    },
+    "./snapshot/memory": {
+      "types": "./dist/snapshot/memory.d.ts",
+      "import": "./dist/snapshot/memory.js"
     }
   },
   "files": [
@@ -45,7 +73,7 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.cloudflare.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -64,6 +92,7 @@
     }
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "ioredis": "catalog:",
