@@ -102,6 +102,9 @@ export async function pushSchema(db: Querier<OrdersSchema>): Promise<void> {
       await db.execute(statement)
     }
     await upgradeOrderFinanceMarkers(db)
+    await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS lines jsonb`)
+    await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS operation_id text`)
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_refund_intent_operation ON refund_intent (order_id, operation_id)`)
     await db.execute(sql`ALTER TABLE "order" ADD COLUMN IF NOT EXISTS shipping bigint NOT NULL DEFAULT 0`)
     await db.execute(sql`DO $$ BEGIN
       ALTER TABLE "order" ADD CONSTRAINT order_shipping_chk CHECK (shipping >= 0);

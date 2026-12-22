@@ -86,11 +86,15 @@ export const refundIntent = pgTable(
     financeManaged: boolean('finance_managed').notNull().default(false),
     refundKey: text('refund_key').notNull(),
     providerRef: text('provider_ref'),
+    /** The amount per order line, in minor units. Null for a refund claimed without lines or before this column existed. */
+    lines: jsonb('lines').$type<Record<string, string>>(),
+    operationId: text('operation_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('uq_refund_intent_seq').on(t.orderId, t.seq),
+    uniqueIndex('uq_refund_intent_operation').on(t.orderId, t.operationId),
     check('refund_intent_amount_chk', sql`${t.amount} > 0`),
   ],
 )

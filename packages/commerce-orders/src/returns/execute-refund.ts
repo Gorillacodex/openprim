@@ -1,14 +1,15 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { RefundResult } from '@openprim/billing'
 import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import {
+  OrderIdempotencyConflictError,
   OrderNotChargeableError,
   OrderNotFoundError,
   OrderValidationError,
   RefundExceedsPaidError,
 } from '../errors.js'
 import { loadOrderChildren } from '../order-assembly.js'
-import { order, refundIntent, type OrdersSchema } from '../schema.js'
+import { order, orderLine, refundIntent, type OrdersSchema } from '../schema.js'
 import {
   assertUuid,
   type Actor,
@@ -125,15 +126,90 @@ export type ClaimedRefundIntent = {
   refundKey: string
   chargeRef: string
   thisRefund: bigint
+  /** Set when this request was already refunded, so the provider must not be called again. */
+  providerRef?: string
+}
+
+type RefundClaimRequest = {
+  covered: Record<string, string>
+  operationId?: string | undefined
+  vendorId?: string | undefined
+}
+
+/** The amount per order line; the same line listed twice adds up. */
+function coverage(lines: RefundLine[]): Record<string, string> {
+  const amounts = new Map<string, bigint>()
+  for (const line of lines) amounts.set(line.orderLineId, (amounts.get(line.orderLineId) ?? 0n) + line.amount)
+  return Object.fromEntries([...amounts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, amount]) => [id, amount.toString()]))
+}
+
+function sameCoverage(stored: Record<string, string>, asked: Record<string, string>): boolean {
+  const ids = Object.keys(asked)
+  return ids.length === Object.keys(stored).length && ids.every((id) => stored[id] === asked[id])
+}
+
+/**
+ * The earlier refund this request repeats, or undefined. An operation id names it exactly. Without one, a refund of the same
+ * lines whose outcome is still unknown counts as the same request, so a retry after a timeout keeps the provider's key.
+ */
+async function findRepeatedRefund<S extends OrdersSchema>(
+  tx: PostgresTransaction<S>,
+  orderId: string,
+  thisRefund: bigint,
+  request: RefundClaimRequest,
+): Promise<typeof refundIntent.$inferSelect | undefined> {
+  if (request.operationId !== undefined) {
+    const [named] = await tx.select().from(refundIntent)
+      .where(and(eq(refundIntent.orderId, orderId), eq(refundIntent.operationId, request.operationId)))
+    if (named && (named.status === 'failed' || named.lines === null || !sameCoverage(named.lines, request.covered))) {
+      throw new OrderIdempotencyConflictError({ idempotencyKey: request.operationId })
+    }
+    return named
+  }
+  const pending = await tx.select().from(refundIntent)
+    .where(and(eq(refundIntent.orderId, orderId), eq(refundIntent.status, 'pending'), eq(refundIntent.financeManaged, false)))
+    .orderBy(refundIntent.seq)
+  return pending.find((intent) => intent.operationId === null && (intent.lines === null
+    ? request.vendorId === undefined && intent.amount === thisRefund
+    : sameCoverage(intent.lines, request.covered)))
+}
+
+/** A vendor may give back only what the buyer paid for that vendor's lines, across all refunds of the order. */
+async function assertWithinVendorLines<S extends OrdersSchema>(
+  tx: PostgresTransaction<S>,
+  orderId: string,
+  money: { subtotal: bigint; goods: bigint },
+  covered: Record<string, string>,
+  vendorId: string,
+): Promise<void> {
+  const lines = await tx.select({ id: orderLine.id, vendorId: orderLine.vendorId, lineTotal: orderLine.lineTotal })
+    .from(orderLine).where(eq(orderLine.orderId, orderId))
+  // Nobody else's money is in this order, so the order total is the only limit.
+  if (lines.every((line) => line.vendorId === vendorId)) return
+
+  const earlier = await tx.select({ amount: refundIntent.amount, lines: refundIntent.lines }).from(refundIntent)
+    .where(and(eq(refundIntent.orderId, orderId), inArray(refundIntent.status, ['pending', 'executed'])))
+  for (const [lineId, amount] of Object.entries(covered)) {
+    const line = lines.find((candidate) => candidate.id === lineId)
+    if (!line) throw new OrderNotFoundError(orderId)
+    // Order-level tax and discount are shared out by line value, rounded up to a whole minor unit.
+    const paid = money.subtotal === 0n ? 0n : (line.lineTotal * money.goods + money.subtotal - 1n) / money.subtotal
+    // A refund without line amounts may have covered this line, so all of it counts.
+    const prior = earlier.reduce((sum, intent) => sum + (intent.lines === null ? intent.amount : BigInt(intent.lines[lineId] ?? '0')), 0n)
+    if (prior + BigInt(amount) > paid) {
+      throw new RefundExceedsPaidError({ orderId, requested: BigInt(amount), alreadyRefunded: prior, paid })
+    }
+  }
 }
 
 export async function claimRefundIntentInTx<S extends OrdersSchema>(
   tx: PostgresTransaction<S>,
   orderId: string,
   thisRefund: bigint,
+  request?: RefundClaimRequest,
 ): Promise<ClaimedRefundIntent> {
   const orderRes = await tx.execute(sql`
-    SELECT total, charge_ref
+    SELECT total, subtotal, shipping, charge_ref
     FROM "order"
     WHERE id = ${orderId}::uuid
     FOR UPDATE
@@ -146,6 +222,20 @@ export async function claimRefundIntentInTx<S extends OrdersSchema>(
   const chargeRef = orderRow.charge_ref
   if (chargeRef === null || chargeRef === undefined || String(chargeRef).length === 0) {
     throw new OrderNotChargeableError(orderId)
+  }
+
+  if (request) {
+    const repeated = await findRepeatedRefund(tx, orderId, thisRefund, request)
+    if (repeated) {
+      return {
+        intentId: repeated.id,
+        seq: repeated.seq,
+        refundKey: repeated.refundKey,
+        chargeRef: String(chargeRef),
+        thisRefund,
+        ...(repeated.status === 'executed' && repeated.providerRef !== null ? { providerRef: repeated.providerRef } : {}),
+      }
+    }
   }
 
   const amountPaid = BigInt(String(orderRow.total))
@@ -168,6 +258,11 @@ export async function claimRefundIntentInTx<S extends OrdersSchema>(
     })
   }
 
+  if (request?.vendorId !== undefined) {
+    const money = { subtotal: BigInt(String(orderRow.subtotal)), goods: amountPaid - BigInt(String(orderRow.shipping)) }
+    await assertWithinVendorLines(tx, orderId, money, request.covered, request.vendorId)
+  }
+
   const seqRes = await tx.execute(sql`
     SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq
     FROM refund_intent
@@ -187,6 +282,8 @@ export async function claimRefundIntentInTx<S extends OrdersSchema>(
     amount: thisRefund,
     status: 'pending',
     refundKey,
+    lines: request?.covered ?? null,
+    operationId: request?.operationId ?? null,
     createdAt: now,
     updatedAt: now,
   })
@@ -221,14 +318,23 @@ export async function settleRefundIntentInTx<S extends OrdersSchema>(
   return true
 }
 
+/**
+ * Refunds order lines through the provider. Pass `operationId`, one per refund the user asked for, so that repeating the call
+ * returns the first result. Without it, only a repeat made while the first outcome is unknown is recognised.
+ */
 export async function executeRefund(
   db: TransactionalDatabase<OrdersSchema>,
   orderId: string,
   lines: RefundLine[],
   refund: RefundPort,
   actor: Actor,
+  options: { operationId?: string } = {},
 ): Promise<RefundResult> {
   assertUuid(orderId, 'orderId')
+  const { operationId } = options
+  if (operationId !== undefined && (typeof operationId !== 'string' || operationId.trim() === '' || operationId.length > 200)) {
+    throw new OrderValidationError('operationId')
+  }
 
   if (lines.length === 0) {
     throw new OrderValidationError('lines')
@@ -246,7 +352,10 @@ export async function executeRefund(
   const { lines: orderLines } = await loadOrderChildren(db, orderId)
   assertActorMayRefund(actor, orderLines, lines, orderId)
   if (orderRow.financeManaged) throw new OrderValidationError('finance')
-  assertRefundableStatus(orderRow.status, orderId)
+  const [known] = operationId === undefined ? [] : await db.select({ id: refundIntent.id }).from(refundIntent)
+    .where(and(eq(refundIntent.orderId, orderId), eq(refundIntent.operationId, operationId)))
+  // A repeated full refund finds the order refunded already.
+  if (!known) assertRefundableStatus(orderRow.status, orderId)
 
   // Per-line positive lower bound (PRE-tx1). A negative/zero line amount poisons
   // the M8 over-refund cap: the cap SUMs refund_intent.amount, so a -60 intent
@@ -266,7 +375,21 @@ export async function executeRefund(
     throw new OrderValidationError('amount')
   }
 
-  const claimed = await db.transaction((tx) => claimRefundIntentInTx(tx, orderId, thisRefund))
+  const claimed = await db.transaction((tx) => claimRefundIntentInTx(tx, orderId, thisRefund, {
+    covered: coverage(lines),
+    operationId,
+    vendorId: actor.isAdmin === true ? undefined : actor.vendorId,
+  }))
+  if (claimed.providerRef !== undefined) {
+    return {
+      kind: 'refunded',
+      refundKey: claimed.refundKey,
+      chargeKey: claimed.chargeRef,
+      providerRef: claimed.providerRef,
+      amount: Number(thisRefund),
+      currency: orderRow.currency,
+    }
+  }
 
   let res: RefundResult
   res = await refund({
