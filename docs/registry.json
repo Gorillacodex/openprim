@@ -1869,6 +1869,9 @@
           "name": "."
         },
         {
+          "name": "budget"
+        },
+        {
           "name": "config"
         },
         {
