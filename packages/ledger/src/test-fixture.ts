@@ -27,11 +27,7 @@ export const testSchema = {
 
 export type TestSchema = typeof testSchema
 
-export async function createTestDb(): Promise<TransactionalDatabase<TestSchema>> {
-  const client = new PGlite()
-  const db = withTransactionIdentity(drizzle(client, { schema: testSchema })) as unknown as TransactionalDatabase<TestSchema>
-
-  await client.exec(`
+export const testTablesSql = `
     CREATE TABLE ledger_entries (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       delta bigint NOT NULL,
@@ -81,8 +77,12 @@ export async function createTestDb(): Promise<TransactionalDatabase<TestSchema>>
       CONSTRAINT wallet_vesting_carried_debt_minor_nonneg CHECK (carried_debt_minor >= 0),
       CONSTRAINT wallet_vesting_withdrawable_minor_nonneg CHECK (withdrawable_minor >= 0)
     );
-  `)
+`
 
+export async function createTestDb(): Promise<TransactionalDatabase<TestSchema>> {
+  const client = new PGlite()
+  const db = withTransactionIdentity(drizzle(client, { schema: testSchema })) as unknown as TransactionalDatabase<TestSchema>
+  await client.exec(testTablesSql)
   return db
 }
 

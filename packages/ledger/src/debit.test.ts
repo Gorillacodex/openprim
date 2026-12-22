@@ -151,6 +151,45 @@ describe('debit + getBalance', () => {
     expect(rows.map((row) => row.creditBalance)).toEqual([40n, 60n])
     expect(await countLedgerRows(db)).toBe(0)
   })
+
+  it.each([
+    ['only one of them has enough balance', [5n, 60n]],
+    ['none of them has enough balance', [5n, 6n]],
+  ])('refuses a host condition that matches several rows when %s', async (_name, balances) => {
+    const db = await createTestDb()
+    await seedSubscriptionBalance(db, TENANT, balances[0]!)
+    await seedSubscriptionBalance(db, 'tenant-2', balances[1]!)
+    const target = {
+      kind: 'column' as const,
+      table: subscriptions,
+      where: sql`${subscriptions.tenantId} = ${TENANT} or ${subscriptions.tenantId} = 'tenant-2'`,
+      balanceColumn: subscriptions.creditBalance,
+    }
+
+    await expect(
+      db.transaction((tx) => debit(tx, { key: 'sub-several-2', target, amount: 15n, reason: 'reserve' })),
+    ).rejects.toThrow('more than one row')
+
+    const rows = await db.select().from(subscriptions).orderBy(subscriptions.tenantId)
+    expect(rows.map((row) => row.creditBalance)).toEqual(balances)
+    expect(await countLedgerRows(db)).toBe(0)
+  })
+
+  it('throws InsufficientBalanceError when the host condition matches no row', async () => {
+    const db = await createTestDb()
+    await seedSubscriptionBalance(db, TENANT, 40n)
+    const target = {
+      kind: 'column' as const,
+      table: subscriptions,
+      where: eq(subscriptions.tenantId, 'nobody'),
+      balanceColumn: subscriptions.creditBalance,
+    }
+
+    await expect(
+      db.transaction((tx) => debit(tx, { key: 'sub-none-1', target, amount: 15n, reason: 'reserve' })),
+    ).rejects.toBeInstanceOf(InsufficientBalanceError)
+    expect(await countLedgerRows(db)).toBe(0)
+  })
 })
 
 describe('getBalance', () => {

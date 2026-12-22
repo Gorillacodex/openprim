@@ -76,84 +76,97 @@ function tenantCondition(tenantCol: TenantColumn, tenantId: string, condition?: 
   return condition ? and(own, bracketed(condition))! : own
 }
 
+/**
+ * The key under which a scoped query with `$withCache({ tag })` stores its result, one for each tenant.
+ * Use it as the tag of a query you build around a scoped one, too.
+ * Clear it with `db.$cache.invalidate({ tags: tenantCacheTag(tenantId, tag) })`.
+ */
+export function tenantCacheTag(tenantId: string, tag: string): string {
+  return JSON.stringify([tenantId, tag])
+}
+
+type CacheConfig = false | { tag?: string }
 type ConflictNothing = { where?: SQL }
 type ConflictUpdate = { set: object; where?: SQL; targetWhere?: SQL; setWhere?: SQL }
+type Method = (...args: unknown[]) => unknown
+
+/** They return the query, and none of them adds rows the tenant condition does not cover. */
+const queryMethods = new Set(['$dynamic', 'for', 'groupBy', 'having', 'limit', 'offset', 'orderBy', 'returning'])
+
+/** They run the query or turn it into SQL. Drizzle calls `getSQL` and `getSelectedFields` on a query inside another one. */
+const resultMethods = new Set(['as', 'catch', 'execute', 'finally', 'getSQL', 'getSelectedFields', 'then', 'toSQL'])
+
+/** They run a prepared query. A Neon batch calls the last two. */
+const preparedMethods = new Set(['execute', 'isResponseInArrayMode', 'mapResult'])
 
 /**
- * Every method that brings in rows the tenant condition does not cover. `from` is the one on an update;
- * `addSetOperators` is what the standalone `union(a, b)` and its siblings call.
+ * Shows only the members `expose` returns and throws for the rest. The empty object keeps the prototype, so Drizzle
+ * still recognises the query, and holds nothing to read or change.
  */
-const joinProps = new Set([
-  'innerJoin',
-  'innerJoinLateral',
-  'leftJoin',
-  'leftJoinLateral',
-  'rightJoin',
-  'fullJoin',
-  'crossJoin',
-  'crossJoinLateral',
-  'union',
-  'unionAll',
-  'except',
-  'exceptAll',
-  'intersect',
-  'intersectAll',
-  'addSetOperators',
-  'from',
-])
-
-function guardBuilder(
-  builder: object,
+function guard(
+  source: object,
   tenantId: string,
-  tenantCol: TenantColumn,
+  expose: (name: string, call: Method, value: unknown) => unknown,
 ): object {
-  return new Proxy(builder, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver)
-      // A subquery also exposes the table's columns, and a column may be named `from` or `union`.
-      if (typeof value === 'function' && typeof prop === 'string' && joinProps.has(prop)) {
-        scopeViolation(tenantId, `join shape "${prop}" cannot be proven tenant-scoped`)
-      }
-      if (prop === 'where' && typeof value === 'function') {
-        return (condition?: SQL, ...rest: unknown[]) => {
-          const merged = tenantCondition(tenantCol, tenantId, condition)
-          const next = (value as (...a: unknown[]) => unknown).apply(target, [merged, ...rest])
-          return typeof next === 'object' && next !== null
-            ? guardBuilder(next as object, tenantId, tenantCol)
-            : next
-        }
-      }
-      if (prop === 'onConflictDoNothing' && typeof value === 'function') {
-        return (config?: ConflictNothing) => {
-          const next = config?.where ? { ...config, where: bracketed(config.where) } : config
-          return guardBuilder((value as (c?: object) => object).call(target, next), tenantId, tenantCol)
-        }
-      }
-      if (prop === 'onConflictDoUpdate' && typeof value === 'function') {
+  return new Proxy(Object.freeze(Object.create(Object.getPrototypeOf(source) as object | null) as object), {
+    has: (_empty, name) => Reflect.has(source, name),
+    get(_empty, name) {
+      const value: unknown = Reflect.get(source, name, source)
+      // Drizzle also asks for names a query does not have, such as `shouldOmitSQLParens`.
+      if (value === undefined || typeof name === 'symbol' || value === Reflect.get(Object.prototype, name)) return value
+      const call: Method = (...args) => Reflect.apply(value as Method, source, args)
+      return expose(name, call, value) ?? scopeViolation(tenantId, `"${name}" is not available on a scoped query`)
+    },
+  })
+}
+
+function guardPrepared(prepared: object, tenantId: string): object {
+  return guard(prepared, tenantId, (name, call) => {
+    if (preparedMethods.has(name)) return call
+    if (name !== 'getQuery') return undefined
+    return () => {
+      const query = call() as { params: unknown[] }
+      return { ...query, params: [...query.params] }
+    }
+  })
+}
+
+function guardQuery(query: object, tenantId: string, tenantCol: TenantColumn): object {
+  const guarded = (next: unknown) => guardQuery(next as object, tenantId, tenantCol)
+  return guard(query, tenantId, (name, call, value) => {
+    if (resultMethods.has(name)) return call
+    if (queryMethods.has(name)) return (...args: unknown[]) => guarded(call(...args))
+    switch (name) {
+      case '_':
+        return { selectedFields: (value as { selectedFields: unknown }).selectedFields }
+      case 'prepare':
+      case '_prepare':
+        return (...args: unknown[]) => guardPrepared(call(...args) as object, tenantId)
+      case 'where':
+        return (condition?: SQL) => guarded(call(tenantCondition(tenantCol, tenantId, condition)))
+      case '$withCache':
+        // Drizzle uses the tag as the whole key, so two tenants with one tag would read each other's rows.
+        return (config?: CacheConfig) =>
+          guarded(call(config && config.tag != null ? { ...config, tag: tenantCacheTag(tenantId, config.tag) } : config))
+      case 'onConflictDoNothing':
+        return (config?: ConflictNothing) =>
+          guarded(call(config?.where ? { ...config, where: bracketed(config.where) } : config))
+      case 'onConflictDoUpdate':
         // The conflicting row can belong to another tenant, so the update needs the tenant condition too.
         return (config: ConflictUpdate) => {
           const propertyKey = tenantPropertyKey(tenantCol.table, tenantCol.name, tenantId)
           assertTenantUnchanged(config.set, propertyKey, tenantCol.name, tenantId)
-          const scoped = {
+          return guarded(call({
             ...config,
             ...(config.targetWhere && { targetWhere: bracketed(config.targetWhere) }),
             ...(config.where
               ? { where: tenantCondition(tenantCol, tenantId, config.where) }
               : { setWhere: tenantCondition(tenantCol, tenantId, config.setWhere) }),
-          }
-          return guardBuilder((value as (c: object) => object).call(target, scoped), tenantId, tenantCol)
+          }))
         }
-      }
-      if (typeof value === 'function') {
-        return (...args: unknown[]) => {
-          const next = (value as (...a: unknown[]) => unknown).apply(target, args)
-          return typeof next === 'object' && next !== null
-            ? guardBuilder(next as object, tenantId, tenantCol)
-            : next
-        }
-      }
-      return value
-    },
+      default:
+        return undefined
+    }
   })
 }
 
@@ -179,7 +192,7 @@ function createScopeQuerier<
             ...rest,
           )
           const scoped = (next as { where: (c: unknown) => object }).where(eq(tenantCol, tenantId))
-          return guardBuilder(scoped, tenantId, tenantCol)
+          return guardQuery(scoped, tenantId, tenantCol)
         },
       }
     },
@@ -195,7 +208,7 @@ function createScopeQuerier<
             ...rest,
           )
           const scoped = (next as { where: (c: unknown) => object }).where(eq(tenantCol, tenantId))
-          return guardBuilder(scoped, tenantId, tenantCol)
+          return guardQuery(scoped, tenantId, tenantCol)
         },
       }
     },
@@ -211,7 +224,7 @@ function createScopeQuerier<
             ...rest,
           )
           const scoped = (next as { where: (c: unknown) => object }).where(eq(tenantCol, tenantId))
-          return guardBuilder(scoped, tenantId, tenantCol)
+          return guardQuery(scoped, tenantId, tenantCol)
         },
       }
     },
@@ -227,7 +240,7 @@ function createScopeQuerier<
           const stamped = Array.isArray(values)
             ? values.map((row) => ({ ...row, [propertyKey]: tenantId }))
             : { ...values, [propertyKey]: tenantId }
-          return guardBuilder(builder.values(stamped as InferInsertModel<TTable>), tenantId, tenantCol)
+          return guardQuery(builder.values(stamped as InferInsertModel<TTable>), tenantId, tenantCol)
         },
       }
     },
@@ -241,7 +254,7 @@ function createScopeQuerier<
           assertTenantUnchanged(patch, propertyKey, columnName, tenantId)
           const next = builder.set(patch as Parameters<typeof builder.set>[0])
           const scoped = next.where(eq(tenantCol, tenantId))
-          return guardBuilder(scoped, tenantId, tenantCol)
+          return guardQuery(scoped, tenantId, tenantCol)
         },
       }
     },
@@ -250,7 +263,7 @@ function createScopeQuerier<
       const tenantCol = findTenantColumn(table, columnName, tenantId)
       const builder = q.delete(table)
       const scoped = builder.where(eq(tenantCol, tenantId))
-      return guardBuilder(scoped, tenantId, tenantCol)
+      return guardQuery(scoped, tenantId, tenantCol)
     },
     get execute() {
       return scopeViolation(tenantId, 'escape hatch "execute" is not available on a scoped querier')
