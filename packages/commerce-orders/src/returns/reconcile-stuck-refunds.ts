@@ -13,7 +13,7 @@ const NOT_SENT_AFTER_MS = 24 * 60 * 60 * 1000
 
 /**
  * An administrator's answer for a refund that stays pending, after looking it up at the provider. `not_sent` frees its amount,
- * and is `too_early` until a day after the refund started. `not_waiting`: the refund has ended.
+ * and is `too_early` until a day after the refund started. `not_waiting`: the refund has ended before, so nothing was recorded.
  */
 export async function resolvePendingRefund(
   db: TransactionalDatabase<OrdersSchema>,

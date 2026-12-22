@@ -12,7 +12,7 @@
   - A refund the provider refused for good no longer counts against the order. `reconcileStuckRefunds` returns `next`; pass it as `after` to continue.
   - `getOrderById` and `listOrders` show a vendor their own lines, splits, delivery steps and amounts.
   - `markPaid` returns whether this call made the order paid.
-  - `refundedLineIds` names the lines whose refund has started or is done.
+  - `lineRefundStates` tells for each line whether it was refunded in full, in part or not at all, or whether its full refund is pending.
 
 ### Patch Changes
 

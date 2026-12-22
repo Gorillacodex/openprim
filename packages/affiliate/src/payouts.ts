@@ -121,7 +121,9 @@ async function apply<S extends Schema>(db: TransactionalDatabase<S>, id: string,
   let paidTwice = false
   const applied = await db.transaction(async tx => {
     const row = await lockRow(tx, id)
-    if (row.transfer.state === 'failed' && row.transfer.errorCode === RELEASED && result.status !== 'failed' && result.providerRef) {
+    // A supplied reference counts only once the provider has confirmed that it belongs to this payout.
+    if (row.transfer.state === 'failed' && row.transfer.errorCode === RELEASED && result.status !== 'failed' && result.providerRef
+      && !(manualReference && result.status === 'unknown')) {
       // Kept on record: the money went out although its funds are available again. An administrator has to settle that.
       one(await tx.update(affiliatePayoutTransfersTable).set({ providerRef: result.providerRef, checkedAt: new Date(), errorCode: SENT_AFTER_RELEASE })
         .where(eq(affiliatePayoutTransfersTable.payoutId, id)).returning({ id: affiliatePayoutTransfersTable.payoutId }))

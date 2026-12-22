@@ -134,22 +134,31 @@ export type ClaimedRefundIntent = {
   claimedAt: Date
 }
 
+type Coverage = NonNullable<typeof refundIntent.$inferSelect['lines']>
+
 type RefundClaimRequest = {
-  covered: Record<string, string>
+  covered: Coverage
   operationId?: string | undefined
   vendorId?: string | undefined
 }
 
-/** The amount per order line; the same line listed twice adds up. */
-function coverage(lines: RefundLine[]): Record<string, string> {
-  const amounts = new Map<string, bigint>()
-  for (const line of lines) amounts.set(line.orderLineId, (amounts.get(line.orderLineId) ?? 0n) + line.amount)
-  return Object.fromEntries([...amounts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, amount]) => [id, amount.toString()]))
+/** The quantity and amount per order line; the same line listed twice adds up. */
+function coverage(lines: RefundLine[]): Coverage {
+  const covered: Coverage = {}
+  for (const { orderLineId, qty, amount } of lines) {
+    const before = covered[orderLineId]
+    covered[orderLineId] = {
+      qty: (before?.qty ?? 0) + (Number.isSafeInteger(qty) && qty > 0 ? qty : 0),
+      amount: (BigInt(before?.amount ?? '0') + amount).toString(),
+    }
+  }
+  return covered
 }
 
-function sameCoverage(stored: Record<string, string>, asked: Record<string, string>): boolean {
+function sameCoverage(stored: Coverage, asked: Coverage): boolean {
   const ids = Object.keys(asked)
-  return ids.length === Object.keys(stored).length && ids.every((id) => stored[id] === asked[id])
+  return ids.length === Object.keys(stored).length
+    && ids.every((id) => stored[id]?.amount === asked[id]?.amount && stored[id]?.qty === asked[id]?.qty)
 }
 
 /**
@@ -186,7 +195,7 @@ async function assertWithinVendorLines<S extends OrdersSchema>(
   tx: PostgresTransaction<S>,
   orderId: string,
   money: { subtotal: bigint; goods: bigint },
-  covered: Record<string, string>,
+  covered: Coverage,
   vendorId: string,
 ): Promise<void> {
   const lines = await tx.select({ id: orderLine.id, vendorId: orderLine.vendorId, lineTotal: orderLine.lineTotal })
@@ -200,7 +209,7 @@ async function assertWithinVendorLines<S extends OrdersSchema>(
   const share = (value: bigint) => money.subtotal === 0n ? 0n : (value * money.goods + money.subtotal - 1n) / money.subtotal
   // A refund without line amounts may have covered any line, so all of it counts.
   const refunded = (lineIds: string[]) => earlier.reduce((sum, intent) => sum + (intent.lines === null ? intent.amount
-    : lineIds.reduce((part, lineId) => part + BigInt(intent.lines?.[lineId] ?? '0'), 0n)), 0n)
+    : lineIds.reduce((part, lineId) => part + BigInt(intent.lines?.[lineId]?.amount ?? '0'), 0n)), 0n)
   const assertCovered = (value: bigint, lineIds: string[], requested: bigint) => {
     const [paid, prior] = [share(value), refunded(lineIds)]
     if (prior + requested > paid) throw new RefundExceedsPaidError({ orderId, requested, alreadyRefunded: prior, paid })
@@ -208,8 +217,8 @@ async function assertWithinVendorLines<S extends OrdersSchema>(
   // Checked for all lines together too, because every single share is rounded up.
   const own = lines.filter((line) => line.vendorId === vendorId)
   assertCovered(own.reduce((sum, line) => sum + line.lineTotal, 0n), own.map((line) => line.id),
-    Object.values(covered).reduce((sum, amount) => sum + BigInt(amount), 0n))
-  for (const [lineId, amount] of Object.entries(covered)) {
+    Object.values(covered).reduce((sum, { amount }) => sum + BigInt(amount), 0n))
+  for (const [lineId, { amount }] of Object.entries(covered)) {
     const line = lines.find((candidate) => candidate.id === lineId)
     if (!line) throw new OrderNotFoundError(orderId)
     assertCovered(line.lineTotal, [lineId], BigInt(amount))

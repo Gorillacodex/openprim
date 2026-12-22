@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
 import type { Actor } from '../types.js'
-import { refundIntent } from '../schema.js'
+import { orderLine, refundIntent } from '../schema.js'
 import { claimRefundIntentInTx } from '../returns/execute-refund.js'
 import { cumulativeRefundTargets } from './allocation.js'
 import { internalAccountPaymentRef } from './keys.js'
@@ -56,7 +56,17 @@ export async function requestOrderRefund<S extends OrderFinanceSchema>(tx: Postg
     const creditMinor = allocated.reduce((sum, item) => sum + item.creditMinor, 0n)
     integrity(amountMinor > 0n && amountMinor <= purchase.total && amountMinor === externalMinor + creditMinor)
     const original = await claimRefundIntentInTx(scoped, input.orderId, amountMinor)
-    const [marked] = await scoped.update(refundIntent).set({ financeManaged: true })
+    const units = new Map((await scoped.select({ id: orderLine.id, qty: orderLine.qty }).from(orderLine)
+      .where(eq(orderLine.orderId, input.orderId))).map(line => [line.id, line.qty]))
+    // The units count as refunded with the refund that returns the last of an item's price.
+    const lines: Record<string, { qty: number; amount: string }> = {}
+    for (const { itemId, amountMinor: amount } of allocated) {
+      const item = byId.get(itemId)!
+      if (item.orderLineId === null) continue
+      const whole = item.refundedMinor + amount === item.totalMinor
+      lines[item.orderLineId] = { qty: whole ? units.get(item.orderLineId) ?? 0 : 0, amount: amount.toString() }
+    }
+    const [marked] = await scoped.update(refundIntent).set({ financeManaged: true, lines })
       .where(and(eq(refundIntent.id, original.intentId), eq(refundIntent.orderId, input.orderId), eq(refundIntent.status, 'pending'), eq(refundIntent.financeManaged, false)))
       .returning({ id: refundIntent.id })
     integrity(marked?.id === original.intentId)

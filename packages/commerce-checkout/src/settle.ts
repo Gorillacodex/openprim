@@ -4,7 +4,7 @@ import {
   getOrderById,
   order as orderTable,
   markPaid,
-  refundedLineIds,
+  lineRefundStates,
   type Order,
   type OrdersSchema,
 } from '@openprim/commerce-orders'
@@ -75,12 +75,13 @@ export async function settleCheckout<S extends OrdersSchema>(
     })
   }
 
-  // A late or repeated settlement delivers only what was not refunded in the meantime.
-  const refunded = await refundedLineIds(deps.db, orderId)
-  const owed = paidOrder.lines.filter((line) => !refunded.has(line.id))
+  // Nothing is owed any more for lines that were refunded before this late or repeated settlement. A line whose refund is
+  // pending or covers a part is reported below, so that it is not forgotten.
+  const refunds = await lineRefundStates(deps.db, orderId)
+  const owed = paidOrder.lines.filter((line) => refunds.get(line.id) !== 'full')
   if (owed.length === 0 && paidOrder.lines.length > 0) return paidOrder
 
-  const result = await fulfillOrder(deps.fulfillment, { ...paidOrder, lines: owed })
+  const result = await fulfillOrder(deps.fulfillment, { ...paidOrder, lines: owed }, { automatic: true })
   if (result.overall !== 'fulfilled') {
     throw new FulfillmentIncompleteError({
       orderId,

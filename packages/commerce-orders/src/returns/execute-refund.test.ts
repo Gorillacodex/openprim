@@ -13,10 +13,10 @@ import {
 import { markPaid } from '../mark-paid.js'
 import { markUnfulfillable } from '../mark-unfulfillable.js'
 import { pushSchema } from '../migrate.js'
-import { order, ordersSchema, refundIntent } from '../schema.js'
+import { order, orderLine, ordersSchema, refundIntent } from '../schema.js'
 import type { NewOrder } from '../types.js'
 import { executeRefund } from './execute-refund.js'
-import { refundedLineIds } from './refunded-lines.js'
+import { lineRefundStates } from './refunded-lines.js'
 import type { RefundPort } from './types.js'
 
 const VARIANT_A = '11111111-1111-4111-8111-111111111111'
@@ -370,7 +370,7 @@ describe('executeRefund', () => {
     expect(row?.status).toBe('refunded')
   })
 
-  it('names the lines nothing is owed for any more, from the moment their refund starts', async () => {
+  it('tells how far the refund of each line has come', async () => {
     const db = await freshDb()
     const created = await paidOrder(db, {
       ...multiVendorOrder(), tax: 20n, shipping: 10n, total: 130n,
@@ -380,13 +380,41 @@ describe('executeRefund', () => {
     const pending: RefundPort = async () => ({ kind: 'pending' })
     const refund = (lineId: string, amount: bigint) => executeRefund(db, created.id, [refundLine(lineId, amount)], pending, ADMIN)
 
-    expect(await refundedLineIds(db, created.id)).toEqual(new Set())
+    const states = async () => {
+      const found = await lineRefundStates(db, created.id)
+      return [found.get(first!), found.get(second!)]
+    }
+    const end = (status: 'executed' | 'failed') => db.update(refundIntent).set({ status }).where(eq(refundIntent.status, 'pending'))
+
+    expect(await states()).toEqual(['none', 'none'])
     await refund(first!, 30n)
-    expect(await refundedLineIds(db, created.id)).toEqual(new Set())
-    await refund(first!, 31n)
-    expect(await refundedLineIds(db, created.id)).toEqual(new Set([first]))
-    await refund(second!, 69n)
-    expect(await refundedLineIds(db, created.id)).toEqual(new Set([first, second]))
+    expect(await states()).toEqual(['partial', 'none'])
+    await refund(first!, 29n)
+    expect(await states()).toEqual(['pending', 'none'])
+    await end('failed')
+    expect(await states()).toEqual(['none', 'none'])
+    // The buyer paid 60 for this line. One minor unit less is still all of it, because hosts round tax in their own way.
+    await refund(first!, 59n)
+    await end('executed')
+    expect(await states()).toEqual(['full', 'none'])
+    await refund(second!, 71n)
+    expect(await states()).toEqual(['full', 'pending'])
+    await end('executed')
+    expect(await states()).toEqual(['full', 'full'])
+  })
+
+  it('does not take a line for refunded while units of it were not', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const line = created.lines[0]!
+    await db.update(orderLine).set({ qty: 5 }).where(eq(orderLine.id, line.id))
+    const pending: RefundPort = async () => ({ kind: 'pending' })
+    const state = async () => (await lineRefundStates(db, created.id)).get(line.id)
+    await executeRefund(db, created.id, [{ orderLineId: line.id, qty: 4, amount: 95n }], pending, ADMIN)
+    expect(await state()).toBe('partial')
+    // Refunds from before lines were recorded may have been for any line.
+    await db.update(refundIntent).set({ lines: null })
+    expect(await state()).toBe('partial')
   })
 
   it('a repeated refund returns the key the provider gave the first time', async () => {

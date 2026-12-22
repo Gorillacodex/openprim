@@ -1,7 +1,7 @@
 import { fulfillmentLineStepId } from './line-step.js'
 import { sql } from 'drizzle-orm'
 import type { Order, OrderLine } from '@openprim/commerce-orders'
-import { recordStep, refundedLineIds } from '@openprim/commerce-orders'
+import { lineRefundStates, recordStep } from '@openprim/commerce-orders'
 import type { Transaction } from '@openprim/db'
 import { grantDigitalAccess } from './digital/grant.js'
 import {
@@ -271,9 +271,14 @@ function computeOverall(lines: LineFulfillmentOutcome[]): FulfillmentOverall {
   return 'partial'
 }
 
+/**
+ * Delivers every line that was not delivered yet, except lines that were refunded or whose full refund is pending. With
+ * `automatic`, a line with a refund of a part is left out as well, because somebody has to decide what the buyer still gets.
+ */
 export async function fulfillOrder(
   ports: FulfillmentPorts,
   order: Order,
+  options: { automatic?: boolean } = {},
 ): Promise<FulfillmentResult> {
   const lineOutcomes: LineFulfillmentOutcome[] = []
 
@@ -294,7 +299,10 @@ export async function fulfillOrder(
           return loadReplayOutcome(tx, order, line)
         }
 
-        if ((await refundedLineIds(tx, order.id)).has(line.id)) throw new FulfillmentValidationError('the line was refunded')
+        const refund = (await lineRefundStates(tx, order.id)).get(line.id)
+        if (refund === 'full' || refund === 'pending' || (options.automatic === true && refund === 'partial')) {
+          throw new FulfillmentValidationError(`refund of this line: ${refund}`)
+        }
 
         return dispatchLine(tx, ports, order, line)
       })

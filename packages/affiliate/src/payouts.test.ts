@@ -132,6 +132,10 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })
     await db.update(affiliatePayoutTransfersTable).set({ attemptedAt: new Date(0) }).where(eq(affiliatePayoutTransfersTable.payoutId, req.payoutId))
     await releaseUnsentPayout(db, { payoutId: req.payoutId })
+    // A mistyped reference: the provider cannot confirm it, so it is not kept.
+    const unconfirmed = { ...rail, readPayout: async (_request: unknown, ref: string) => ({ status: 'unknown' as const, providerRef: ref, code: 'FIXTURE' }) }
+    expect(await reconcileReviewedPayout(db, unconfirmed, { payoutId: req.payoutId, providerRef: 'WRONG_BATCH' }))
+      .toMatchObject({ state: 'failed', providerRef: null, errorCode: 'PAYOUT_NOT_SENT' })
     const found = () => reconcileReviewedPayout(db, rail, { payoutId: req.payoutId, providerRef: 'TEST_BATCH' })
     await expect(found()).rejects.toMatchObject({ code: 'PAYOUT_SENT_AFTER_RELEASE' })
     expect(await found()).toMatchObject({ state: 'failed', providerRef: 'TEST_BATCH', errorCode: 'PAYOUT_SENT_AFTER_RELEASE' })

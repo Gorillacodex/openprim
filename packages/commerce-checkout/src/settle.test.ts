@@ -170,10 +170,10 @@ describe('settleCheckout (real Postgres)', () => {
   })
 
   it.each([
-    ['nothing after a refund', 'refunded', null, 0],
-    ['nothing while a full refund is pending', 'paid', 1000n, 0],
-    ['the goods after a refund of a part of the price', 'partially_refunded', 100n, 1],
-  ] as const)('settle-after-refund — a late settlement delivers %s', async (_name, status, amount, delivered) => {
+    ['is done with an order that was refunded', 'refunded', null, true],
+    ['reports a line whose full refund is pending', 'paid', 1000n, false],
+    ['reports a line that was refunded in part', 'partially_refunded', 100n, false],
+  ] as const)('settle-after-refund — a late settlement delivers nothing and %s', async (_name, status, amount, done) => {
     const charging = await createChargingOrder()
     const fulfillment = fakeFulfillmentPorts({
       db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
@@ -185,13 +185,27 @@ describe('settleCheckout (real Postgres)', () => {
     if (amount !== null) {
       await db.insert(refundIntent).values({
         orderId: charging.id, seq: 1, amount, status: status === 'paid' ? 'pending' : 'executed', refundKey: `refund:${charging.id}`,
-        lines: { [charging.lines[0]!.id]: amount.toString() },
+        lines: { [charging.lines[0]!.id]: { qty: 1, amount: amount.toString() } },
       })
     }
 
     fulfillment.setResolveBlobKey(async (line) => `blob:${line.id}`)
-    expect((await settleCheckout(deps, charging.id, 'pi_late')).status).toBe(status)
-    expect(await countGrantsForOrder(db, charging.id)).toBe(delivered)
+    const late = settleCheckout(deps, charging.id, 'pi_late')
+    if (done) expect((await late).status).toBe(status)
+    else await expect(late).rejects.toSatisfy(isFulfillmentIncompleteError)
+    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
+    if (status === 'paid') {
+      // The provider refused the refund, so the goods are owed after all.
+      await db.update(refundIntent).set({ status: 'failed' })
+      await settleCheckout(deps, charging.id, 'pi_late')
+      expect(await countGrantsForOrder(db, charging.id)).toBe(1)
+    }
+    if (status === 'partially_refunded') {
+      // Somebody decided that the buyer still gets it. After that the settlement is complete.
+      await fulfillmentModule.fulfillOrder(deps.fulfillment, { ...charging, status })
+      expect((await settleCheckout(deps, charging.id, 'pi_late')).status).toBe(status)
+      expect(await countGrantsForOrder(db, charging.id)).toBe(1)
+    }
   })
 
   it('fulfillOrder refuses an order that was refunded after it was read', async () => {

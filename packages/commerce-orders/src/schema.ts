@@ -86,8 +86,8 @@ export const refundIntent = pgTable(
     financeManaged: boolean('finance_managed').notNull().default(false),
     refundKey: text('refund_key').notNull(),
     providerRef: text('provider_ref'),
-    /** The amount per order line, in minor units. Null for a refund claimed without lines or before this column existed. */
-    lines: jsonb('lines').$type<Record<string, string>>(),
+    /** What was refunded per order line, amounts in minor units. Null for a refund claimed without lines or before this column existed. */
+    lines: jsonb('lines').$type<Record<string, { qty: number; amount: string }>>(),
     operationId: text('operation_id'),
     /** The refund key of the provider's result; it can differ from the key that was sent. */
     resultKey: text('result_key'),
