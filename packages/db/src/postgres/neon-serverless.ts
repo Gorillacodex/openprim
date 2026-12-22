@@ -1,5 +1,6 @@
 import { createNeonOperation, type NeonOperationOptions } from './neon-operation.js'
 import { Pool } from '@neondatabase/serverless'
+import type { Logger } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/neon-serverless'
 import type { NeonDatabase } from 'drizzle-orm/neon-serverless'
 import type { Schema, TransactionalDatabase } from '../index.js'
@@ -32,6 +33,8 @@ type NeonServerlessClientOptions<S extends Schema> = {
   /** Opts into validated timeouts, WebSocket transport and owned transaction/client settlement. */
   poolConfig?: NeonServerlessTimeoutOptions
   operation?: NeonOperationOptions
+  /** Drizzle's query logger. It also receives the bound parameter values. */
+  logger?: Logger | undefined
 }
 
 export function createNeonServerlessClient<S extends Schema>(opts: NeonServerlessClientOptions<S> & {
@@ -44,6 +47,7 @@ export function createNeonServerlessClient<S extends Schema>(opts: NeonServerles
 export function createNeonServerlessClient<S extends Schema>(opts: NeonServerlessClientOptions<S>): NeonServerlessTransactionalDatabase<S> {
   const connectionString = opts.connectionString
   const schema = opts.schema
+  const logger = opts.logger
   const poolConfig = opts.poolConfig
   const operationOptions = opts.operation
   const bounded = poolConfig !== undefined || operationOptions !== undefined
@@ -59,10 +63,10 @@ export function createNeonServerlessClient<S extends Schema>(opts: NeonServerles
     ...(timeouts?.statement_timeout === undefined ? {} : { statement_timeout: timeouts.statement_timeout }),
     connectionString,
   })
-  const database = drizzle(pool, { schema })
+  const database = drizzle(pool, { schema, logger })
   let closePromise: Promise<void> | undefined
   let terminatePromise: Promise<void> | undefined
-  const owned = bounded ? createOwnedNeonLifecycle(pool, schema, operation) : undefined
+  const owned = bounded ? createOwnedNeonLifecycle(pool, schema, operation, logger) : undefined
   if (owned !== undefined) {
     Object.defineProperty(database, 'transaction', {
       configurable: true,

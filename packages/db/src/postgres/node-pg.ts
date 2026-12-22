@@ -1,3 +1,4 @@
+import type { Logger } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Pool } from 'pg'
 import type { Schema, TransactionalDatabase } from '../index.js'
@@ -18,9 +19,14 @@ export function isNodePgConfigurationError(error: unknown): error is NodePgConfi
     && value.message === value.code && (value.field === 'pool' || value.field === 'schema')
 }
 /** The host owns the Pool; this adapter supplies the concrete driver with authentic callback types. */
-export function createNodePgClient<S extends Schema>(opts: { pool: Pool; schema: S }): NodePgTransactionalDatabase<S> {
+export function createNodePgClient<S extends Schema>(opts: {
+  pool: Pool
+  schema: S
+  /** Drizzle's query logger. It also receives the bound parameter values. */
+  logger?: Logger | undefined
+}): NodePgTransactionalDatabase<S> {
   if (!opts || !opts.pool || typeof opts.pool.query !== 'function' || typeof opts.pool.connect !== 'function'
     || typeof opts.pool.end !== 'function') throw new NodePgConfigurationError('pool')
   if (!opts.schema || typeof opts.schema !== 'object' || Array.isArray(opts.schema)) throw new NodePgConfigurationError('schema')
-  return withTransactionIdentity(drizzle(opts.pool, { schema: opts.schema })) as unknown as NodePgTransactionalDatabase<S>
+  return withTransactionIdentity(drizzle(opts.pool, { schema: opts.schema, logger: opts.logger })) as unknown as NodePgTransactionalDatabase<S>
 }
