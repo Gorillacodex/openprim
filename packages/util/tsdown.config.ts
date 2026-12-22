@@ -30,6 +30,7 @@ export default defineConfig(
       'src/template.ts',
       'src/template/text.ts',
       'src/outbound-fetch.ts',
+      'src/budget.ts',
     ],
     neverBundle: ['parse5'],
   }),
