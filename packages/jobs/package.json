@@ -48,6 +48,11 @@
       "types": "./dist/retry.d.ts",
       "import": "./dist/retry.js",
       "default": "./dist/retry.js"
+    },
+    "./wake": {
+      "types": "./dist/wake.d.ts",
+      "import": "./dist/wake.js",
+      "default": "./dist/wake.js"
     }
   },
   "files": [
