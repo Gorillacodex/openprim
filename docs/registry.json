@@ -1944,6 +1944,9 @@
           "name": "preload/browser"
         },
         {
+          "name": "preload/document"
+        },
+        {
           "name": "relative-url"
         },
         {
