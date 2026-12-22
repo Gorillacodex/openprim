@@ -1,7 +1,7 @@
 import {
   dehydrate,
   hydrate,
-  type DehydrateOptions,
+  type Mutation,
   type Query,
   type QueryClient,
 } from '@tanstack/react-query'
@@ -13,6 +13,8 @@ const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024
 const DEFAULT_THROTTLE_MS = 1000
 const ANON_USER_KEY = 'anon'
+/** Format of the stored envelope. An envelope with any other version, or none, is discarded. */
+const ENVELOPE_VERSION = 1
 
 export interface SyncStorageLike {
   getItem(key: string): string | null
@@ -30,10 +32,14 @@ export interface PersistOptions {
   maxAgeMs?: number
   maxBytes?: number
   throttleMs?: number
+  /** Replaces the default rule: only a successful query with `meta: { persist: true }` is saved. */
   shouldDehydrateQuery?: (query: Query) => boolean
+  /** Selects the mutations to save, with their variables. By default none is saved. */
+  shouldDehydrateMutation?: ((mutation: Mutation) => boolean) | undefined
 }
 
 interface PersistedEnvelope {
+  version: typeof ENVELOPE_VERSION
   buster: string
   timestamp: number
   clientState: PersistedClient['clientState']
@@ -82,26 +88,26 @@ function normalizePrefix(keyPrefix: string | undefined): string {
 }
 
 function defaultShouldDehydrateQuery(query: Query): boolean {
-  if (query.state.status !== 'success') {
-    return false
-  }
+  return query.state.status === 'success' && query.meta?.persist === true
+}
 
-  const meta = query.meta as { persist?: boolean } | undefined
-  return meta?.persist !== false
+function defaultShouldDehydrateMutation(): boolean {
+  return false
 }
 
 function createEnvelope(
   queryClient: QueryClient,
-  options: Pick<PersistOptions, 'buster' | 'shouldDehydrateQuery'>,
+  options: Pick<PersistOptions, 'buster' | 'shouldDehydrateQuery' | 'shouldDehydrateMutation'>,
 ): PersistedEnvelope {
-  const dehydrateOptions: DehydrateOptions = {
-    shouldDehydrateQuery: options.shouldDehydrateQuery ?? defaultShouldDehydrateQuery,
-  }
-
   return {
+    version: ENVELOPE_VERSION,
     buster: normalizeBuster(options.buster),
     timestamp: Date.now(),
-    clientState: dehydrate(queryClient, dehydrateOptions),
+    // Always pass both filters: dehydrate() fills a missing one from the client's defaults.
+    clientState: dehydrate(queryClient, {
+      shouldDehydrateQuery: options.shouldDehydrateQuery ?? defaultShouldDehydrateQuery,
+      shouldDehydrateMutation: options.shouldDehydrateMutation ?? defaultShouldDehydrateMutation,
+    }),
   }
 }
 
@@ -112,6 +118,7 @@ function isPersistedEnvelope(value: unknown): value is PersistedEnvelope {
 
   const candidate = value as Partial<PersistedEnvelope>
   return (
+    candidate.version === ENVELOPE_VERSION &&
     typeof candidate.buster === 'string' &&
     typeof candidate.timestamp === 'number' &&
     typeof candidate.clientState === 'object' &&
@@ -166,8 +173,8 @@ function trimOldestQueries(envelope: PersistedEnvelope): PersistedEnvelope {
 }
 
 function enforceSizeLimit(
-  queryClient: QueryClient,
   baseEnvelope: PersistedEnvelope,
+  storage: SyncStorageLike,
   key: string,
   maxBytes: number,
   persister: ReturnType<typeof createSyncStoragePersister>,
@@ -186,16 +193,13 @@ function enforceSizeLimit(
     serialized = JSON.stringify(envelope)
   }
 
-  if (encodedSize(serialized) > maxBytes) {
+  const { queries, mutations } = envelope.clientState
+  if ((queries.length === 0 && mutations.length === 0) || encodedSize(serialized) > maxBytes) {
+    storage.removeItem(key)
     return
   }
 
-  hydrate(queryClient, envelope.clientState)
-  void persister.persistClient({
-    buster: envelope.buster,
-    timestamp: envelope.timestamp,
-    clientState: envelope.clientState,
-  })
+  void persister.persistClient(envelope)
 }
 
 export function persistKeyForUser(userId: string | null): string {
@@ -239,13 +243,13 @@ export function installPersistence(
 
     try {
       const envelope = createEnvelope(queryClient, options)
-      enforceSizeLimit(queryClient, envelope, storageKey, maxBytes, persister)
+      enforceSizeLimit(envelope, storage, storageKey, maxBytes, persister)
     } catch {
       storage.removeItem(storageKey)
     }
   }
 
-  const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+  const scheduleSave = (): void => {
     if (!active) {
       return
     }
@@ -255,7 +259,13 @@ export function installPersistence(
     }
 
     timeoutId = setTimeout(flush, throttleMs)
-  })
+  }
+
+  const unsubscribeQueries = queryClient.getQueryCache().subscribe(scheduleSave)
+  // A saved mutation that has run must leave storage soon, or a reload would run it again.
+  const unsubscribeMutations = options.shouldDehydrateMutation
+    ? queryClient.getMutationCache().subscribe(scheduleSave)
+    : undefined
 
   return () => {
     active = false
@@ -263,7 +273,8 @@ export function installPersistence(
       clearTimeout(timeoutId)
       timeoutId = null
     }
-    unsubscribe()
+    unsubscribeQueries()
+    unsubscribeMutations?.()
   }
 }
 
