@@ -1,6 +1,7 @@
 {
   "name": "@openprim/commerce-reviews",
   "version": "0.1.1",
+  "description": "Ratings and reviews with purchase checks, moderation and seller replies.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

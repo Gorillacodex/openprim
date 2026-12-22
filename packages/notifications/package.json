@@ -1,6 +1,7 @@
 {
   "name": "@openprim/notifications",
   "version": "0.2.0",
+  "description": "Sends one event to email, web push and an in-app inbox, following each user's preferences.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

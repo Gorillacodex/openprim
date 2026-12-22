@@ -1,6 +1,7 @@
 {
   "name": "@openprim/commerce-marketplace-react",
   "version": "0.1.0",
+  "description": "React hooks for a seller's profile, products, orders and earnings.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

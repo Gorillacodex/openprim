@@ -1,6 +1,7 @@
 {
   "name": "@openprim/auth-react",
   "version": "0.1.1",
+  "description": "React hooks for sign-in, sign-up and password reset, with role and capability gates.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,6 +1,7 @@
 {
   "name": "@openprim/entitlements",
   "version": "0.1.1",
+  "description": "Records which plan tier an account holds, until when, and that tier's quota numbers.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

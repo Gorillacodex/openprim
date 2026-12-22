@@ -1,6 +1,7 @@
 {
   "name": "@openprim/commerce-reviews-react",
   "version": "0.1.0",
+  "description": "React hooks for showing and submitting reviews.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

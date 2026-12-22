@@ -1,6 +1,7 @@
 {
   "name": "@openprim/auth",
   "version": "0.2.0",
+  "description": "Sign-in, sessions, API keys and OAuth, on a built-in engine or on Better Auth.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

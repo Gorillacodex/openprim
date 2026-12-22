@@ -1,6 +1,7 @@
 {
   "name": "@openprim/commerce-promotions",
   "version": "0.1.1",
+  "description": "Discount codes: percentage, fixed or buy-one-get-one, with usage limits.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -22,7 +22,7 @@ provider, request and verification time, preventing a valid ciphertext from bein
 another owner/version. There is no public plaintext credential getter.
 
 `getInvoiceIssuer` and `listInvoiceIssuers` return owner-scoped connection facts.
-`setInvoiceIssuerActive` requires an authentic active Platform transaction and changes only
+`setInvoiceIssuerActive` requires an active `@openprim/db` transaction and changes only
 that connection's availability, not its credential version or verification history.
 Run `pushInvoiceIssuersSchema` with the exported `invoiceIssuersSchema` in the host's normal
 migration process. Repeated setup preserves every original version.

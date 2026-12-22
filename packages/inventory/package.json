@@ -1,6 +1,7 @@
 {
   "name": "@openprim/inventory",
   "version": "0.1.1",
+  "description": "Stock accounting by location: receipts, issues, transfers, counts and cost of goods.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -5,7 +5,7 @@ Choose a UI engine and install its peer packages with `@openprim/ui-primitives`.
 ## Radix
 
 ```sh
-npm install @openprim/ui-primitives@0.1.0 react react-dom react-day-picker \
+npm install @openprim/ui-primitives react react-dom react-day-picker \
   @radix-ui/react-avatar @radix-ui/react-checkbox @radix-ui/react-dialog @radix-ui/react-direction@1.1.4 \
   @radix-ui/react-dropdown-menu @radix-ui/react-radio-group @radix-ui/react-select \
   @radix-ui/react-slot @radix-ui/react-switch @radix-ui/react-tabs \
@@ -34,7 +34,7 @@ The provider and Radix components must resolve to the same installed instance of
 ## Astryx
 
 ```sh
-npm install @openprim/ui-primitives@0.1.0 react react-dom @astryxdesign/core@0.6.2
+npm install @openprim/ui-primitives react react-dom @astryxdesign/core@0.6.2
 ```
 
 ```tsx

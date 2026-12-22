@@ -1,6 +1,7 @@
 {
   "name": "@openprim/commerce-cart",
   "version": "0.1.1",
+  "description": "Cart rules, a database store, and carts tied to a signed-in owner.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

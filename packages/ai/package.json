@@ -1,6 +1,7 @@
 {
   "name": "@openprim/ai",
   "version": "0.1.0",
+  "description": "One interface for text generation and structured evaluation across AI providers.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

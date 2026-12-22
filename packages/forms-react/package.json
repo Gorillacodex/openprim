@@ -1,6 +1,7 @@
 {
   "name": "@openprim/forms-react",
   "version": "0.1.1",
+  "description": "Renders a form and a submissions table in React.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,6 +1,7 @@
 {
   "name": "@openprim/tenancy",
   "version": "0.1.1",
+  "description": "Tenants, members and roles, with isolation by foreign key or Postgres row-level security.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

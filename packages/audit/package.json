@@ -1,6 +1,7 @@
 {
   "name": "@openprim/audit",
   "version": "0.1.1",
+  "description": "An append-only record of who did what to which item.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -58,7 +58,7 @@ State transitions distinguish `reserved`, `committed`, `consumed` and `released`
 
 Creation and policy replacement use complete validated definitions. Once any reservation has existed, policy and recipients are frozen; a new benefit requires a new promotion. `setPromotionActive` independently controls future reservations without invalidating old promises. Owner-scoped administrative reads return recipients only in the authorized namespace.
 
-Every mutation requires an authentic Platform transaction. Nested savepoints roll back partial quota or recipient writes. The Platform transaction facade also refuses the entire outer commit after any rejected nested operation, even if caught. Propagate the capability error from the transaction callback and handle it outside; catching a mutation failure does not authorize committing other work. Consumers branch on `isPromotionLifecycleError`, not cross-package `instanceof`. Errors omit raw SQL and customer/provider payloads.
+Every mutation requires an authentic `@openprim/db` transaction. Nested savepoints roll back partial quota or recipient writes. That transaction also refuses the entire outer commit after any rejected nested operation, even if caught. Propagate the capability error from the transaction callback and handle it outside; catching a mutation failure does not authorize committing other work. Consumers branch on `isPromotionLifecycleError`, not cross-package `instanceof`. Errors omit raw SQL and customer/provider payloads.
 
 ## Existing installations
 

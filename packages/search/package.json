@@ -1,6 +1,7 @@
 {
   "name": "@openprim/search",
   "version": "0.1.1",
+  "description": "Runs one cleaned-up query across the search providers you write, and groups the results.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

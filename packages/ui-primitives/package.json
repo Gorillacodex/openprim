@@ -1,6 +1,7 @@
 {
   "name": "@openprim/ui-primitives",
   "version": "0.2.0",
+  "description": "Accessible, themeable React components, from buttons to data tables, on Radix or Astryx.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

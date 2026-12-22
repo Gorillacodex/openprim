@@ -1,4 +1,4 @@
-# Platform authentication
+# @openprim/auth
 
 Use the core contracts and the explicit adapter subpaths described by the package export
 map. Applications authorize administrator operations; native engines own credential and

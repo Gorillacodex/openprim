@@ -1,6 +1,7 @@
 {
   "name": "@openprim/helpdesk",
   "version": "0.1.1",
+  "description": "Messages, status history, attachments and response deadlines for support cases you define.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

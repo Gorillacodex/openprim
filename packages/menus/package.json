@@ -1,6 +1,7 @@
 {
   "name": "@openprim/menus",
   "version": "0.1.1",
+  "description": "Nested navigation menus that can be reordered.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

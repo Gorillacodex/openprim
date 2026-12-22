@@ -1,6 +1,7 @@
 {
   "name": "@openprim/db",
   "version": "0.2.0",
+  "description": "One typed Drizzle database contract with drivers for Postgres and Cloudflare D1.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
