@@ -8,7 +8,7 @@ import { walletVesting } from '@openprim/ledger/vesting'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import { createUser } from './test/fixtures.js'
 import { affiliatePayoutsTable } from './schema.js'
-import { settlePayout, sweepStuckPayouts, type PayoutExecutor } from './payout.js'
+import { resolveStuckPayout, settlePayout, sweepStuckPayouts, type PayoutExecutor } from './payout.js'
 
 const DAY_MS = 86_400_000
 
@@ -430,7 +430,7 @@ describe('settlePayout — claim → execute OUTSIDE tx → persist/restore', ()
     expect(executeCount).toBe(0)
   })
 
-  it('transfer landed but stuck-sweep won the race — PAYOUT_SWEPT_DURING_EXECUTION, no double-pay', async () => {
+  it('a transfer that lands after the payout was resolved as not sent is reported — PAYOUT_SWEPT_DURING_EXECUTION', async () => {
     const { id: userId } = await createUser(testDb)
     const enrollment = await createEnrollment(testDb, userId)
     await seedOwnerCreditForPayout(testDb, userId, 5000n)
@@ -443,7 +443,7 @@ describe('settlePayout — claim → execute OUTSIDE tx → persist/restore', ()
 
     const sweeping: PayoutExecutor = {
       execute: async () => {
-        await sweepStuckPayouts(testDb, 0)
+        await resolveStuckPayout(testDb, { payoutId: payout.id, outcome: { status: 'not_sent', reason: 'looked up by hand' } })
         return { ok: true, externalRefs: { transferId: 'tr_swept', payoutId: 'po_swept' } }
       },
     }
@@ -470,6 +470,63 @@ describe('settlePayout — claim → execute OUTSIDE tx → persist/restore', ()
       .where(eq(walletVesting.ownerId, userId))
     expect(vesting[0]!.withdrawableMinor).toBe(5000n)
     expect(vesting[0]!.maturedMinor).toBe(5000n)
+  })
+
+  it('a sweep during a slow transfer neither restores the balance nor stops the payout', async () => {
+    const { id: userId } = await createUser(testDb)
+    const enrollment = await createEnrollment(testDb, userId)
+    await seedOwnerCreditForPayout(testDb, userId, 5000n)
+    await syncWithdrawable(testDb, userId)
+    const payout = await createPayoutRow(testDb, { userId, enrollmentId: enrollment.id, amountAgorot: 2000n })
+
+    const slow: PayoutExecutor = {
+      execute: async () => {
+        expect(await sweepStuckPayouts(testDb, 0)).toEqual({ reclaimed: 0, unresolved: [payout.id] })
+        return { ok: true, externalRefs: { transferId: 'tr_slow' } }
+      },
+    }
+    expect(await settlePayout(testDb, slow, { payoutId: payout.id })).toMatchObject({ ok: true })
+    const [vesting] = await testDb.select().from(walletVesting).where(eq(walletVesting.ownerId, userId))
+    expect(vesting!.maturedMinor).toBe(3000n)
+  })
+
+  it('a late failure does not restore a payout that another call has settled', async () => {
+    const { id: userId } = await createUser(testDb)
+    const enrollment = await createEnrollment(testDb, userId)
+    await seedOwnerCreditForPayout(testDb, userId, 5000n)
+    await syncWithdrawable(testDb, userId)
+    const payout = await createPayoutRow(testDb, { userId, enrollmentId: enrollment.id, amountAgorot: 2000n })
+    const result = await settlePayout(testDb, {
+      execute: async () => {
+        await resolveStuckPayout(testDb, { payoutId: payout.id, outcome: { status: 'paid', externalRefs: { transferId: 'tr_found' } } })
+        return { ok: false, code: 'TRANSFER_FAILED', error: 'late' }
+      },
+    }, { payoutId: payout.id })
+    expect(result).toMatchObject({ ok: false, restored: false })
+    const [row] = await testDb.select().from(affiliatePayoutsTable).where(eq(affiliatePayoutsTable.id, payout.id))
+    expect([row!.status, row!.stripeTransferId]).toEqual(['paid', 'tr_found'])
+    const [vesting] = await testDb.select().from(walletVesting).where(eq(walletVesting.ownerId, userId))
+    expect(vesting!.maturedMinor).toBe(3000n)
+  })
+
+  it.each([
+    ['PAYOUT_INACTIVE_ENROLLMENT', sql`UPDATE affiliate_enrollments SET status = 'suspended'`],
+    ['PAYOUT_FUNDS_CHANGED', sql`UPDATE wallet_vesting SET carried_debt_minor = 1`],
+  ])('an approved payout is not sent after a change — %s', async (code, change) => {
+    const { id: userId } = await createUser(testDb)
+    const enrollment = await createEnrollment(testDb, userId)
+    await seedOwnerCreditForPayout(testDb, userId, 5000n)
+    await syncWithdrawable(testDb, userId)
+    const payout = await createPayoutRow(testDb, { userId, enrollmentId: enrollment.id, amountAgorot: 2000n })
+    await testDb.execute(change)
+    let sent = 0
+    const result = await settlePayout(testDb, {
+      execute: async () => { sent += 1; return { ok: true, externalRefs: { transferId: 'tr_x' } } },
+    }, { payoutId: payout.id })
+    expect(result).toMatchObject({ ok: false, code, restored: false })
+    expect(sent).toBe(0)
+    const [row] = await testDb.select().from(affiliatePayoutsTable).where(eq(affiliatePayoutsTable.id, payout.id))
+    expect(row!.status).toBe('approved')
   })
 
   it('rejects approved row with amountAgorot <= 0 — PAYOUT_INVALID_AMOUNT', async () => {

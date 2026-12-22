@@ -87,7 +87,7 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     const rail = provider('unknown')
     expect((await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })).state).toBe('unknown')
     await db.update(affiliatePayoutsTable).set({ processingAt: new Date(0) }).where(eq(affiliatePayoutsTable.id, req.payoutId))
-    expect(await sweepStuckPayouts(db)).toEqual({ reclaimed: 0 })
+    expect(await sweepStuckPayouts(db)).toEqual({ reclaimed: 0, unresolved: [] })
     expect((await balance()).maturedMinor).toBe(5000n)
     expect((await reconcileReviewedPayout(db, rail, { payoutId: req.payoutId })).state).toBe('unknown')
     expect(rail.readPayout).not.toHaveBeenCalled()

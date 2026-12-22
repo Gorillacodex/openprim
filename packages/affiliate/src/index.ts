@@ -73,10 +73,12 @@ export {
   restorePayoutDebitInTx,
   settlePayout,
   sweepStuckPayouts,
+  resolveStuckPayout,
   PayoutLedgerMismatchError,
   isPayoutLedgerMismatchError,
   type PayoutDestination,
   type PayoutExecutor,
   type SettlePayoutInput,
   type SettlePayoutResult,
+  type StuckPayoutSweep,
 } from './payout.js'

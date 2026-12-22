@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * sweepStuckPayouts — reclaim crash-stuck processing rows.
+ * sweepStuckPayouts and resolveStuckPayout — payouts left in processing by a crash or a timeout.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { sql, eq } from 'drizzle-orm'
@@ -8,7 +8,7 @@ import { walletVesting } from '@openprim/ledger/vesting'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import { createUser } from './test/fixtures.js'
 import { affiliatePayoutsTable } from './schema.js'
-import { debitPayoutInTx, sweepStuckPayouts } from './payout.js'
+import { debitPayoutInTx, resolveStuckPayout, sweepStuckPayouts, type PayoutExecutor } from './payout.js'
 
 const DAY_MS = 86_400_000
 
@@ -144,6 +144,23 @@ async function seedStuckProcessing(
   })
 }
 
+async function stuckPayout(minutesAgo: number) {
+  const { id: userId } = await createUser(testDb)
+  const enrollment = await createEnrollment(testDb, userId)
+  await seedOwnerCreditForPayout(testDb, userId, 5000n)
+  await syncWithdrawable(testDb, userId)
+  const payout = await createPayoutRow(testDb, { userId, enrollmentId: enrollment.id, amountAgorot: 2000n })
+  await seedStuckProcessing(testDb, {
+    payoutId: payout.id, userId, amountMinor: 2000n, processingAt: new Date(Date.now() - minutesAgo * 60 * 1000),
+  })
+  const state = async () => {
+    const [row] = await testDb.select().from(affiliatePayoutsTable).where(eq(affiliatePayoutsTable.id, payout.id))
+    const [vesting] = await testDb.select().from(walletVesting).where(eq(walletVesting.ownerId, userId))
+    return { status: row!.status, transfer: row!.stripeTransferId, matured: vesting!.maturedMinor }
+  }
+  return { id: payout.id, state }
+}
+
 describe('sweepStuckPayouts — reclaim crash-stuck processing rows', () => {
   beforeAll(async () => {
     testDb = await makeTestDb()
@@ -157,41 +174,48 @@ describe('sweepStuckPayouts — reclaim crash-stuck processing rows', () => {
     await resetTables(testDb)
   })
 
-  it('marks failed + restores debit for a processing row older than the window', async () => {
-    const { id: userId } = await createUser(testDb)
-    const enrollment = await createEnrollment(testDb, userId)
-    await seedOwnerCreditForPayout(testDb, userId, 5000n)
-    await syncWithdrawable(testDb, userId)
-    const payout = await createPayoutRow(testDb, {
-      userId,
-      enrollmentId: enrollment.id,
-      amountAgorot: 2000n,
-    })
+  it('never gives the balance back while the outcome is unknown', async () => {
+    const payout = await stuckPayout(11)
+    expect(await sweepStuckPayouts(testDb, 10)).toEqual({ reclaimed: 0, unresolved: [payout.id] })
+    const refusals: PayoutExecutor['execute'][] = [
+      async () => { throw new Error('timeout') },
+      async () => ({ ok: false, code: 'TRANSFER_FAILED', error: 'refused now' }),
+    ]
+    for (const execute of refusals) {
+      expect(await sweepStuckPayouts(testDb, 10, { execute })).toEqual({ reclaimed: 0, unresolved: [payout.id] })
+    }
+    expect(await payout.state()).toEqual({ status: 'processing', transfer: null, matured: 3000n })
+  })
 
-    const oldProcessingAt = new Date(Date.now() - 11 * 60 * 1000)
-    await seedStuckProcessing(testDb, {
-      payoutId: payout.id,
-      userId,
-      amountMinor: 2000n,
-      processingAt: oldProcessingAt,
-    })
+  it('finishes a recent payout by sending it again under the same id', async () => {
+    const payout = await stuckPayout(11)
+    const sent: string[] = []
+    const executor: PayoutExecutor = {
+      execute: async (request) => { sent.push(request.payoutId); return { ok: true, externalRefs: { transferId: 'tr_original' } } },
+    }
+    expect(await sweepStuckPayouts(testDb, 10, executor)).toEqual({ reclaimed: 1, unresolved: [] })
+    expect(sent).toEqual([payout.id])
+    expect(await payout.state()).toEqual({ status: 'paid', transfer: 'tr_original', matured: 3000n })
+  })
 
-    const result = await sweepStuckPayouts(testDb, 10)
-    expect(result.reclaimed).toBe(1)
+  it('does not send again once the provider may have forgotten the first attempt', async () => {
+    const payout = await stuckPayout(24 * 60)
+    let sent = 0
+    const executor: PayoutExecutor = { execute: async () => { sent += 1; return { ok: true, externalRefs: {} } } }
+    expect(await sweepStuckPayouts(testDb, 10, executor)).toEqual({ reclaimed: 0, unresolved: [payout.id] })
+    expect(sent).toBe(0)
+  })
 
-    const vesting = await testDb
-      .select()
-      .from(walletVesting)
-      .where(eq(walletVesting.ownerId, userId))
-    expect(vesting[0]!.withdrawableMinor).toBe(5000n)
-    expect(vesting[0]!.maturedMinor).toBe(5000n)
+  it('an administrator resolves it once, either way', async () => {
+    const notSent = await stuckPayout(60)
+    const outcome = { status: 'not_sent' as const, reason: 'no transfer at the provider' }
+    expect(await resolveStuckPayout(testDb, { payoutId: notSent.id, outcome })).toBe(true)
+    expect(await resolveStuckPayout(testDb, { payoutId: notSent.id, outcome })).toBe(false)
+    expect(await notSent.state()).toEqual({ status: 'failed', transfer: null, matured: 5000n })
 
-    const payoutRow = await testDb
-      .select()
-      .from(affiliatePayoutsTable)
-      .where(eq(affiliatePayoutsTable.id, payout.id))
-    expect(payoutRow[0]!.status).toBe('failed')
-    expect(payoutRow[0]!.failureReason).toBe('stuck_processing_sweep')
+    const paid = await stuckPayout(60)
+    expect(await resolveStuckPayout(testDb, { payoutId: paid.id, outcome: { status: 'paid', externalRefs: { transferId: 'tr_9' } } })).toBe(true)
+    expect(await paid.state()).toEqual({ status: 'paid', transfer: 'tr_9', matured: 3000n })
   })
 
   it('leaves a fresh processing row (within the window) untouched', async () => {
