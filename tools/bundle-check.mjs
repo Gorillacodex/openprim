@@ -1167,6 +1167,20 @@ for (const token of ['ioredis', 'Redis(', 'createClient']) {
 }
 console.log('TREE-SHAKE PASS: cache/health stays backend-agnostic — no redis SDK')
 
+// @openprim/cache/shared: works on the CacheBackend and RefreshLock ports only; must NOT pull an adapter or its SDK.
+const cacheSharedResult = await build({
+  stdin: {
+    contents: "import { createSharedCache } from '@openprim/cache/shared'; globalThis.x = createSharedCache;",
+    resolveDir: process.cwd(), sourcefile: 'cache-shared-bundle-proof.mjs',
+  },
+  bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent',
+})
+const cacheSharedOut = cacheSharedResult.outputFiles[0].text
+for (const token of [...cacheCoreForbidden, 'createRedisRefreshLock', 'createMemoryRefreshLock', 'redis.call']) {
+  if (cacheSharedOut.includes(token)) throw new Error(`TREE-SHAKE FAIL: cache/shared pulled an adapter token: ${token}`)
+}
+console.log(`TREE-SHAKE PASS: cache/shared ${Buffer.byteLength(cacheSharedOut, 'utf8')} bytes, no lock or backend adapter`)
+
 
 // @openprim/db/health — a SELECT 1 probe; needs drizzle `sql` but NOT any concrete driver.
 const dbHealthEntry = 'tmp-db-health-entry.mjs'

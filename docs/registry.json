@@ -278,6 +278,9 @@
         },
         {
           "name": "redis"
+        },
+        {
+          "name": "shared"
         }
       ]
     },
