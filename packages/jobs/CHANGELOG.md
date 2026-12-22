@@ -1,5 +1,16 @@
 # @openprim/jobs
 
+## 0.3.1
+
+### Patch Changes
+
+- 4c833f6: Installs `@standard-schema/spec` along with the package, so its types resolve in your project.
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/db@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes

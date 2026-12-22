@@ -1,10 +1,11 @@
 {
   "name": "@openprim/jobs",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Background jobs with retries, on Postgres or Cloudflare Queues.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

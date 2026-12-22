@@ -1,5 +1,16 @@
 # @openprim/invoicing
 
+## 0.1.3
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- de03bed: Update the README.
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/db@0.3.1
+
 ## 0.1.2
 
 ### Patch Changes

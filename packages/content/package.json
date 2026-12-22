@@ -1,10 +1,11 @@
 {
   "name": "@openprim/content",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Posts and pages with drafts, scheduling, revision history and feeds.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

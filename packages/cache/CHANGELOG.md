@@ -1,5 +1,23 @@
 # @openprim/cache
 
+## 0.3.0
+
+### Minor Changes
+
+- e099997: Add `@openprim/cache/edge`: `createEdgeCache({ store, version, deployId, bypass, keyParts, background, onFailure })` with `respond(request, render)`, which caches whole responses under a key that holds the content version, so a change of the content needs no purge. A response is stored only when its own headers allow a shared cache, for the lifetime they name; responses with `Set-Cookie`, `private`, `no-store`, `no-cache`, `Content-Encoding` or a `Vary` other than `Accept-Encoding` never are, nor is a body that ends in an error. `bypass` is required and says which requests must not use the cache. A failing store never changes an answer. `@openprim/cache/edge/cloudflare` adds `cloudflareEdge(cache, ctx)` for the Workers Cache API, and `@openprim/cache/edge/memory` adds `createMemoryEdgeStore({ maxEntries, now })` for tests and development.
+  
+  Add `sharedMaxAge(headers)` to `@openprim/util/http-cache-headers`: how many seconds a shared cache may keep a response, read from the headers `cacheHeaders` writes for every CDN profile, or `null` when it may not share it.
+- ca2e459: Add `@openprim/cache/local`: `createLocalCache({ maxEntries, ttlMs, isFailure, now })`, a bounded, typed cache of values inside one process. `read(key, load, { ttlMs })` serves a fresh value or loads one; `peek`, `set`, `delete`, `clear` and `size` complete it. Age counts from the start of the load, a failed load is never stored, and after `delete`, `clear` or `set` a load that started earlier no longer stores its outdated answer. At the limit expired values go first, then the least recently used one. Concurrent reads of one key each load, so no request waits for a load that another request started.
+- aedaaa4: Add `@openprim/cache/snapshot`: `createSnapshots({ store })` keeps answers that are derived ahead of time, so a page reads one stored value instead of running its queries. `refresh(name, derive)` takes the time before `derive` starts, and the store keeps a snapshot unless it has a later one, so a slow derivation of old data never replaces a newer result. `refreshMany` and `readMany` handle several names in one call to the store, a caller can pass its own `at`, and a failed refresh leaves the last snapshot in place. There is no expiry; `at` is returned with the value. The store is a new port, `SnapshotStore`, with `createDurableObjectSnapshotStore` in `@openprim/cache/snapshot/durable-object` for SQLite-backed and key-value-backed Durable Objects, and `createMemorySnapshotStore` in `@openprim/cache/snapshot/memory` for tests and development.
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [e099997]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,22 @@
 # @openprim/commerce-checkout
 
+## 0.1.3
+
+### Patch Changes
+
+- 4c833f6: `createPgDedupStore` from `@openprim/commerce-checkout/testing` takes any pool with a `query` method, such as a `pg` Pool.
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/db@0.3.1
+  - @openprim/billing@0.1.3
+  - @openprim/commerce-cart@0.1.3
+  - @openprim/commerce-catalog@0.1.3
+  - @openprim/commerce-fulfillment@0.1.3
+  - @openprim/commerce-orders@0.1.3
+  - @openprim/tax@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

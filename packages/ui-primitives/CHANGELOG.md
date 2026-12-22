@@ -1,5 +1,15 @@
 # @openprim/ui-primitives
 
+## 0.2.1
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- de03bed: Update the README.
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/ui-tokens@0.1.1
+
 ## 0.2.0
 
 ### Minor Changes

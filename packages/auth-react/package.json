@@ -1,10 +1,11 @@
 {
   "name": "@openprim/auth-react",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "React hooks for sign-in, sign-up and password reset, plus role and permission checks.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

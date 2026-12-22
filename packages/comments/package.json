@@ -1,10 +1,11 @@
 {
   "name": "@openprim/comments",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Threaded comments with moderation and optional AI spam filtering.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

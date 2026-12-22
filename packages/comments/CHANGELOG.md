@@ -1,5 +1,16 @@
 # @openprim/comments
 
+## 0.2.2
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/db@0.3.1
+  - @openprim/ai@0.2.1
+
 ## 0.2.1
 
 ### Patch Changes

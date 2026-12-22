@@ -12,7 +12,7 @@ import { createNodePgClient } from '@openprim/db/postgres/node-pg'
 const pool = new pg.Pool({ connectionString: databaseUrl })
 const db = createNodePgClient({ pool, schema })
 await db.transaction(async tx => {
-  // The original Platform transaction owner supplies and invalidates this callback handle.
+  // The adapter that opened the transaction supplies and invalidates this callback handle.
   await tx.insert(schema.example).values({ id: 'example' })
 })
 await pool.end()
@@ -21,7 +21,7 @@ await pool.end()
 Install the optional `pg` peer only when selecting this adapter. The host owns pool settings,
 lifecycle and error reporting. The adapter performs no migration, eager query or automatic
 connection closure. It retains NodePgDatabase raw result typing and schema relational queries,
-while its transaction callback is assignable to Platform's native mutation contract.
+while its transaction callback is assignable to `PostgresTransaction`.
 
 Do not cast arbitrary database/client objects into `PostgresTransaction`. The capability
 exists only inside the original adapter callback, is different in nested savepoints and is

@@ -1,10 +1,11 @@
 {
   "name": "@openprim/query-react",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "TanStack Query helpers for prefetching, optimistic updates and saved caches.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

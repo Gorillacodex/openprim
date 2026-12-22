@@ -5,8 +5,9 @@
   },
   "modules": {
     "@openprim/affiliate": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/affiliate",
+      "description": "Referral links, commissions, fraud checks and payouts for a partner program.",
       "deps": [
         "@openprim/billing",
         "@openprim/db",
@@ -50,8 +51,9 @@
       ]
     },
     "@openprim/affiliate-react": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/affiliate-react",
+      "description": "React hooks for a partner dashboard: links, earnings and payout requests.",
       "deps": [
         "@openprim/affiliate",
         "@openprim/ledger",
@@ -72,8 +74,9 @@
       ]
     },
     "@openprim/ai": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/ai",
+      "description": "One API for generating text with different AI providers, plus structured evaluation.",
       "deps": [],
       "subpaths": [
         {
@@ -109,8 +112,9 @@
       ]
     },
     "@openprim/audit": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/audit",
+      "description": "An append-only log of who did what.",
       "deps": [
         "@openprim/db"
       ],
@@ -127,8 +131,9 @@
       ]
     },
     "@openprim/auth": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/auth",
+      "description": "Sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
       "deps": [
         "@openprim/db",
         "@openprim/mail",
@@ -177,8 +182,9 @@
       ]
     },
     "@openprim/auth-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/auth-react",
+      "description": "React hooks for sign-in, sign-up and password reset, plus role and permission checks.",
       "deps": [
         "@openprim/auth"
       ],
@@ -193,8 +199,9 @@
       ]
     },
     "@openprim/billing": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/billing",
+      "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
       "deps": [
         "@openprim/db",
         "@openprim/jobs",
@@ -232,8 +239,9 @@
       ]
     },
     "@openprim/billing-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/billing-react",
+      "description": "Stripe's payment form for React, with hooks to confirm the payment.",
       "deps": [
         "@openprim/billing"
       ],
@@ -250,8 +258,9 @@
       ]
     },
     "@openprim/cache": {
-      "version": "0.2.0",
+      "version": "0.3.0",
       "directory": "packages/cache",
+      "description": "A typed cache for memory, Redis or Cloudflare KV.",
       "deps": [
         "@openprim/util"
       ],
@@ -306,8 +315,9 @@
       ]
     },
     "@openprim/comments": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/comments",
+      "description": "Threaded comments with moderation and optional AI spam filtering.",
       "deps": [
         "@openprim/ai",
         "@openprim/db"
@@ -328,8 +338,9 @@
       ]
     },
     "@openprim/commerce-cart": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-cart",
+      "description": "A shopping cart saved to your database, for guests and signed-in customers.",
       "deps": [
         "@openprim/db"
       ],
@@ -355,8 +366,9 @@
       ]
     },
     "@openprim/commerce-cart-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-cart-react",
+      "description": "A cart provider and hooks for React.",
       "deps": [
         "@openprim/commerce-cart"
       ],
@@ -374,8 +386,9 @@
       ]
     },
     "@openprim/commerce-catalog": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-catalog",
+      "description": "Products, variants, categories and prices in any currency.",
       "deps": [
         "@openprim/db"
       ],
@@ -399,8 +412,9 @@
       ]
     },
     "@openprim/commerce-catalog-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-catalog-react",
+      "description": "React hooks for product pages and lists.",
       "deps": [
         "@openprim/commerce-catalog"
       ],
@@ -415,8 +429,9 @@
       ]
     },
     "@openprim/commerce-checkout": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-checkout",
+      "description": "Turns a cart into a paid order, and finds payments that got stuck.",
       "deps": [
         "@openprim/billing",
         "@openprim/commerce-cart",
@@ -456,8 +471,9 @@
       ]
     },
     "@openprim/commerce-checkout-react": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-checkout-react",
+      "description": "React hooks for starting and confirming checkout.",
       "deps": [
         "@openprim/billing-react",
         "@openprim/commerce-checkout",
@@ -482,8 +498,9 @@
       ]
     },
     "@openprim/commerce-fulfillment": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-fulfillment",
+      "description": "Digital access, vouchers and shipping. Connect your own carrier.",
       "deps": [
         "@openprim/commerce-orders",
         "@openprim/db",
@@ -517,8 +534,9 @@
       ]
     },
     "@openprim/commerce-inventory": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-inventory",
+      "description": "Holds stock during checkout so you don't sell the same item twice.",
       "deps": [
         "@openprim/db"
       ],
@@ -538,8 +556,9 @@
       ]
     },
     "@openprim/commerce-marketplace": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-marketplace",
+      "description": "Seller sign-up, listings, commission and payouts.",
       "deps": [
         "@openprim/commerce-catalog",
         "@openprim/commerce-fulfillment",
@@ -581,8 +600,9 @@
       ]
     },
     "@openprim/commerce-marketplace-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-marketplace-react",
+      "description": "React hooks for a seller dashboard: products, orders and earnings.",
       "deps": [
         "@openprim/commerce-catalog",
         "@openprim/commerce-catalog-react",
@@ -609,8 +629,9 @@
       ]
     },
     "@openprim/commerce-orders": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-orders",
+      "description": "Orders, payments, returns and refunds.",
       "deps": [
         "@openprim/billing",
         "@openprim/db"
@@ -638,8 +659,9 @@
       ]
     },
     "@openprim/commerce-orders-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-orders-react",
+      "description": "React hooks for order lists and order pages.",
       "deps": [
         "@openprim/commerce-orders"
       ],
@@ -658,8 +680,9 @@
       ]
     },
     "@openprim/commerce-promotions": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-promotions",
+      "description": "Discount codes: percentage, fixed amount or buy one get one, with usage limits.",
       "deps": [
         "@openprim/db"
       ],
@@ -676,8 +699,9 @@
       ]
     },
     "@openprim/commerce-reviews": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/commerce-reviews",
+      "description": "Ratings and reviews from people who bought the product, with moderation and seller replies.",
       "deps": [
         "@openprim/db"
       ],
@@ -695,8 +719,9 @@
       ]
     },
     "@openprim/commerce-reviews-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/commerce-reviews-react",
+      "description": "React hooks to show and collect reviews.",
       "deps": [
         "@openprim/commerce-reviews"
       ],
@@ -715,8 +740,9 @@
       ]
     },
     "@openprim/content": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/content",
+      "description": "Posts and pages with drafts, scheduling, revision history and feeds.",
       "deps": [
         "@openprim/db",
         "@openprim/search"
@@ -758,8 +784,9 @@
       ]
     },
     "@openprim/content-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/content-react",
+      "description": "A content editor for React with autosave, plus a consent banner.",
       "deps": [
         "@openprim/content",
         "@openprim/ui-editor"
@@ -775,8 +802,9 @@
       ]
     },
     "@openprim/db": {
-      "version": "0.3.0",
+      "version": "0.3.1",
       "directory": "packages/db",
+      "description": "One typed database client for Postgres and Cloudflare D1, built on Drizzle.",
       "deps": [
         "@openprim/util"
       ],
@@ -842,8 +870,9 @@
       ]
     },
     "@openprim/entitlements": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/entitlements",
+      "description": "Keeps track of who's on which plan, until when, and what it includes.",
       "deps": [
         "@openprim/db"
       ],
@@ -857,8 +886,9 @@
       ]
     },
     "@openprim/fields": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/fields",
+      "description": "Add custom fields and content blocks to any record, and filter records by field.",
       "deps": [
         "@openprim/db"
       ],
@@ -878,8 +908,9 @@
       ]
     },
     "@openprim/fields-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/fields-react",
+      "description": "React editors for custom fields and content blocks.",
       "deps": [
         "@openprim/fields",
         "@openprim/ui-primitives"
@@ -895,8 +926,9 @@
       ]
     },
     "@openprim/forms": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/forms",
+      "description": "Define a form, validate it, block spam and store the submissions.",
       "deps": [
         "@openprim/db",
         "@openprim/util"
@@ -920,8 +952,9 @@
       ]
     },
     "@openprim/forms-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/forms-react",
+      "description": "Show a form and its submissions in React.",
       "deps": [
         "@openprim/forms",
         "@openprim/ui-primitives"
@@ -937,8 +970,9 @@
       ]
     },
     "@openprim/helpdesk": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/helpdesk",
+      "description": "Support conversations with status history, attachments and response deadlines.",
       "deps": [
         "@openprim/db"
       ],
@@ -955,8 +989,9 @@
       ]
     },
     "@openprim/i18n": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/i18n",
+      "description": "Translations, plurals, number formats, right-to-left text and locale URLs.",
       "deps": [
         "@openprim/util"
       ],
@@ -994,8 +1029,9 @@
       ]
     },
     "@openprim/i18n-content": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/i18n-content",
+      "description": "Translate your own records field by field, and see which translations are out of date.",
       "deps": [
         "@openprim/db"
       ],
@@ -1015,8 +1051,9 @@
       ]
     },
     "@openprim/i18n-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/i18n-react",
+      "description": "Translations and text direction in your React components.",
       "deps": [
         "@openprim/i18n"
       ],
@@ -1037,8 +1074,9 @@
       ]
     },
     "@openprim/i18n-translator": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/i18n-translator",
+      "description": "Translates your content with AI and keeps track of what needs redoing.",
       "deps": [
         "@openprim/ai",
         "@openprim/db",
@@ -1058,8 +1096,9 @@
       ]
     },
     "@openprim/inventory": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/inventory",
+      "description": "Stock across several locations: receipts, transfers, counts and cost of goods.",
       "deps": [
         "@openprim/db",
         "@openprim/ledger"
@@ -1074,8 +1113,9 @@
       ]
     },
     "@openprim/invoicing": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/invoicing",
+      "description": "Send invoices through Morning or your own provider, without issuing the same one twice.",
       "deps": [
         "@openprim/db"
       ],
@@ -1109,8 +1149,9 @@
       ]
     },
     "@openprim/jobs": {
-      "version": "0.3.0",
+      "version": "0.3.1",
       "directory": "packages/jobs",
+      "description": "Background jobs with retries, on Postgres or Cloudflare Queues.",
       "deps": [
         "@openprim/db",
         "@standard-schema/spec"
@@ -1151,8 +1192,9 @@
       ]
     },
     "@openprim/ledger": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/ledger",
+      "description": "Track balances in any currency, with a full history and checks against overspending.",
       "deps": [
         "@openprim/db"
       ],
@@ -1181,8 +1223,9 @@
       ]
     },
     "@openprim/mail": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/mail",
+      "description": "Send transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.",
       "deps": [
         "@openprim/util"
       ],
@@ -1227,8 +1270,9 @@
       ]
     },
     "@openprim/marketing": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/marketing",
+      "description": "Contact lists and campaigns that check consent and unsubscribes before anything is sent.",
       "deps": [
         "@openprim/db",
         "@openprim/mail"
@@ -1255,8 +1299,9 @@
       ]
     },
     "@openprim/menus": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/menus",
+      "description": "Navigation menus you can nest and reorder.",
       "deps": [
         "@openprim/db"
       ],
@@ -1270,8 +1315,9 @@
       ]
     },
     "@openprim/menus-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/menus-react",
+      "description": "A menu editor for React.",
       "deps": [
         "@openprim/menus"
       ],
@@ -1286,8 +1332,9 @@
       ]
     },
     "@openprim/metering": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/metering",
+      "description": "Count usage against what each plan includes, and stop it at the limit.",
       "deps": [
         "@openprim/db"
       ],
@@ -1306,8 +1353,9 @@
       ]
     },
     "@openprim/notifications": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "directory": "packages/notifications",
+      "description": "Reach people by email, web push or in-app inbox, whichever they've chosen.",
       "deps": [
         "@openprim/db",
         "@openprim/mail",
@@ -1335,8 +1383,9 @@
       ]
     },
     "@openprim/notifications-react": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/notifications-react",
+      "description": "A notification bell and list for React.",
       "deps": [
         "@openprim/notifications",
         "@openprim/ui-primitives"
@@ -1352,8 +1401,9 @@
       ]
     },
     "@openprim/perf-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/perf-react",
+      "description": "Measures Core Web Vitals in your React app.",
       "deps": [],
       "peer": [
         "react",
@@ -1370,8 +1420,9 @@
       ]
     },
     "@openprim/query-react": {
-      "version": "0.1.2",
+      "version": "0.2.0",
       "directory": "packages/query-react",
+      "description": "TanStack Query helpers for prefetching, optimistic updates and saved caches.",
       "deps": [
         "@openprim/util"
       ],
@@ -1399,8 +1450,9 @@
       ]
     },
     "@openprim/realtime": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/realtime",
+      "description": "WebSockets that reconnect on their own, with typed events and helpers for Cloudflare Workers.",
       "deps": [],
       "peer": [
         "@cloudflare/workers-types"
@@ -1421,8 +1473,9 @@
       ]
     },
     "@openprim/realtime-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/realtime-react",
+      "description": "React hooks for live events and who's online.",
       "deps": [
         "@openprim/realtime"
       ],
@@ -1436,8 +1489,9 @@
       ]
     },
     "@openprim/record-store": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/record-store",
+      "description": "Append-only records you can page through, in memory, Postgres or D1.",
       "deps": [
         "@openprim/db"
       ],
@@ -1462,8 +1516,9 @@
       ]
     },
     "@openprim/search": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/search",
+      "description": "One search across everything in your app. You plug in what it searches.",
       "deps": [
         "@openprim/db",
         "@openprim/util"
@@ -1475,8 +1530,9 @@
       ]
     },
     "@openprim/seo": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/seo",
+      "description": "Sitemaps, robots.txt, canonical URLs, hreflang and structured data.",
       "deps": [],
       "subpaths": [
         {
@@ -1503,8 +1559,9 @@
       ]
     },
     "@openprim/tax": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/tax",
+      "description": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
       "deps": [
         "@openprim/db"
       ],
@@ -1521,8 +1578,9 @@
       ]
     },
     "@openprim/tenancy": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/tenancy",
+      "description": "Teams, members and roles for apps with many customers.",
       "deps": [
         "@openprim/db"
       ],
@@ -1551,8 +1609,9 @@
       ]
     },
     "@openprim/ui-editor": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/ui-editor",
+      "description": "A rich text editor for React, built on Tiptap.",
       "deps": [],
       "peer": [
         "@tiptap/core",
@@ -1578,8 +1637,9 @@
       ]
     },
     "@openprim/ui-primitives": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/ui-primitives",
+      "description": "Accessible React components you can theme, from buttons to data tables.",
       "deps": [
         "@openprim/ui-tokens",
         "class-variance-authority"
@@ -1790,8 +1850,9 @@
       ]
     },
     "@openprim/ui-tokens": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/ui-tokens",
+      "description": "Colors, corners, shadows and type for your whole app, as CSS variables.",
       "deps": [],
       "peer": [
         "tailwindcss"
@@ -1815,8 +1876,9 @@
       ]
     },
     "@openprim/uploads": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/uploads",
+      "description": "Checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
       "deps": [
         "@openprim/db"
       ],
@@ -1873,8 +1935,9 @@
       ]
     },
     "@openprim/uploads-react": {
-      "version": "0.1.0",
+      "version": "0.1.1",
       "directory": "packages/uploads-react",
+      "description": "Upload hooks and a media library for React.",
       "deps": [],
       "peer": [
         "react",
@@ -1887,8 +1950,9 @@
       ]
     },
     "@openprim/util": {
-      "version": "0.3.0",
+      "version": "0.4.0",
       "directory": "packages/util",
+      "description": "Small helpers for tokens, passwords, encryption, CSRF, logging and config.",
       "deps": [
         "parse5"
       ],

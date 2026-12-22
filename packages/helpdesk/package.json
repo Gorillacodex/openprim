@@ -1,10 +1,11 @@
 {
   "name": "@openprim/helpdesk",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Support conversations with status history, attachments and response deadlines.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
