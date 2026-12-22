@@ -124,6 +124,23 @@ describe('canonical content query',()=>{
     }finally{await fx.stop()}
   },90_000)
 
+  it('keeps the body of a protected entry, and what it contains, from a principal without readProtected',async()=>{
+    const fx=await lifecycleFixture()
+    try{
+      const deps=writeDeps()
+      const writer={id:'admin',capabilities:new Set(['create','read'])}
+      const entry=await fx.db.transaction((tx)=>createContentEntry(tx,{operationId:'q:protected',slug:'protected',type:'book',title:'Title',body:'hidden needle'},writer,deps))
+      await fx.db.transaction((tx)=>tx.execute(sql`INSERT INTO content_password_credentials (entry_id,credential_version,credential,created_at,updated_at) VALUES (${entry.id},'v1','x',NOW(),NOW())`))
+      const read=async(principal:ContentPrincipal)=>{
+        const ctx={...await context(fx,principal),capabilities:{search:createContentPostgresSearchAdapter()}}
+        const listed=await fx.db.transaction((tx)=>listPage(tx,{},ctx)),found=await fx.db.transaction((tx)=>listPage(tx,{search:'needle'},ctx))
+        return {body:listed.items[0]?.body,isProtected:listed.items[0]?.passwordProtected,found:found.totalItems}
+      }
+      expect(await read(reader)).toEqual({body:'',isProtected:true,found:0})
+      expect(await read({id:'staff',capabilities:new Set(['read','read_protected'])})).toEqual({body:'hidden needle',isProtected:true,found:1})
+    }finally{await fx.stop()}
+  },90_000)
+
   it('builds a fail-closed predicate for principals with no mapped read capability',async()=>{
     const fx=await lifecycleFixture()
     try{

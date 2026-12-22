@@ -341,6 +341,29 @@ function toEntry(row: Row, terms: ContentEntry["terms"]): ContentEntry {
   };
 }
 
+const PASSWORD_PROTECTED = drizzle.sql<unknown>`EXISTS (SELECT 1 FROM content_password_credentials pc WHERE pc.entry_id = content_entries.id)`;
+const READ_COLS = { ...drizzle.getTableColumns(contentEntries), passwordProtected: PASSWORD_PROTECTED };
+
+/** These readers take no password, so a protected body is left empty for everyone but its author and editors. */
+async function entryForViewer(
+  db: Querier<ContentSchema>,
+  row: Row & { passwordProtected: unknown },
+  viewer?: Actor | null
+): Promise<ContentEntry> {
+  const { passwordProtected: stored, ...columns } = row;
+  const passwordProtected = stored === true || stored === 1 || stored === "1" || stored === "t";
+  const entry = { ...(await entryWithTerms(db, columns)), passwordProtected };
+  const open = viewer?.canEditAny || (viewer != null && row.author === viewer.id);
+  return passwordProtected && !open ? { ...entry, body: "" } : entry;
+}
+
+/** Keeps protected entries out of search results for viewers who may not read them, since a match reveals the words. */
+export function protectedSearchPredicate(viewer?: Actor | null): SQL | undefined {
+  if (viewer?.canEditAny) return undefined;
+  const open = drizzle.sql`NOT ${PASSWORD_PROTECTED}`;
+  return viewer ? drizzle.or(open, drizzle.eq(contentEntries.author, viewer.id))! : open;
+}
+
 async function entryWithTerms(
   db: Querier<ContentSchema>,
   row: Row
@@ -408,13 +431,13 @@ export async function list(
   }
   const defined = filters.filter((f): f is SQL => f !== undefined);
   const rows = await db
-    .select()
+    .select(READ_COLS)
     .from(contentEntries)
     .where(defined.length ? drizzle.and(...defined) : undefined)
     .orderBy(drizzle.desc(contentEntries.publishedAt), drizzle.desc(contentEntries.createdAt))
     .limit(limit)
     .offset(offset);
-  return Promise.all(rows.map((row) => entryWithTerms(db, row)));
+  return Promise.all(rows.map((row) => entryForViewer(db, row, viewer)));
 }
 
 export async function getBySlug(
@@ -431,11 +454,11 @@ export async function getBySlug(
   const vis = visibilityPredicate(viewer);
   if (vis) filters.push(vis);
   const [row] = await db
-    .select()
+    .select(READ_COLS)
     .from(contentEntries)
     .where(drizzle.and(...filters))
     .limit(1);
-  return row ? await entryWithTerms(db, row) : null;
+  return row ? await entryForViewer(db, row, viewer) : null;
 }
 
 /**
@@ -454,11 +477,11 @@ export async function getById(
   const vis = visibilityPredicate(viewer);
   if (vis) filters.push(vis);
   const [row] = await db
-    .select()
+    .select(READ_COLS)
     .from(contentEntries)
     .where(drizzle.and(...filters))
     .limit(1);
-  return row ? await entryWithTerms(db, row) : null;
+  return row ? await entryForViewer(db, row, viewer) : null;
 }
 
 /**

@@ -107,7 +107,17 @@ export function resolveRequiredContentCapabilities(
   return Object.freeze([...new Set(capabilities)])
 }
 
+/** Members-only entries are for members, their author and people who edit others' entries. */
+function mayReadMembersEntry({ principal, type, entry }: ContentAuthorizationInput): boolean {
+  if (principal.member === true || principal.system === true) return true
+  const holds = (key: keyof ContentTypeCapabilities) => principal.capabilities.has(type.capabilities[key])
+  return holds('editOthers') || (entry?.author === principal.id && holds('editOwn'))
+}
+
 export function authorizeContentAction(input: ContentAuthorizationInput): void {
+  if ((input.operation === 'read' || input.operation === 'readProtected') && input.entry?.visibility === 'members' && !mayReadMembersEntry(input)) {
+    throw new ContentAuthorizationError(input.operation, input.principal.id, 'membership is required')
+  }
   const required = resolveRequiredContentCapabilities(input)
   for (const capabilityKey of required) {
     const mapped = input.type.capabilities[capabilityKey]

@@ -2,8 +2,9 @@ import * as drizzle from 'drizzle-orm'
 import type { Querier } from '@openprim/db'
 import type { SearchProvider } from '@openprim/search'
 import { type Actor } from './authz.js'
-import { type ContentSchema } from './schema.js'
-import { visibilityPredicate } from './store.js'
+import { contentEntries, type ContentSchema } from './schema.js'
+import { safeSnippet, SNIPPET_MARKERS } from './search-snippet.js'
+import { protectedSearchPredicate, visibilityPredicate } from './store.js'
 
 /**
  * FTS5 migration for SQLite — creates virtual table + triggers to sync.
@@ -50,15 +51,13 @@ export function createContentSqliteSearchProvider(opts?: {
     const sanitized = query.replace(/["'[\]]/g, ' ').trim()
     if (!sanitized) return { hits: [], total: 0 }
 
-    // Build visibility predicate (reuse from store.ts)
+    const conditions = [drizzle.sql`content_entries_fts MATCH ${sanitized}`]
     const vis = visibilityPredicate(ctx.viewer)
-
-    // Type filter
-    let typeFilter = drizzle.sql`1=1`
-    if (types && types.length > 0) {
-      const typeList = types.map(t => `'${t.replace(/'/g, "''")}'`).join(',')
-      typeFilter = drizzle.sql.raw(`ce.type IN (${typeList})`)
-    }
+    if (vis) conditions.push(vis)
+    const unprotected = protectedSearchPredicate(ctx.viewer)
+    if (unprotected) conditions.push(unprotected)
+    if (types && types.length > 0) conditions.push(drizzle.inArray(contentEntries.type, types))
+    const where = drizzle.and(...conditions)!
 
     type Row = {
       id: string
@@ -68,26 +67,22 @@ export function createContentSqliteSearchProvider(opts?: {
       total: number
     }
 
-    // FTS5 query with bm25 ranking
+    // The tables keep their own names here, because the visibility predicate refers to content_entries.
     const result = await ctx.db.execute(drizzle.sql`
       SELECT
-        ce.id,
-        ce.title,
+        content_entries.id,
+        content_entries.title,
         -bm25(content_entries_fts) AS rank,
-        snippet(content_entries_fts, 1, '<mark>', '</mark>', '...', 30) AS snippet_html,
-        (SELECT COUNT(*) 
-         FROM content_entries_fts fts2
-         JOIN content_entries ce2 ON ce2.rowid = fts2.rowid
-         WHERE fts2 MATCH ${sanitized}
-           AND ${vis ? vis : drizzle.sql`1=1`}
-           AND ${typeFilter}
+        snippet(content_entries_fts, 1, ${drizzle.sql.raw(SNIPPET_MARKERS.start)}, ${drizzle.sql.raw(SNIPPET_MARKERS.stop)}, '...', 30) AS snippet_html,
+        (SELECT COUNT(*)
+         FROM content_entries_fts
+         JOIN content_entries ON content_entries.rowid = content_entries_fts.rowid
+         WHERE ${where}
         ) AS total
-      FROM content_entries_fts fts
-      JOIN content_entries ce ON ce.rowid = fts.rowid
-      WHERE fts MATCH ${sanitized}
-        AND ${vis ? vis : drizzle.sql`1=1`}
-        AND ${typeFilter}
-      ORDER BY rank DESC, ce.published_at DESC
+      FROM content_entries_fts
+      JOIN content_entries ON content_entries.rowid = content_entries_fts.rowid
+      WHERE ${where}
+      ORDER BY rank DESC, content_entries.published_at DESC
       LIMIT ${window.limit} OFFSET ${window.offset}
     `)
 
@@ -100,7 +95,7 @@ export function createContentSqliteSearchProvider(opts?: {
         id: row.id,
         rank: row.rank,
         title: row.title,
-        snippetHtml: row.snippet_html,
+        snippetHtml: safeSnippet(row.snippet_html, { start: '<mark>', stop: '</mark>' }),
       })),
       total,
     }
