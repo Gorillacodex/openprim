@@ -210,7 +210,7 @@ if (cacheMemoryBytes > 32 * 1024) {
 console.log(`ZERO-DEP PASS: cache/memory bundle ${cacheMemoryBytes} bytes, no CF/ioredis`)
 
 // @openprim/query-react/prefetch — headless helper only; must not pull
-// persistence/storage peers or any UI surface.
+// persistence/storage code or any UI surface.
 const queryPrefetchEntry = 'tmp-query-prefetch-entry.mjs'
 writeFileSync(
   queryPrefetchEntry,
@@ -230,8 +230,8 @@ rmSync(queryPrefetchEntry)
 const queryPrefetchOut = queryPrefetchResult.outputFiles[0].text
 const queryPrefetchBytes = Buffer.byteLength(queryPrefetchOut, 'utf8')
 for (const token of [
-  '@tanstack/react-query-persist-client',
-  '@tanstack/query-sync-storage-persister',
+  'installPersistence',
+  'localStorage',
   '@openprim/ui-primitives',
   'web-vitals',
 ]) {
