@@ -94,6 +94,39 @@ export function cacheHeaders(input: CacheHeaderInput): Record<string, string> {
   return headers
 }
 
+/**
+ * How many seconds a shared cache may keep a response with these headers, or `null` when it may not share it. Reads what
+ * {@link cacheHeaders} writes, for every CDN profile.
+ *
+ * - With a CDN header, that header decides (`s-maxage`, else `max-age`) and `Cache-Control` can only refuse. No CDN is
+ *   assumed: with several CDN headers all must allow sharing, and the shortest lifetime is the answer.
+ * - Without one, `Cache-Control` must opt in with `s-maxage`, or with `public` and `max-age`.
+ * - `private`, `no-store` or `no-cache` in any of these headers, a zero, invalid or repeated lifetime, or a header that
+ *   cannot be parsed means `null`.
+ *
+ * It reads cache directives only. A caller that stores responses must also look at `Set-Cookie`, `Vary` and the status.
+ */
+export function sharedMaxAge(headers: Headers): number | null {
+  const control = shareableDirectives(headers.get('Cache-Control') ?? '')
+  if (control === null) return null
+
+  const cdnValues = Object.values(CDN_HEADER_BY_PROFILE)
+    .map((name) => headers.get(name))
+    .filter((value) => value !== null)
+  if (cdnValues.length === 0) {
+    return parseLifetime(control.get('s-maxage') ?? (control.has('public') ? control.get('max-age') : undefined))
+  }
+
+  let shortest = Infinity
+  for (const value of cdnValues) {
+    const directives = shareableDirectives(value)
+    const seconds = parseLifetime(directives?.get('s-maxage') ?? directives?.get('max-age'))
+    if (seconds === null) return null
+    shortest = Math.min(shortest, seconds)
+  }
+  return shortest
+}
+
 export function etagFrom(hash: string, opts?: { weak?: boolean }): string {
   return `${opts?.weak === true ? 'W/' : ''}"${hash}"`
 }
@@ -104,9 +137,36 @@ export function notModified(ifNoneMatch: string | null, etag: string): boolean {
   if (trimmed === '*') return true
 
   const target = normalizeEtag(etag)
-  return splitEtags(trimmed)
+  return splitOutsideQuotes(trimmed)
     .map((candidate) => normalizeEtag(candidate.trim()))
     .some((candidate) => candidate !== '' && candidate === target)
+}
+
+/** One directive: a token, with an optional token or quoted value. A quoted value with an escape is not accepted. */
+const DIRECTIVE = /^([\w!#$%&'*+\-.^`|~]+)(?:=(?:([\w!#$%&'*+\-.^`|~]+)|"([^"\\]*)"))?$/
+const NOT_SHAREABLE = new Set(['private', 'no-store', 'no-cache'])
+/** The value RFC 9111 (1.2.2) gives to a lifetime that is too large. */
+const MAX_LIFETIME = 2 ** 31
+
+/** The directives by lower-case name, or null when one forbids sharing, a lifetime is repeated or the syntax is wrong. */
+function shareableDirectives(value: string): Map<string, string> | null {
+  const directives = new Map<string, string>()
+  for (const part of splitOutsideQuotes(value)) {
+    const text = part.trim()
+    if (text === '') continue
+    const [, token, plain, quoted] = DIRECTIVE.exec(text) ?? []
+    if (token === undefined) return null
+    const name = token.toLowerCase()
+    if (NOT_SHAREABLE.has(name)) return null
+    if (directives.has(name) && (name === 'max-age' || name === 's-maxage')) return null
+    directives.set(name, plain ?? quoted ?? '')
+  }
+  return directives
+}
+
+function parseLifetime(value: string | undefined): number | null {
+  if (value === undefined || !/^\d+$/.test(value)) return null
+  return Math.min(Number(value), MAX_LIFETIME) || null
 }
 
 function serializeDirectives(directives: CacheDirectives, audience: 'browser' | 'cdn'): string {
@@ -164,8 +224,9 @@ function normalizeEtag(value: string): string {
   return withoutWeakPrefix.trim()
 }
 
-function splitEtags(value: string): string[] {
-  const tags: string[] = []
+/** Splits a header list at its commas, but not inside double quotes. */
+function splitOutsideQuotes(value: string): string[] {
+  const parts: string[] = []
   let current = ''
   let inQuotes = false
 
@@ -173,13 +234,13 @@ function splitEtags(value: string): string[] {
     const char = value[index]
     if (char === '"') inQuotes = !inQuotes
     if (char === ',' && !inQuotes) {
-      tags.push(current)
+      parts.push(current)
       current = ''
     } else {
       current += char
     }
   }
 
-  tags.push(current)
-  return tags
+  parts.push(current)
+  return parts
 }

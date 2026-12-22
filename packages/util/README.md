@@ -28,6 +28,16 @@ call's budget). Deadlines take any positive finite number of milliseconds, round
 against a transport or body source that ignores cancellation. The
 leaf is tested under Node and inside workerd (`vitest.cloudflare.config.ts`).
 
+## Shared lifetime of a response
+
+`@openprim/util/http-cache-headers` writes cache headers with `cacheHeaders`, and `sharedMaxAge(headers)` reads them back: the
+seconds a shared cache may keep the response, or `null` when it may not share it. A CDN header of any of the three profiles
+decides, the shortest one if there are several; without one, `Cache-Control` needs `s-maxage`, or `public` with `max-age`.
+`private`, `no-store` or `no-cache` in any of them, a zero, invalid or repeated lifetime, and a header that cannot be parsed
+give `null`. So `cacheHeaders({ browser: { noCache: true }, cdn })` is not shareable here; use
+`browser: { maxAge: 0, mustRevalidate: true }`, the default beside a `cdn` block. `Set-Cookie`, `Vary` and the status are left
+to the caller.
+
 ## Polling from a browser tab
 
 `@openprim/util/visible-poll` exports `createVisiblePoll(run, { intervalMs, immediate, onError })`, which returns
