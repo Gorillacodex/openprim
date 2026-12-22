@@ -7,6 +7,7 @@ concurrent loads.
 | --- | --- |
 | `@openprim/cache` | `createCache(backend)` with `get`, `set`, `del` and `getOrSet`; the `CacheBackend` interface; `namespace` |
 | `@openprim/cache/shared` | `createSharedCache`: one refresh shared by many server instances, with stale serving; the `RefreshLock` interface |
+| `@openprim/cache/edge` | `createEdgeCache`: whole pages under a key that holds the content version; stores in `/edge/cloudflare` (Workers Cache API) and `/edge/memory` |
 | `@openprim/cache/redis` | `createRedisBackend`, `createRedisRefreshLock` (peer: `ioredis`) |
 | `@openprim/cache/kv` | `createKvBackend` for Cloudflare KV |
 | `@openprim/cache/memory` | `createMemoryBackend`, `createMemoryRefreshLock`, for one process: tests and development |
@@ -89,3 +90,105 @@ interface RefreshLock {
 
 `acquire` must be atomic, the lock must always expire after `ttlMs`, and `release` must remove it only while it still holds
 `token`, in one step. Otherwise a slow holder could free the lock of the next one.
+
+## Whole pages at the edge
+
+A public page that is rendered for every visitor costs a render and its database reads each time. `createEdgeCache` keeps the
+finished response. Its key holds the version of the content, so after a change the next visitor gets a new render and nothing
+has to be purged. On Cloudflare Workers:
+
+```ts
+import { createEdgeCache } from '@openprim/cache/edge'
+import { cloudflareEdge } from '@openprim/cache/edge/cloudflare'
+
+export default {
+  async fetch(request, env, ctx) {
+    const edge = createEdgeCache({
+      ...cloudflareEdge(caches.default, ctx), // the store, and waitUntil for the write
+      version: () => readContentVersion(env), // null when it cannot be told
+      deployId: env.CF_VERSION_METADATA.id, // the version metadata binding
+      bypass: (request) => hasSession(request) || isPreview(request) || isAdminPath(request),
+      keyParts: (request) => ({ tenant: tenantOf(request), day: today() }),
+      onFailure: ({ operation, url, error }) => console.error('edge cache', operation, url, error),
+    })
+    return edge.respond(request, () => renderPage(request, env))
+  },
+}
+```
+
+A page is stored only when it says that it may be shared, and for as long as it says. There is no other lifetime to set:
+
+```ts
+import { cacheHeaders } from '@openprim/util/http-cache-headers'
+
+return new Response(html, {
+  headers: { 'content-type': 'text/html; charset=utf-8', ...cacheHeaders({ cdn: { maxAge: 3600 } }) },
+})
+```
+
+`s-maxage`, or `public` with `max-age`, in `Cache-Control` works too.
+
+| Never stored | Why |
+| --- | --- |
+| No shared lifetime, or `private`, `no-store` or `no-cache` in `Cache-Control` or a CDN header | The page did not opt in, or refuses |
+| A status other than 200, 301, 308, 404 or 410 | The others depend on the visitor or the moment |
+| `Set-Cookie` | It belongs to one visitor |
+| `Vary` with anything but `Accept-Encoding`, or any `Content-Encoding` | The key covers no request header |
+| A body that ends in an error | It is not the whole page |
+
+HEAD and every other method, `Range` requests and requests with `Authorization` go straight to `render`.
+
+What the host must get right:
+
+- **`bypass` must catch every request whose page is for one visitor.** Only an answer of `false` lets a request use the cache; a
+  throw does not.
+- **`keyParts` must name everything else the page depends on** and that is not in the URL: tenant, language, calendar day. For a
+  page negotiated by a header, put the negotiated value here, leave that name out of the `Vary` of the rendered response, and
+  add it to a copy of the answer of `respond`, for the caches after this one.
+- **Every change must give a `version` that was never used before**, such as a counter or a random id. A page whose content
+  changed during its render is stored under the old version. A hash of the content brings that version back when the change is
+  undone, and a coarse timestamp gives two changes the same one, and then that page is served.
+- **`render` must see content at least as new as `version`.** The version is read first, so content that changes during a render
+  is stored under the old version. But if the render reads a replica that is behind the version, the old content is stored
+  under the new version, and stays for its whole lifetime.
+- **A page with a value made for one response must not opt in**, for example a CSP nonce or a CSRF token.
+- **No other shared cache may keep these pages in front of this one.** Visitors get the page's own headers, CDN header included,
+  so such a cache would store the page too, without the version and without asking `bypass`. Browsers do not know the version
+  either: `cacheHeaders` with only a `cdn` block makes them ask every time.
+
+When `match` fails the page is rendered, and when `put` fails the answer does not change. `onFailure` receives both, and also a
+throw of `bypass`, `version` or `keyParts`. The calls have no timeout.
+
+`background` receives the store write, so the visitor reads the page while it is still being rendered. Without it `respond`
+waits for the whole page and its write, which is right on every runtime but slower for the visitor who gets the miss. In both
+cases the copy is held in memory until the page is complete, so this is for pages and not for large downloads.
+
+Every miss renders: visitors who miss at the same time do not wait for one render. A hit answers with the whole page also when
+the visitor sent `If-None-Match`.
+
+### On Cloudflare
+
+- Entries belong to one data centre and are not replicated: each data centre renders its own copy. Tiered caching does not
+  apply.
+- `put` resolves whether or not the page was stored, for example when it is too large. `onFailure` cannot see that.
+- Cloudflare documents working cache operations for Workers on custom domains and for Pages functions, and none in the
+  dashboard editor and the Playground. It does not say so for `workers.dev` addresses: check before you rely on one.
+- Do not switch on [Workers Caching](https://developers.cloudflare.com/workers/cache/) for the same entrypoint. It answers
+  before the Worker runs, from the same headers, so it knows neither the version nor `bypass`.
+- Purging by tag does not reach these entries: the store sees only the lifetime. Change the version instead.
+
+### Other stores
+
+`createMemoryEdgeStore({ maxEntries, now })` from `@openprim/cache/edge/memory` keeps pages in one process, for tests and
+development. It bounds their number, not their size. For another provider implement `EdgeStore`:
+
+```ts
+interface EdgeStore {
+  match(key: Request): Promise<Response | undefined>
+  put(key: Request, response: Response): Promise<void>
+}
+```
+
+`put` gets a complete response whose `Cache-Control: s-maxage` says how long it may be kept. `match` must return its headers and
+body unchanged; added headers are ignored. An entry is served only for the exact key it was stored under, so a store that
+mixes up two keys causes a miss and not a wrong page.
