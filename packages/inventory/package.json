@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Stock across several locations: receipts, transfers, counts and cost of goods.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

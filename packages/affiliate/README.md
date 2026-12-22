@@ -1,6 +1,6 @@
 # Affiliate programs and reviewed payouts
 
-This package provides attribution, commission/accrual and fraud capabilities over Platform's ledger. The optional `@openprim/affiliate/payouts` entrypoint also supplies the shared reviewed outgoing-payout lifecycle. A seller account is a real monetary account, not a fabricated affiliate enrollment.
+This package provides attribution, commission/accrual and fraud capabilities over [`@openprim/ledger`](https://www.npmjs.com/package/@openprim/ledger). The optional `@openprim/affiliate/payouts` entrypoint also supplies the shared reviewed outgoing-payout lifecycle. A seller account is a real monetary account, not a fabricated affiliate enrollment.
 
 ## Membership, program links and visitor attribution
 
@@ -239,7 +239,7 @@ payment and refund proof; this operation is not permission to trust client-suppl
 ### Atomic reviewed payout linkage
 
 The payouts entrypoint also exposes `requestReviewedPayoutInTransaction` and
-`cancelReviewedPayoutInTransaction` for an actual caller-owned Platform transaction.
+`cancelReviewedPayoutInTransaction` for an actual caller-owned `@openprim/db` transaction.
 Use those when payout/reservation and seller linkage must commit together; a failed outer
 write rolls both back. The existing database-level request/cancel functions delegate to
 the same implementation. No provider submission takes place in these operations.

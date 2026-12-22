@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Digital access, vouchers and shipping. Connect your own carrier.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

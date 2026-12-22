@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Add custom fields and content blocks to any record, and filter records by field.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

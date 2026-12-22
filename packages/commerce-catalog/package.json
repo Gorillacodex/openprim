@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Products, variants, categories and prices in any currency.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

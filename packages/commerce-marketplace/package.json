@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Seller sign-up, listings, commission and payouts.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Holds stock during checkout so you don't sell the same item twice.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

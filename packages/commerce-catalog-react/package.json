@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "React hooks for product pages and lists.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

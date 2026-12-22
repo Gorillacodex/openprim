@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Translate your own records field by field, and see which translations are out of date.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

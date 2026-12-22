@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Send transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -1,0 +1,29 @@
+# @openprim/audit
+
+An append-only log of who did what.
+
+```sh
+npm install @openprim/audit @openprim/db drizzle-orm @electric-sql/pglite
+```
+
+```ts
+import { auditSchema, listAudit, logAudit } from '@openprim/audit'
+import { createPgliteClient } from '@openprim/db/postgres/pglite'
+
+const db = createPgliteClient({ schema: auditSchema })
+
+const result = await logAudit(db, {
+  actorId: 'user-1',
+  action: 'post.publish',
+  entityType: 'post',
+  entityId: 'post-7',
+  tenantId: 'acme',
+})
+if (!result.logged) console.error('audit write failed', result.error)
+
+const { items, nextCursor } = await listAudit(db, { tenant: 'acme', entityType: 'post' })
+```
+
+Create the tables from `auditSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
+
+`logAudit` returns `{ logged: false, error }` if the write fails, so you can decide what to do about it. Call it after your transaction commits. To save the entry in the same transaction as your change, insert into `auditLog` yourself.

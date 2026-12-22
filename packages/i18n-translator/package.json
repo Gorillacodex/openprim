@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Translates your content with AI and keeps track of what needs redoing.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -6,10 +6,10 @@ Browse the [module registry](docs/registry.json) for package names and capabilit
 
 ## Quickstart
 
-After the npm release, add a primitive to your project.
+Add a primitive to your project.
 
 ```sh
-npm install @openprim/i18n@0.1.0
+npm install @openprim/i18n
 ```
 
 ```ts

@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "One typed database client for Postgres and Cloudflare D1, built on Drizzle.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

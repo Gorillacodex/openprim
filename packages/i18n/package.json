@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Translations, plurals, number formats, right-to-left text and locale URLs.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "React hooks for a partner dashboard: links, earnings and payout requests.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

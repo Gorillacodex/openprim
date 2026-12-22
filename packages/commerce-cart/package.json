@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "A shopping cart saved to your database, for guests and signed-in customers.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

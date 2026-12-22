@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Keeps track of who's on which plan, until when, and what it includes.",
   "license": "Apache-2.0",
   "type": "module",
   "files": [

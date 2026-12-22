@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Define a form, validate it, block spam and store the submissions.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

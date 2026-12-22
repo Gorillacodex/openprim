@@ -5,6 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "One search across everything in your app. You plug in what it searches.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -2,10 +2,10 @@
 
 ## Install from npm
 
-After the release, install the primitives your application uses from the public npm registry. For example, add the localization package at version `0.1.0`.
+Install the primitives your application uses from the public npm registry. For example, add the localization package.
 
 ```sh
-npm install @openprim/i18n@0.1.0
+npm install @openprim/i18n
 ```
 
 ```ts
