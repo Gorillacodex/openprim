@@ -61,6 +61,57 @@ poll.stop() // when the view goes away
   browsers and Node fire a longer timer at once.
 - Without a `document` (server rendering, workers) the handle is inert: no timer and no run, not even for `refresh()`.
 
+## Budget of costly actions per request
+
+`@openprim/util/budget` caps how many costly actions (database connections, storage writes, mails, calls to
+other services) one request or job may make. `createBudget({ scope, limits })` takes the limits from the host,
+and each use is charged before its action, so a loop that grows with its input is refused at the limit
+instead of running up cost:
+
+```ts
+import { createBudget, isBudgetExceededError, type Budget } from '@openprim/util/budget'
+
+async function sendMail(budget: Budget<'mail'>, message: Message): Promise<void> {
+  budget.charge('mail')
+  await mailer.send(message)
+}
+
+export async function placeOrder(order: Order): Promise<Response> {
+  const budget = createBudget({ scope: 'POST /orders', limits: { database: 1, mail: 3 } })
+  try {
+    for (const message of messagesFor(order)) await sendMail(budget, message)
+    return new Response(null, { status: 204 })
+  } catch (error) {
+    if (!isBudgetExceededError(error)) throw error
+    console.error('budget exceeded', error.scope, error.resource, budget.snapshot())
+    return new Response(null, { status: 500 })
+  }
+}
+```
+
+- `charge(resource, amount = 1)` counts the use, or throws `BudgetExceededError` (`code` `BUDGET_EXCEEDED`, with
+  `resource`, `limit`, `used`, `requested` and `scope`) and counts nothing when the whole amount does not fit.
+  Charge a batch once with its size to refuse it before any of it starts.
+- `run(resource, action, amount?)` charges, then calls the action and returns its result. A refusal is thrown at
+  once, also for an async action, so `.catch()` on the result does not see it; `await` it inside `try`.
+- `used(resource)` and `remaining(resource)` read one count. `snapshot()` is a frozen plain object of the counts of
+  every resource, ready to log.
+- A failed action stays charged: its cost was incurred. Charge inside a retry loop, once per attempt.
+- A retried request gets a new budget and repeats the actions that were already done, so do not answer a refusal
+  with a status that invites a retry.
+- The resource names are the keys of `limits`, so a misspelt one does not compile. At run time an unknown
+  resource, or an amount that is not a positive safe integer (0 included), throws a `RangeError`. A limit is a
+  non-negative safe integer; 0 refuses every use.
+
+Create one budget per request or job and pass it to the helpers that spend it. Never create it at module scope:
+all requests would share one count that never resets, until every use is refused. The count is synchronous and in
+memory, so concurrent work in the request cannot pass the limit, but other processes do not see it, and only
+helpers that charge are capped.
+
+This is not `@openprim/metering`, which records each customer's usage in a database and applies their
+entitlements over time. A budget knows no customer, stores nothing and ends with its request. Use metering for
+what a customer may consume, and a budget for what one request may cost.
+
 ## Message templates
 
 `@openprim/util/template/text` exports `render(template, data)` for plain-text bodies and

@@ -31,6 +31,7 @@ export default defineConfig(
       'src/template/text.ts',
       'src/outbound-fetch.ts',
       'src/visible-poll.ts',
+      'src/budget.ts',
     ],
     neverBundle: ['parse5'],
   }),
