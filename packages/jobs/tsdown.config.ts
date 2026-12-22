@@ -11,6 +11,7 @@ export default defineConfig(
       'src/outbox.ts',
       'src/do-runner.ts',
       'src/retry.ts',
+      'src/wake.ts',
     ],
     neverBundle: [
       '@openprim/db',
