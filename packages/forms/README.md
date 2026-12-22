@@ -40,4 +40,4 @@ if (!result.ok) console.log(result.error) // one entry for each invalid field
 
 Create the tables from `formsSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-Suspicious submissions are saved with `spam: true`, and lists leave them out unless you ask for them. To add a captcha, pass a `ChallengeAdapter`. Check who's allowed to read submissions before you call the store.
+Suspicious submissions, like one sent sooner than `minFillMs` after you rendered the form, are saved with `spam: true`. Lists leave them out unless you ask for them. To add a captcha, pass a `ChallengeAdapter`. Check who's allowed to read submissions before you call the store.
