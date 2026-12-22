@@ -515,16 +515,16 @@ describe('ingestWebhook settlement path', () => {
 describe('ingestWebhook M5 claim floor', () => {
   it('a delivery during the first one, or after its failure, never reports success before the payment is recorded', async () => {
     const db = await createTestDb()
-    const state = { claimed: false, processed: false }
+    const state = { holder: null as string | null, processed: false }
     const dedupStore: DedupStore = {
-      claim: async () => {
+      claim: async (_eventId, token) => {
         if (state.processed) return 'processed'
-        if (state.claimed) return 'in_flight'
-        state.claimed = true
+        if (state.holder) return 'in_flight'
+        state.holder = token
         return 'won'
       },
       markProcessed: async () => { state.processed = true },
-      releaseClaim: async () => { state.claimed = false },
+      releaseClaim: async (_eventId, token) => { if (state.holder === token) state.holder = null },
     }
     const provider = makeProvider({
       provider: 'stripe',
@@ -543,6 +543,13 @@ describe('ingestWebhook M5 claim floor', () => {
       throw new Error('fulfilment unavailable')
     })
     expect([during?.status, during?.headers.get('Retry-After'), failed.status]).toEqual([503, '60', 500])
+    // One whose claim expired fails while another delivery holds the event: that claim stays.
+    await deliver(async () => {
+      state.holder = 'a later delivery'
+      throw new Error('too slow')
+    })
+    expect(state.holder).toBe('a later delivery')
+    state.holder = null
     expect((await deliver()).status).toBe(200)
     expect(state.processed).toBe(true)
     expect((await deliver(async () => { throw new Error('must not run again') })).status).toBe(200)

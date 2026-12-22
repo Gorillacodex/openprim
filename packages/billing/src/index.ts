@@ -116,9 +116,9 @@ export interface PaymentProvider {
  *
  * SQL recipe (host-owned table, billing-owned contract):
  * ```sql
- * INSERT INTO webhook_events (event_id, claimed_at)
- * VALUES ($1, now())
- * ON CONFLICT (event_id) DO UPDATE SET claimed_at = now()
+ * INSERT INTO webhook_events (event_id, claimed_at, claim_token)
+ * VALUES ($1, now(), $2)
+ * ON CONFLICT (event_id) DO UPDATE SET claimed_at = now(), claim_token = $2
  *   WHERE webhook_events.processed_at IS NULL
  *     AND (webhook_events.claimed_at IS NULL
  *          OR webhook_events.claimed_at < now() - INTERVAL '5 min')
@@ -128,8 +128,10 @@ export interface PaymentProvider {
  * `'in_flight'`. The difference matters: `'processed'` tells the provider to stop, while
  * `'in_flight'` makes it deliver again, because the other delivery may still fail.
  * `markProcessed` sets `processed_at` ONLY after all side-effects (module post + host
- * dispatch) succeed. `releaseClaim` sets `claimed_at = NULL WHERE processed_at IS NULL`,
- * so a delivery after a failure wins at once instead of waiting for the TTL.
+ * dispatch) succeed. `releaseClaim` sets `claimed_at = NULL WHERE claim_token = $2 AND
+ * processed_at IS NULL`, so a delivery after a failure wins at once instead of waiting for
+ * the TTL. The token is new for each delivery: one that outlived the TTL must not release
+ * the claim another delivery holds by then.
  *
  * TTL corollary (host contract): the winner's post + dispatch MUST complete well
  * within the claim reclaim TTL — a `dispatch` running longer than the window lets
@@ -140,9 +142,9 @@ export interface PaymentProvider {
 export type WebhookClaim = 'won' | 'processed' | 'in_flight'
 
 export interface DedupStore {
-  claim(eventId: string): Promise<WebhookClaim>
+  claim(eventId: string, claimToken: string): Promise<WebhookClaim>
   markProcessed(eventId: string): Promise<void>
-  releaseClaim?(eventId: string): Promise<void>
+  releaseClaim?(eventId: string, claimToken: string): Promise<void>
 }
 
 // ── IntentStore — M1/M2 durable charge-intent claim (host-implemented) ────────
@@ -509,9 +511,10 @@ export async function ingestWebhook<S extends Schema>(
     )
   }
 
+  const claimToken = crypto.randomUUID()
   let claim: WebhookClaim
   try {
-    claim = await dedupStore.claim(event.eventId)
+    claim = await dedupStore.claim(event.eventId, claimToken)
   } catch {
     // Claim runs BEFORE any non-idempotent effect — a throw here means no effect
     // ran, so 500 re-runs clean (same reasoning as the parseWebhook recovery path).
@@ -530,7 +533,7 @@ export async function ingestWebhook<S extends Schema>(
   // Best effort: without it the claim expires by itself.
   const release = async () => {
     try {
-      await dedupStore.releaseClaim?.(event.eventId)
+      await dedupStore.releaseClaim?.(event.eventId, claimToken)
     } catch {
       /* the next delivery waits for the TTL */
     }

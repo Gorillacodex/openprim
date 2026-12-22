@@ -103,7 +103,9 @@ describe('complete physical purchase composition', () => {
     const paidAt = (ms: number) => db.transaction(tx => recordPurchaseOutcome(tx, deps(), view.id,
       { kind: 'paid', evidence: { ...proof(view), settledAt: new Date(ms) } as OrderPaymentEvidence }))
     await expect(paidAt(second - 1000)).rejects.toMatchObject({ code: 'PURCHASE_CONFLICT' })
-    expect((await paidAt(second)).state).toBe('paid')
+    const paid = await paidAt(second)
+    expect(paid).toMatchObject({ state: 'paid', paidAt: session!.committedAt })
+    expect(await paidAt(second)).toEqual(paid)
   })
 
   it('keeps the same operation name distinct across actual buyers and supports caller transaction visibility', async () => {

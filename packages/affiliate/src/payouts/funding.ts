@@ -1,7 +1,6 @@
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, eq, isNull, type SQL } from 'drizzle-orm'
 import type { PostgresTransaction } from '@openprim/db'
 import { accountReservations, assertAccountPayoutReady, consumeAccountReservation, ledgerAccounts, reserveAccountFunds, restoreAccountFunds } from '@openprim/ledger/accounts'
-import { walletVesting } from '@openprim/ledger/vesting'
 import { PayoutError, payoutRequestKey } from '@openprim/billing/payouts'
 import { affiliateEnrollmentsTable, affiliatePayoutsTable } from '../schema.js'
 import { debitPayoutInTx, payoutFundsChanged, restorePayoutDebitInTx, verifyPayoutReadyForSettlement } from '../payout.js'
@@ -102,11 +101,4 @@ export async function restoreFunding<S extends ReviewedPayoutsDbSchema>(tx: Post
     return
   }
   await restorePayoutDebitInTx(tx, funding.ownerId, row.payout.id, row.payout.amountAgorot)
-  // Preserve the reviewed legacy principal/debt normalization; account normalization lives in ledger/accounts.
-  one(await tx.update(walletVesting).set({
-    maturedMinor: sql`greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0)`,
-    carriedDebtMinor: sql`greatest(${walletVesting.carriedDebtMinor} - ${walletVesting.maturedMinor}, 0)`,
-    withdrawableMinor: sql`least(${walletVesting.withdrawableMinor}, greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0))`,
-    updatedAt: new Date(),
-  }).where(eq(walletVesting.ownerId, funding.ownerId)).returning({ ownerId: walletVesting.ownerId }))
 }

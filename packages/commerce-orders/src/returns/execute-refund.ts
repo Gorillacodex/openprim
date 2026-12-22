@@ -128,6 +128,9 @@ export type ClaimedRefundIntent = {
   thisRefund: bigint
   /** Set when this request was already refunded, so the provider must not be called again. */
   providerRef?: string
+  /** The key the provider's result carried, which the caller may have booked the refund under. */
+  resultKey?: string | null
+  claimedAt: Date
 }
 
 type RefundClaimRequest = {
@@ -174,7 +177,10 @@ async function findRepeatedRefund<S extends OrdersSchema>(
     : sameCoverage(intent.lines, request.covered)))
 }
 
-/** A vendor may give back only what the buyer paid for that vendor's lines, across all refunds of the order. */
+/**
+ * A vendor may give back only what the buyer paid for that vendor's lines, across all refunds of the order. The vendor of a
+ * whole order may refund all of it, shipping included.
+ */
 async function assertWithinVendorLines<S extends OrdersSchema>(
   tx: PostgresTransaction<S>,
   orderId: string,
@@ -189,16 +195,23 @@ async function assertWithinVendorLines<S extends OrdersSchema>(
 
   const earlier = await tx.select({ amount: refundIntent.amount, lines: refundIntent.lines }).from(refundIntent)
     .where(and(eq(refundIntent.orderId, orderId), inArray(refundIntent.status, ['pending', 'executed'])))
+  // Order-level tax and discount are shared out by line value, rounded up to a whole minor unit.
+  const share = (value: bigint) => money.subtotal === 0n ? 0n : (value * money.goods + money.subtotal - 1n) / money.subtotal
+  // A refund without line amounts may have covered any line, so all of it counts.
+  const refunded = (lineIds: string[]) => earlier.reduce((sum, intent) => sum + (intent.lines === null ? intent.amount
+    : lineIds.reduce((part, lineId) => part + BigInt(intent.lines?.[lineId] ?? '0'), 0n)), 0n)
+  const assertCovered = (value: bigint, lineIds: string[], requested: bigint) => {
+    const [paid, prior] = [share(value), refunded(lineIds)]
+    if (prior + requested > paid) throw new RefundExceedsPaidError({ orderId, requested, alreadyRefunded: prior, paid })
+  }
+  // Checked for all lines together too, because every single share is rounded up.
+  const own = lines.filter((line) => line.vendorId === vendorId)
+  assertCovered(own.reduce((sum, line) => sum + line.lineTotal, 0n), own.map((line) => line.id),
+    Object.values(covered).reduce((sum, amount) => sum + BigInt(amount), 0n))
   for (const [lineId, amount] of Object.entries(covered)) {
     const line = lines.find((candidate) => candidate.id === lineId)
     if (!line) throw new OrderNotFoundError(orderId)
-    // Order-level tax and discount are shared out by line value, rounded up to a whole minor unit.
-    const paid = money.subtotal === 0n ? 0n : (line.lineTotal * money.goods + money.subtotal - 1n) / money.subtotal
-    // A refund without line amounts may have covered this line, so all of it counts.
-    const prior = earlier.reduce((sum, intent) => sum + (intent.lines === null ? intent.amount : BigInt(intent.lines[lineId] ?? '0')), 0n)
-    if (prior + BigInt(amount) > paid) {
-      throw new RefundExceedsPaidError({ orderId, requested: BigInt(amount), alreadyRefunded: prior, paid })
-    }
+    assertCovered(line.lineTotal, [lineId], BigInt(amount))
   }
 }
 
@@ -233,7 +246,9 @@ export async function claimRefundIntentInTx<S extends OrdersSchema>(
         refundKey: repeated.refundKey,
         chargeRef: String(chargeRef),
         thisRefund,
-        ...(repeated.status === 'executed' && repeated.providerRef !== null ? { providerRef: repeated.providerRef } : {}),
+        claimedAt: repeated.createdAt,
+        ...(repeated.status === 'executed' && repeated.providerRef !== null
+          ? { providerRef: repeated.providerRef, resultKey: repeated.resultKey } : {}),
       }
     }
   }
@@ -294,6 +309,7 @@ export async function claimRefundIntentInTx<S extends OrdersSchema>(
     refundKey,
     chargeRef: String(chargeRef),
     thisRefund,
+    claimedAt: now,
   }
 }
 
@@ -302,11 +318,12 @@ export async function settleRefundIntentInTx<S extends OrdersSchema>(
   intentId: string,
   orderId: string,
   providerRef: string,
+  resultKey: string | null = null,
 ): Promise<boolean> {
   const now = new Date()
   const [settled] = await tx
     .update(refundIntent)
-    .set({ status: 'executed', providerRef, updatedAt: now })
+    .set({ status: 'executed', providerRef, resultKey, updatedAt: now })
     .where(and(eq(refundIntent.id, intentId), eq(refundIntent.status, 'pending')))
     .returning({ id: refundIntent.id })
 
@@ -321,14 +338,22 @@ export async function settleRefundIntentInTx<S extends OrdersSchema>(
 /** @openprim/billing's RefundFailedError: the provider refused for good. Timeouts and unknown answers never carry this code. */
 const refusedForGood = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === 'REFUND_FAILED'
 
-/** Asks the provider. A refund it refused for good stops counting against what may still be refunded. */
+/** Stripe keeps an idempotency key for at least 24 hours. After that, sending again could refund twice. */
+const RESEND_WINDOW_MS = 23 * 60 * 60 * 1000
+
+/**
+ * Asks the provider: sends a recent refund, and only looks up an older one. A refund it refused for good stops counting
+ * against what may still be refunded.
+ */
 export async function callRefundPort(
   db: TransactionalDatabase<OrdersSchema>,
-  refund: RefundPort,
+  ports: { refund: RefundPort; lookup?: RefundPort | undefined },
   request: Parameters<RefundPort>[0],
+  claimedAt: Date,
 ): Promise<RefundResult> {
   try {
-    return await refund(request)
+    if (Date.now() - claimedAt.getTime() < RESEND_WINDOW_MS) return await ports.refund(request)
+    return ports.lookup ? await ports.lookup(request) : { kind: 'pending' }
   } catch (error) {
     if (refusedForGood(error)) {
       await db.update(refundIntent).set({ status: 'failed', updatedAt: new Date() })
@@ -341,6 +366,9 @@ export async function callRefundPort(
 /**
  * Refunds order lines through the provider. Pass `operationId`, one per refund the user asked for, so that repeating the call
  * returns the first result. Without it, only a repeat made while the first outcome is unknown is recognised.
+ *
+ * An unknown outcome from almost a day ago or more is not sent again. Pass `lookup`, which must only read the refund at the
+ * provider, to settle it then; without it the result stays `pending`.
  */
 export async function executeRefund(
   db: TransactionalDatabase<OrdersSchema>,
@@ -348,7 +376,7 @@ export async function executeRefund(
   lines: RefundLine[],
   refund: RefundPort,
   actor: Actor,
-  options: { operationId?: string } = {},
+  options: { operationId?: string; lookup?: RefundPort } = {},
 ): Promise<RefundResult> {
   assertUuid(orderId, 'orderId')
   const { operationId } = options
@@ -403,7 +431,7 @@ export async function executeRefund(
   if (claimed.providerRef !== undefined) {
     return {
       kind: 'refunded',
-      refundKey: claimed.refundKey,
+      refundKey: claimed.resultKey ?? claimed.refundKey,
       chargeKey: claimed.chargeRef,
       providerRef: claimed.providerRef,
       amount: Number(thisRefund),
@@ -411,16 +439,16 @@ export async function executeRefund(
     }
   }
 
-  const res = await callRefundPort(db, refund, {
+  const res = await callRefundPort(db, { refund, lookup: options.lookup }, {
     refundKey: claimed.refundKey,
     chargeKey: claimed.chargeRef,
     refundId: claimed.intentId,
     amount: Number(thisRefund),
-  })
+  }, claimed.claimedAt)
 
   if (res.kind === 'refunded') {
     await db.transaction((tx) =>
-      settleRefundIntentInTx(tx, claimed.intentId, orderId, res.providerRef),
+      settleRefundIntentInTx(tx, claimed.intentId, orderId, res.providerRef, res.refundKey),
     )
   }
 

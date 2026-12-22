@@ -74,6 +74,7 @@ export {
   settlePayout,
   sweepStuckPayouts,
   resolveStuckPayout,
+  cancelPayout,
   PayoutLedgerMismatchError,
   isPayoutLedgerMismatchError,
   type PayoutDestination,

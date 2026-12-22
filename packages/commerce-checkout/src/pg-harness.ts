@@ -139,6 +139,7 @@ export async function pushWebhookEventsTable(pool: pg.Pool): Promise<void> {
     CREATE TABLE IF NOT EXISTS webhook_events (
       event_id text PRIMARY KEY,
       claimed_at timestamptz,
+      claim_token text,
       processed_at timestamptz
     )
   `)

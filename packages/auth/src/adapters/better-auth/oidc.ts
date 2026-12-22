@@ -1,7 +1,7 @@
 import { oauthProvider, oauthProviderOpenIdConfigMetadata, oauthProviderAuthServerMetadata, type OAuthOptions } from '@better-auth/oauth-provider'
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { makeSignature } from 'better-auth/crypto'
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import {
   createBetterAuthRuntimeWithContributions,
   type BetterAuthEngineConfig,
@@ -100,11 +100,9 @@ export function createBetterAuthOidcRuntime<S extends typeof betterAuthOidcSchem
   const runtime = createBetterAuthRuntimeWithContributions(config, {
     schema: betterAuthOidcSchema,
     async revokeUserTokens(userId) {
-      const revoked = new Date()
-      await config.db.update(oauthRefreshToken).set({ revoked })
-        .where(and(eq(oauthRefreshToken.userId, userId), isNull(oauthRefreshToken.revoked)))
-      await config.db.update(oauthAccessToken).set({ revoked })
-        .where(and(eq(oauthAccessToken.userId, userId), isNull(oauthAccessToken.revoked)))
+      // Deleted rather than marked: the provider answers the use of a revoked token by ending the user's newer ones, too.
+      await config.db.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId))
+      await config.db.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId))
     },
     create(options) {
       const auth = providerAuth(options, config.provider)

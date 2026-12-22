@@ -369,6 +369,31 @@ describe('executeRefund', () => {
     expect(row?.status).toBe('refunded')
   })
 
+  it('a repeated refund returns the key the provider gave the first time', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const port: RefundPort = async (req) => ({
+      kind: 'refunded', refundKey: `refund:${req.chargeKey}:re_1`, chargeKey: req.chargeKey, providerRef: 're_1', amount: req.amount, currency: 'USD',
+    })
+    const refund = () => executeRefund(db, created.id, [refundLine(created.lines[0]!.id, 40n)], port, ADMIN, { operationId: 'op' })
+    expect(await refund()).toEqual(await refund())
+  })
+
+  it('many small lines of a vendor cannot round up to more than their share', async () => {
+    const db = await freshDb()
+    const base = multiVendorOrder()
+    const line = (vendorId: string, lineTotal: bigint) => ({ ...base.lines[0]!, vendorId, qty: 1, unitPrice: lineTotal, lineTotal })
+    const created = await paidOrder(db, {
+      ...base, subtotal: 20n, tax: 0n, discount: 10n, total: 10n,
+      lines: [...Array.from({ length: 10 }, () => line(VENDOR_A, 1n)), line(VENDOR_B, 10n)],
+      splits: [{ vendorId: VENDOR_A, amount: 5n, funder: 'vendor' }, { vendorId: VENDOR_B, amount: 5n, funder: 'vendor' }],
+    })
+    const own = created.lines.filter((l) => l.vendorId === VENDOR_A).map((l) => refundLine(l.id, 1n))
+    const refund = (count: number) => executeRefund(db, created.id, own.slice(0, count), refundedPort(), { vendorId: VENDOR_A })
+    await expect(refund(6)).rejects.toSatisfy(isRefundExceedsPaidError)
+    await expect(refund(5)).resolves.toMatchObject({ kind: 'refunded' })
+  })
+
   it('a vendor share follows the order discount, and leaves shipping out', async () => {
     const db = await freshDb()
     const base = multiVendorOrder()

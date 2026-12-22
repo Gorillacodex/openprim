@@ -22,10 +22,11 @@ export type RefundSweepResult = {
   next: string | null
 }
 
+/** Settles refunds with an unknown outcome. `lookup` reads those that are too old to send again; without it they stay pending. */
 export async function reconcileStuckRefunds(
   db: TransactionalDatabase<OrdersSchema>,
   refund: RefundPort,
-  opts?: { olderThan?: Date; limit?: number; after?: string | null },
+  opts?: { olderThan?: Date; limit?: number; after?: string | null; lookup?: RefundPort },
 ): Promise<RefundSweepResult> {
   const limit = opts?.limit ?? DEFAULT_LIMIT
 
@@ -78,12 +79,12 @@ export async function reconcileStuckRefunds(
         continue
       }
 
-      const res = await callRefundPort(db, refund, {
+      const res = await callRefundPort(db, { refund, lookup: opts?.lookup }, {
         refundKey: intent.refundKey,
         chargeKey: orderRow.chargeRef,
         refundId: intent.id,
         amount: Number(intent.amount),
-      })
+      }, intent.createdAt)
 
       if (res.kind === 'pending') {
         stillPending++
@@ -91,7 +92,7 @@ export async function reconcileStuckRefunds(
       }
 
       const didSettle = await db.transaction((tx) =>
-        settleRefundIntentInTx(tx, intent.id, intent.orderId, res.providerRef),
+        settleRefundIntentInTx(tx, intent.id, intent.orderId, res.providerRef, res.refundKey),
       )
 
       if (didSettle) {

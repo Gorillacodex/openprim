@@ -277,6 +277,27 @@ describe('reconcileStuckRefunds', () => {
     expect(done.kind).toBe('refunded')
   })
 
+  it('never sends a refund again after a day, but settles it from a lookup', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const lines = [refundLine(created.lines[0]!.id, 40n)]
+    let sent = 0
+    const send: RefundPort = async () => { sent += 1; throw new Error('timeout') }
+    await expect(executeRefund(db, created.id, lines, send, ADMIN)).rejects.toThrow('timeout')
+    await db.update(refundIntent).set({ createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) })
+
+    expect(await executeRefund(db, created.id, lines, send, ADMIN)).toEqual({ kind: 'pending' })
+    expect(await reconcileStuckRefunds(db, send)).toMatchObject({ scanned: 1, stillPending: 1, failures: [] })
+    expect(sent).toBe(1)
+
+    const lookup: RefundPort = async (req) => ({
+      kind: 'refunded', refundKey: 'refund:by-provider', chargeKey: req.chargeKey, providerRef: 're_found', amount: req.amount, currency: 'USD',
+    })
+    expect(await reconcileStuckRefunds(db, send, { lookup })).toMatchObject({ settled: 1 })
+    expect(sent).toBe(1)
+    expect(await db.select().from(refundIntent)).toMatchObject([{ status: 'executed', providerRef: 're_found', resultKey: 'refund:by-provider' }])
+  })
+
   it('works through a backlog although every refund in it stays pending', async () => {
     const db = await freshDb()
     const created = await paidOrder(db)

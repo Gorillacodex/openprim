@@ -95,6 +95,16 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })
     expect(rail.submitPayout).toHaveBeenCalledTimes(1)
   })
+  it('is not held up by the refund of a commission that has not matured', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const sourceId = crypto.randomUUID(), matureAt = new Date(Date.now() + 86_400_000)
+    await db.transaction(async tx => {
+      await accrueCommission(tx, { userId: ownerId, amountMinor: 700n, entryType: 'affiliate_commission', sourceType: 'purchase', sourceId, matureAt })
+      await accrueCommission(tx, { userId: ownerId, amountMinor: -700n, entryType: 'refund_clawback', sourceType: 'purchase', sourceId: `clawback:${sourceId}`, matureAt })
+    })
+    expect((await sendReviewedPayout(db, provider(), { payoutId: req.payoutId, approval })).state).toBe('submitted')
+  })
+
   it('leaves a payout the provider cannot make unsent, so that it can be cancelled', async () => {
     const req = input(); await requestReviewedPayout(db, req)
     const rail = { ...provider(), checkPayout: () => { throw new PayoutError('PAYOUT_UNSUPPORTED_CURRENCY') } }

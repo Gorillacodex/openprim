@@ -89,6 +89,8 @@ export const refundIntent = pgTable(
     /** The amount per order line, in minor units. Null for a refund claimed without lines or before this column existed. */
     lines: jsonb('lines').$type<Record<string, string>>(),
     operationId: text('operation_id'),
+    /** The refund key of the provider's result; it can differ from the key that was sent. */
+    resultKey: text('result_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -26,6 +26,13 @@ their documented PostgreSQL transaction.
 that is HttpOnly, Secure and SameSite=Lax and lasts five minutes. In the callback, pass the cookie to
 `finishAuthorization(callbackUrl, cookie)` and delete it. This refuses a callback that another browser started.
 
+## What a password reset ends
+
+With Better Auth, resetting or changing a password ends every session of the user and, with the OIDC provider, every token
+of connected clients. The browser that changed the password gets a new session. JWTs from the token endpoint stay valid
+until they expire, up to 30 days, for services that only check their signature. Where that matters, call the session
+endpoint instead.
+
 ## API keys
 
 `revokeApiKey(db, { id, owner })` ends one key, `revokeApiKeysForOwner(db, owner)` all of an account. The custom engine does

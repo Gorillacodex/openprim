@@ -4,6 +4,7 @@ import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { parseSetCookieHeader } from 'better-auth/cookies'
 import { makeSignature } from 'better-auth/crypto'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { createAuthMiddleware } from 'better-auth/api'
 import { jwt } from 'better-auth/plugins'
 import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { EngineMismatchError, type AuthEngine, type Principal, type SignInResult } from './index.js'
@@ -125,13 +126,13 @@ function readSessionCookieValue(setCookieHeader: string | null, sessionCookieNam
 type RuntimeAuth = {
   handler(request: Request): Promise<Response>
   api: Pick<ReturnType<typeof betterAuth>['api'], 'signInEmail' | 'getSession' | 'signUpEmail' | 'signOut'>
-  $context: Promise<{ secret: string }>
+  $context: Promise<{ secret: string; internalAdapter: { deleteUserSessions(userId: string): Promise<void> } }>
 }
 
 type RuntimeContribution = {
   schema: Record<string, unknown>
   create: (options: BetterAuthOptions) => RuntimeAuth
-  /** Ends what outlives the user's sessions, after a password reset. */
+  /** Ends what outlives the user's sessions, after the password was reset or changed. */
   revokeUserTokens: (userId: string) => Promise<void>
 }
 
@@ -155,7 +156,7 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
   const sessionCookieName = `${secureCookiePrefix}${cookiePrefix}.session_token`
   const github = config.github
 
-  const auth = (contribution?.create ?? betterAuth)({
+  const auth: RuntimeAuth = (contribution?.create ?? betterAuth)({
     database: drizzleAdapter(config.db, {
       provider: 'pg',
       schema: {
@@ -172,10 +173,12 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
+      // Better Auth ends the sessions only after this hook, so an error in it would leave them open. They go first here.
       revokeSessionsOnPasswordReset: true,
-      ...(contribution
-        ? { onPasswordReset: async ({ user }: { user: { id: string } }) => contribution.revokeUserTokens(user.id) }
-        : {}),
+      onPasswordReset: async ({ user }: { user: { id: string } }) => {
+        await (await auth.$context).internalAdapter.deleteUserSessions(user.id)
+        await contribution?.revokeUserTokens(user.id)
+      },
       ...(config.sendResetPassword
         ? {
             sendResetPassword: async ({ user, url, token }: {
@@ -217,6 +220,16 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
           },
         }
       : {}),
+    hooks: {
+      // Whoever changes a password expects everybody else to be signed out. Better Auth leaves that to the client.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/change-password') return { context: { body: { ...ctx.body, revokeOtherSessions: true } } }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const userId = ctx.path === '/change-password' ? ctx.context.newSession?.user.id : undefined
+        if (userId) await contribution?.revokeUserTokens(userId)
+      }),
+    },
     session: {
       strategy: 'jwt' as const,
       maxAge: 30 * 24 * 60 * 60,
