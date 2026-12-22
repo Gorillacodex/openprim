@@ -24,8 +24,4 @@ export function ProductFields(props: {
 }
 ```
 
-`FieldGroupEditor` lets people define the fields. `BlockDocumentEditor` edits content blocks. [`@openprim/fields`](https://www.npmjs.com/package/@openprim/fields) stores the values.
-
-## Limits
-
-Editors check input to help the person typing. Validate and authorize again on the server.
+`FieldGroupEditor` lets people define the fields, and `BlockDocumentEditor` edits content blocks. [`@openprim/fields`](https://www.npmjs.com/package/@openprim/fields) stores the values. Check them again on your server before you save.

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/cache",
   "version": "0.2.0",
-  "description": "A typed key-value cache over memory, Redis or Cloudflare KV.",
+  "description": "A typed cache for memory, Redis or Cloudflare KV.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

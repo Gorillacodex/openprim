@@ -1,6 +1,6 @@
 # @openprim/realtime-react
 
-React provider and hooks for live events and presence.
+React hooks for live events and who's online.
 
 ```sh
 npm install @openprim/realtime-react @openprim/realtime react
@@ -27,9 +27,4 @@ function Status() {
 }
 ```
 
-All hooks under one provider share one connection. It opens with the first hook and closes after the last.
-
-## Limits
-
-- Your server decides who is online and sends the list in a `presence` event.
-- The server helpers in [`@openprim/realtime`](https://www.npmjs.com/package/@openprim/realtime) run on Cloudflare Workers.
+All the hooks under one provider share a connection. It opens with the first hook and closes after the last one. To show who's online, send the list from your server in a `presence` event. The server helpers in [`@openprim/realtime`](https://www.npmjs.com/package/@openprim/realtime) run on Cloudflare Workers.

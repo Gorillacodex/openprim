@@ -65,4 +65,4 @@
 "@openprim/util": patch
 ---
 
-Add a one-line description to the package, so npm shows what it does.
+Add a description, so you can see what the package does on npm.

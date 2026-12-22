@@ -1,7 +1,7 @@
 {
   "name": "@openprim/commerce-inventory",
   "version": "0.1.2",
-  "description": "Holds stock for a checkout so the same unit is not sold twice.",
+  "description": "Holds stock during checkout so you don't sell the same item twice.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/billing",
   "version": "0.1.2",
-  "description": "Charges, refunds and payment webhooks for Stripe, PayPal and Morning.",
+  "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

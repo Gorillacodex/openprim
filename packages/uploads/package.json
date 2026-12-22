@@ -1,7 +1,7 @@
 {
   "name": "@openprim/uploads",
   "version": "0.1.2",
-  "description": "Checks files by their real bytes and size, and stores them in Cloudflare R2 or Postgres.",
+  "description": "Checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,6 +1,6 @@
 # @openprim/content-react
 
-React editor form with autosave, content hooks and a consent banner.
+A content editor for React with autosave, plus a consent banner.
 
 ```sh
 npm install @openprim/content-react react react-dom
@@ -22,9 +22,6 @@ export function Posts({ client }: { client: ContentClient }) {
 }
 ```
 
-`useAutosave` saves an entry while someone types. `useConsent` reads the visitor's choice, so you can load analytics only after they agree.
+`useAutosave` saves an entry while someone types. `useConsent` tells you what the visitor chose, so you can load analytics once they agree.
 
-## Limits
-
-- You write the `ContentClient`. Its routes must check permissions and sanitize HTML on the server.
-- The consent banner records a choice. Blocking the scripts is up to you.
+You'll write the `ContentClient`. Check permissions and sanitize the HTML in the routes it calls.

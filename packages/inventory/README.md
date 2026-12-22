@@ -1,6 +1,6 @@
 # @openprim/inventory
 
-Stock accounting by location: receipts, issues, transfers, counts and cost of goods.
+Stock across several locations: receipts, transfers, counts and cost of goods.
 
 ```sh
 npm install @openprim/inventory @openprim/db drizzle-orm @electric-sql/pglite
@@ -26,10 +26,6 @@ await postIssue(db, { ...stock, qty: 3, method: 'weighted_average', occurredAt: 
 const { qty } = await getOnHand(db, { tenantId, itemId }) // '7'
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients. `transferStock`, `recordCount`, `getValuation` and `getCogs` cover transfers, counts, stock value and cost of goods.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- An item is valued by weighted average or FIFO, chosen when you create it.
-- This is stock accounting. To hold units during a checkout, use [`@openprim/commerce-inventory`](https://www.npmjs.com/package/@openprim/commerce-inventory).
-- Take `tenantId` from the session. The functions trust it.
+`transferStock`, `recordCount`, `getValuation` and `getCogs` handle transfers, counts, stock value and cost of goods. Pick weighted average or FIFO when you create an item, and read `tenantId` from the session. To hold items during checkout, use [`@openprim/commerce-inventory`](https://www.npmjs.com/package/@openprim/commerce-inventory).

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/content",
   "version": "0.2.1",
-  "description": "Posts and pages with drafts, scheduling, revisions, taxonomy and feeds.",
+  "description": "Posts and pages with drafts, scheduling, revision history and feeds.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

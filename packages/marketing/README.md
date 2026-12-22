@@ -1,6 +1,6 @@
 # @openprim/marketing
 
-Contact lists and campaigns, with consent and unsubscribe checks before sending.
+Contact lists and campaigns that check consent and unsubscribes before anything is sent.
 
 ```sh
 npm install @openprim/marketing
@@ -32,10 +32,6 @@ const result = await executeCompliantSend(
 // result.sent is ['ada@example.com']; result.refused says that Bob has not confirmed.
 ```
 
-`@openprim/marketing/brevo` sends through Brevo. `@openprim/marketing/self-managed` sends through your own mail setup and lists.
+`@openprim/marketing/brevo` sends through Brevo, and `@openprim/marketing/self-managed` sends through your own mail setup and lists. Check `adapter.supports` to see if an adapter does segments, scheduling or automation.
 
-## Limits
-
-- It checks what you declare. It does not look at your DNS records, and it is not legal advice.
-- You store contacts, consent and the list of people who unsubscribed.
-- Not every adapter has segments, scheduling and automation. Read `adapter.supports`.
+Keep contacts, consent and unsubscribes in your own database. Set up SPF, DKIM and DMARC for your domain, then declare them in `legal`.

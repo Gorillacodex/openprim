@@ -1,6 +1,6 @@
 # @openprim/menus-react
 
-A React menu editor and menu hooks.
+A menu editor for React.
 
 ```sh
 npm install @openprim/menus-react react react-dom
@@ -21,8 +21,4 @@ export function MenuPage({ client }: { client: MenuClient }) {
 }
 ```
 
-`useMenus` and `useMenuTree` give you the data if you want to build your own screen. [`@openprim/menus`](https://www.npmjs.com/package/@openprim/menus) stores the menus.
-
-## Limits
-
-You write the `MenuClient`. Its routes must check who may edit menus.
+To build your own screen, use `useMenus` and `useMenuTree`. [`@openprim/menus`](https://www.npmjs.com/package/@openprim/menus) stores the menus. You'll write the `MenuClient`, and the routes it calls should check who can edit menus.

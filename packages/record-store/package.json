@@ -1,7 +1,7 @@
 {
   "name": "@openprim/record-store",
   "version": "0.1.2",
-  "description": "Append records and page through them, in memory, in Postgres or in D1.",
+  "description": "Append-only records you can page through, in memory, Postgres or D1.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

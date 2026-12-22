@@ -1,6 +1,6 @@
 # @openprim/record-store
 
-Append records and page through them, in memory, in Postgres or in D1.
+Append-only records you can page through, in memory, Postgres or D1.
 
 ```sh
 npm install @openprim/record-store
@@ -24,7 +24,4 @@ The same interface works over a database:
 | `@openprim/record-store/querier` | `makeQuerierRecordStore(db)` for PostgreSQL (peer: `drizzle-orm`) |
 | `@openprim/record-store/d1` | `makeD1RecordStore(d1, table)` for Cloudflare D1 |
 
-## Limits
-
-- It appends and lists. There is no update, delete or filter.
-- Records go through JSON, so a `Date` comes back as text.
+Records are saved as JSON, so store dates as text.

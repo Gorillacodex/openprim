@@ -1,6 +1,6 @@
 # @openprim/helpdesk
 
-Messages, status history, attachments and response deadlines for support cases you define.
+Support conversations with status history, attachments and response deadlines.
 
 ```sh
 npm install @openprim/helpdesk @openprim/db drizzle-orm @electric-sql/pglite
@@ -23,10 +23,6 @@ if (isValidTransition(flow, 'open', 'waiting')) {
 const dueAt = computeDue({ scopeKey: 'default', target: 'first-reply', dueMinutes: 240 }, new Date())
 ```
 
-Create the tables with your migration tool from the exported `helpdeskSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `helpdeskSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- There is no ticket table and no inbox. You own the ticket; this package stores what hangs off it.
-- `appendTransition` records a change. It does not check it or update your ticket.
-- No function checks who is asking. Do that before you call it.
+Keep the ticket in your own table, and update its status there when you call `appendTransition`. Check who's asking before you call any of these functions.

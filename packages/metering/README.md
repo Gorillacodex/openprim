@@ -1,6 +1,6 @@
 # @openprim/metering
 
-Reserves, commits and releases usage against included units and hard limits.
+Count usage against what each plan includes, and stop it at the limit.
 
 ```sh
 npm install @openprim/metering @openprim/db drizzle-orm @electric-sql/pglite
@@ -36,10 +36,6 @@ const reservation = await metering.reserve({
 await metering.commit(reservation.id, 42n)
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- You write the `PolicyStore`.
-- A reservation counts against the limit until you commit it, release it, or call `expireStale` from a scheduled job.
-- It counts usage. It does not charge for it.
+You'll write the `PolicyStore`, which looks up the customer's plan. A reservation counts toward the limit until you commit or release it. Call `expireStale` from a scheduled job to clear old ones.

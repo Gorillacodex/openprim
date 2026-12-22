@@ -1,6 +1,6 @@
 # @openprim/audit
 
-An append-only record of who did what to which item.
+An append-only log of who did what.
 
 ```sh
 npm install @openprim/audit @openprim/db drizzle-orm @electric-sql/pglite
@@ -24,10 +24,6 @@ if (!result.logged) console.error('audit write failed', result.error)
 const { items, nextCursor } = await listAudit(db, { tenant: 'acme', entityType: 'post' })
 ```
 
-Create the tables with your migration tool from the exported `auditSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `auditSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- `logAudit` never throws. It returns `{ logged: false, error }`, so check the result if a missing record matters.
-- Call it after your transaction commits. To commit the record together with your own change, insert into the exported `auditLog` table inside that transaction instead.
-- The package only adds and reads records. It does not stop other code with database access from changing them.
+`logAudit` returns `{ logged: false, error }` if the write fails, so you can decide what to do about it. Call it after your transaction commits. To save the entry in the same transaction as your change, insert into `auditLog` yourself.

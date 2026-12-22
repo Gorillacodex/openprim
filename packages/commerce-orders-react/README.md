@@ -31,8 +31,4 @@ function OrderList() {
 }
 ```
 
-`useOrder(id)` reads one order. The hooks render nothing themselves.
-
-## Limits
-
-You write the `OrdersClient` and the routes behind it. Each route must take the buyer from the session, never from the request.
+`useOrder(id)` loads one order. You'll write the `OrdersClient` and the routes it calls. Read the buyer from the session in those routes.

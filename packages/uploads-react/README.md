@@ -1,6 +1,6 @@
 # @openprim/uploads-react
 
-React hooks for uploading, plus a media library component.
+Upload hooks and a media library for React.
 
 ```sh
 npm install @openprim/uploads-react react react-dom
@@ -32,9 +32,4 @@ export function Avatar({ client, onPick }: { client: MediaClient; onPick: (url: 
 }
 ```
 
-You write the `MediaClient`: `upload`, `list` and `remove` call routes on your server.
-
-## Limits
-
-- Check the file's size and type on the server, for example with [`@openprim/uploads`](https://www.npmjs.com/package/@openprim/uploads).
-- `useUpload` handles one file at a time.
+You'll write the `MediaClient`, where `upload`, `list` and `remove` call routes on your server. Check the file's size and type there, for example with [`@openprim/uploads`](https://www.npmjs.com/package/@openprim/uploads). `useUpload` sends one file at a time.

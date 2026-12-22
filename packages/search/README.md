@@ -1,6 +1,6 @@
 # @openprim/search
 
-Runs one cleaned-up query across the search providers you write, and groups the results.
+One search across everything in your app. You plug in what it searches.
 
 ```sh
 npm install @openprim/search
@@ -23,10 +23,4 @@ const { groups, nextCursor } = await searchEntities(
 )
 ```
 
-[`@openprim/content`](https://www.npmjs.com/package/@openprim/content) has a provider for posts and pages.
-
-## Limits
-
-- It has no index of its own. You write a provider for each kind of record.
-- The query reaches your provider in the form PostgreSQL's `to_tsquery` reads. Pass it as a bound parameter.
-- Paging works when one kind of record is searched. With several, you get the first page of each.
+Write a provider for each kind of record you want to search. [`@openprim/content`](https://www.npmjs.com/package/@openprim/content) has one for posts and pages. The query comes in the format that Postgres's `to_tsquery` reads, so pass it as a bound parameter. To page through results, search one kind at a time.

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/ui-tokens",
   "version": "0.1.0",
-  "description": "Design tokens and a theme engine for color, spacing, radius and type.",
+  "description": "Colors, corners, shadows and type for your whole app, as CSS variables.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

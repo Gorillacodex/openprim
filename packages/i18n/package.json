@@ -1,7 +1,7 @@
 {
   "name": "@openprim/i18n",
   "version": "0.2.1",
-  "description": "Translated messages, plurals, number formats, right-to-left and locale URLs.",
+  "description": "Translations, plurals, number formats, right-to-left text and locale URLs.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

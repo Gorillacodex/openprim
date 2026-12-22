@@ -1,7 +1,7 @@
 {
   "name": "@openprim/realtime-react",
   "version": "0.1.0",
-  "description": "React provider and hooks for live events and presence.",
+  "description": "React hooks for live events and who's online.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

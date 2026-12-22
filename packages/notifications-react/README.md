@@ -21,8 +21,4 @@ export function Notifications({ client }: { client: NotificationClient }) {
 }
 ```
 
-`useNotifications(client, { pollMs })` gives you the same data for your own design. The inbox itself is in [`@openprim/notifications`](https://www.npmjs.com/package/@openprim/notifications).
-
-## Limits
-
-You write the `NotificationClient`. Its routes must take the user from the session, never from the request.
+For your own design, `useNotifications(client, { pollMs })` gives you the same data. [`@openprim/notifications`](https://www.npmjs.com/package/@openprim/notifications) runs the inbox. You'll write the `NotificationClient`, and the routes it calls should read the user from the session.

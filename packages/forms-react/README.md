@@ -1,6 +1,6 @@
 # @openprim/forms-react
 
-Renders a form and a submissions table in React.
+Show a form and its submissions in React.
 
 ```sh
 npm install @openprim/forms-react @openprim/forms react react-dom
@@ -32,8 +32,4 @@ export function Contact({ renderToken }: { renderToken: string }) {
 }
 ```
 
-`SubmissionsTable` lists what came in, for an admin page.
-
-## Limits
-
-The browser only sends the form. Validate it and check for spam on the server with [`@openprim/forms`](https://www.npmjs.com/package/@openprim/forms).
+`SubmissionsTable` lists what came in, for your admin page. On the server, [`@openprim/forms`](https://www.npmjs.com/package/@openprim/forms) validates the form and checks for spam.

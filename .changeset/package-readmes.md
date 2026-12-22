@@ -36,4 +36,4 @@
 "@openprim/uploads-react": patch
 ---
 
-Add a README with what the package does, how to install it, an example, and its limits.
+Add a README with what the package does, how to install it and an example.

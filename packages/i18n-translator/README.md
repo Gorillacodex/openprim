@@ -1,6 +1,6 @@
 # @openprim/i18n-translator
 
-Translates stored content with an AI model and tracks what needs redoing.
+Translates your content with AI and keeps track of what needs redoing.
 
 ```sh
 npm install @openprim/i18n-translator @openprim/ai drizzle-orm
@@ -21,9 +21,6 @@ const { fields } = await translateTexts({
 })
 ```
 
-`translateTexts` stores nothing. `translateEntity` translates a record and saves the result with [`@openprim/i18n-content`](https://www.npmjs.com/package/@openprim/i18n-content). `createTranslationWorker` redoes stale translations in a background job.
+`translateTexts` hands you the translations. `translateEntity` translates a record and saves the result with [`@openprim/i18n-content`](https://www.npmjs.com/package/@openprim/i18n-content), and `createTranslationWorker` redoes out-of-date ones in a background job.
 
-## Limits
-
-- You bring the model, its key and its cost.
-- The answer is checked for shape, not for meaning. Have someone read the texts that matter.
+You pick the model and bring the API key. Have someone read the important texts before you publish them.

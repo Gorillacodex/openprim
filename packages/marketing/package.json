@@ -1,7 +1,7 @@
 {
   "name": "@openprim/marketing",
   "version": "0.1.2",
-  "description": "Contact lists and campaigns, with consent and unsubscribe checks before sending.",
+  "description": "Contact lists and campaigns that check consent and unsubscribes before anything is sent.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,6 +1,6 @@
 # @openprim/commerce-reviews
 
-Ratings and reviews with purchase checks, moderation and seller replies.
+Ratings and reviews from people who bought the product, with moderation and seller replies.
 
 ```sh
 npm install @openprim/commerce-reviews @openprim/db drizzle-orm @electric-sql/pglite
@@ -35,10 +35,6 @@ const { items } = await listReviews(db, productId, { audience: 'public' })
 const { avg, count } = await getRatingAggregate(db, productId)
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- You supply the purchase check. Without a purchase, `submitReview` throws `NotPurchasedError`.
-- Check who may moderate or reply before you call `moderateReview` or `replyToReview`.
-- IDs are UUIDs.
+Connect `hasPurchased` to your orders. When it returns false, `submitReview` throws `NotPurchasedError`. Check that someone's allowed to moderate or reply before you call `moderateReview` or `replyToReview`. All IDs are UUIDs.

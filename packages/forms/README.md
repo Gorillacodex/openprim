@@ -1,6 +1,6 @@
 # @openprim/forms
 
-Form definitions, validation, spam checks and stored submissions.
+Define a form, validate it, block spam and store the submissions.
 
 ```sh
 npm install @openprim/forms @openprim/db drizzle-orm @electric-sql/pglite
@@ -38,10 +38,6 @@ const result = await recordSubmission({
 if (!result.ok) console.log(result.error) // one entry for each invalid field
 ```
 
-Create the tables with your migration tool from the exported `formsSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `formsSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- A suspicious submission is stored with `spam: true`, not dropped. Lists leave it out unless you ask for it.
-- There is no built-in captcha. Pass a `ChallengeAdapter` for the one you use.
-- Check who may read submissions before you call the store.
+Suspicious submissions are saved with `spam: true`, and lists leave them out unless you ask for them. To add a captcha, pass a `ChallengeAdapter`. Check who's allowed to read submissions before you call the store.

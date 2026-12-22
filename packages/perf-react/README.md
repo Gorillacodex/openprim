@@ -1,6 +1,6 @@
 # @openprim/perf-react
 
-Reports Core Web Vitals from a React app.
+Measures Core Web Vitals in your React app.
 
 ```sh
 npm install @openprim/perf-react web-vitals react react-dom
@@ -22,9 +22,4 @@ export function App() {
 }
 ```
 
-It reports LCP, INP, CLS, FCP and TTFB. Outside React, call `reportWebVitals(reporter)`.
-
-## Limits
-
-- You build the service that receives the numbers.
-- The route is read once, when reporting starts. Later navigation inside a single-page app keeps the first route.
+It reports LCP, INP, CLS, FCP and TTFB. Outside React, call `reportWebVitals(reporter)`. You'll need an endpoint that receives the numbers. `route` is the page where reporting started.

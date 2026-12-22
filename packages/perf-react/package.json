@@ -1,7 +1,7 @@
 {
   "name": "@openprim/perf-react",
   "version": "0.1.0",
-  "description": "Reports Core Web Vitals from a React app.",
+  "description": "Measures Core Web Vitals in your React app.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

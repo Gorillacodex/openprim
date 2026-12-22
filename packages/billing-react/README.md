@@ -1,6 +1,6 @@
 # @openprim/billing-react
 
-Stripe payment form and confirmation hooks for React.
+Stripe's payment form for React, with hooks to confirm the payment.
 
 ```sh
 npm install @openprim/billing-react @stripe/stripe-js @stripe/react-stripe-js react react-dom
@@ -34,9 +34,4 @@ function PayButton() {
 }
 ```
 
-The `clientSecret` comes from a charge your server started, for example with [`@openprim/billing`](https://www.npmjs.com/package/@openprim/billing).
-
-## Limits
-
-- Stripe is the only provider here.
-- `succeeded` means that the browser step finished. Deliver the order when your server receives the payment webhook.
+You get the `clientSecret` from a charge your server started, for example with [`@openprim/billing`](https://www.npmjs.com/package/@openprim/billing). When `status` is `succeeded`, the browser is done. Wait for the payment webhook on your server before you deliver the order.

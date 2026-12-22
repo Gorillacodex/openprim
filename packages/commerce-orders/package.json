@@ -1,7 +1,7 @@
 {
   "name": "@openprim/commerce-orders",
   "version": "0.1.2",
-  "description": "Orders, payment state, returns and refunds.",
+  "description": "Orders, payments, returns and refunds.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

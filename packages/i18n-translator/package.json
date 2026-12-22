@@ -1,7 +1,7 @@
 {
   "name": "@openprim/i18n-translator",
   "version": "0.2.0",
-  "description": "Translates stored content with an AI model and tracks what needs redoing.",
+  "description": "Translates your content with AI and keeps track of what needs redoing.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/i18n-content",
   "version": "0.1.2",
-  "description": "Stores translations of your own records, field by field, and marks stale ones.",
+  "description": "Translate your own records field by field, and see which translations are out of date.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

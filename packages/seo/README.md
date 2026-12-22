@@ -1,6 +1,6 @@
 # @openprim/seo
 
-Builds sitemaps, robots.txt, canonical URLs, hreflang and structured data.
+Sitemaps, robots.txt, canonical URLs, hreflang and structured data.
 
 ```sh
 npm install @openprim/seo
@@ -25,10 +25,4 @@ const robots = buildRobotsTxt({
 const script = renderJsonLdScript(buildOrganization({ name: 'Example', url: 'https://example.com' }))
 ```
 
-`/canonical` builds page addresses, `/hreflang` links the language versions of a page, and `/gate` decides whether a page may be indexed.
-
-## Limits
-
-- Import each part by its path. The package root is empty.
-- Structured data covers an organization, a website and breadcrumbs.
-- It does not write page titles, descriptions or social sharing tags.
+Import each part by its path. `/canonical` builds page addresses, `/hreflang` links the language versions of a page, and `/gate` decides whether a page can be indexed. The structured data covers organizations, websites and breadcrumbs.

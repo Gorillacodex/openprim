@@ -1,7 +1,7 @@
 {
   "name": "@openprim/menus-react",
   "version": "0.1.1",
-  "description": "A React menu editor and menu hooks.",
+  "description": "A menu editor for React.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

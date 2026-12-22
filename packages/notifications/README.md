@@ -1,6 +1,6 @@
 # @openprim/notifications
 
-Sends one event to email, web push and an in-app inbox, following each user's preferences.
+Reach people by email, web push or in-app inbox, whichever they've chosen.
 
 ```sh
 npm install @openprim/notifications @openprim/db drizzle-orm @electric-sql/pglite
@@ -37,10 +37,6 @@ const results = await notify(
 const unread = await inbox.unreadCount('user-1') // 1
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients. Add email with `createEmailChannel` from `/email`, and web push with `createWebPushChannel` from `/webpush`.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`. Add email with `createEmailChannel` from `/email`, and web push with `createWebPushChannel` from `/webpush`.
 
-## Limits
-
-- `notify` returns one result for each channel and does not throw when a channel fails. Check the results.
-- It sends right away. Run it in a background job to keep requests fast.
-- An event without an `id` or `dedupKey` can be delivered twice.
+`notify` gives you one result per channel, so you can see what failed. Call it from a background job to keep your requests fast, and give every event an `id` so repeats are skipped.

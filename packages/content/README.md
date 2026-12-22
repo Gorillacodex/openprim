@@ -1,6 +1,6 @@
 # @openprim/content
 
-Posts and pages with drafts, scheduling, revisions, taxonomy and feeds.
+Posts and pages with drafts, scheduling, revision history and feeds.
 
 ```sh
 npm install @openprim/content @openprim/db drizzle-orm @electric-sql/pglite
@@ -27,7 +27,7 @@ const rss = await feedFrom(db, { type: 'post' }, 'rss', {
 })
 ```
 
-Create the tables with your migration tool from the exported `contentSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `contentSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
 | Import | What it has |
 | --- | --- |
@@ -38,9 +38,4 @@ Create the tables with your migration tool from the exported `contentSchema`. PG
 | `@openprim/content/settings` | A key-value store for site settings |
 | `@openprim/content/privacy` | Cookie consent state and a draft privacy policy |
 
-## Limits
-
-- `put` stores what your sanitizer returns. The package includes no sanitizer.
-- Build the actor on the server, from the session. The functions trust the capabilities you pass.
-- A scheduled entry goes live when your own scheduled job calls `promoteScheduled`.
-- PostgreSQL comes first. Some operations also have a Cloudflare D1 form; their names end in `D1`.
+`put` runs the HTML through the sanitizer you give it. Build the actor on your server, from the session. To put scheduled entries live, call `promoteScheduled` from a scheduled job. On Cloudflare D1, use the functions that end in `D1`.

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/invoicing",
   "version": "0.1.2",
-  "description": "Issues invoices through a provider, without issuing the same one twice. Morning is built in.",
+  "description": "Send invoices through Morning or your own provider, without issuing the same one twice.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

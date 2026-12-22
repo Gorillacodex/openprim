@@ -1,6 +1,6 @@
 # @openprim/ui-editor
 
-A rich-text editor for React, built on Tiptap.
+A rich text editor for React, built on Tiptap.
 
 ```sh
 npm install @openprim/ui-editor react react-dom
@@ -16,10 +16,6 @@ export function BodyField() {
 }
 ```
 
-npm installs the Tiptap packages it needs. With another package manager, add the peers listed in `package.json`.
+npm installs the Tiptap packages for you. With another package manager, add the peers listed in `package.json`.
 
-It has bold, italic, two heading levels, bullet lists, undo, and left-to-right or right-to-left text. Pass `extensions` for a different set and `renderToolbar` for your own toolbar.
-
-## Limits
-
-The value is HTML from the browser. Sanitize it on the server before you store or show it.
+You get bold, italic, two heading levels, bullet lists, undo, and left-to-right or right-to-left text. Pass `extensions` to change the set, and `renderToolbar` for your own toolbar. The value is HTML from the browser, so sanitize it on your server before you store or show it.

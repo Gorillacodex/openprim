@@ -1,7 +1,7 @@
 {
   "name": "@openprim/ledger",
   "version": "0.1.2",
-  "description": "An append-only journal of balance changes, with guarded debits and per-currency accounts.",
+  "description": "Track balances in any currency, with a full history and checks against overspending.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

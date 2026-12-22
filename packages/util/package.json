@@ -1,7 +1,7 @@
 {
   "name": "@openprim/util",
   "version": "0.3.0",
-  "description": "Small helpers for tokens, passwords, encryption, CSRF, logging, config and safe outbound HTTP.",
+  "description": "Small helpers for tokens, passwords, encryption, CSRF, logging and config.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

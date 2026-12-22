@@ -1,7 +1,7 @@
 {
   "name": "@openprim/fields",
   "version": "0.2.1",
-  "description": "Custom fields for any record, including content blocks and faceted queries.",
+  "description": "Add custom fields and content blocks to any record, and filter records by field.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

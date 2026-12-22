@@ -1,7 +1,7 @@
 {
   "name": "@openprim/realtime",
   "version": "0.1.0",
-  "description": "A reconnecting WebSocket client, a typed event format, and Cloudflare Workers server helpers.",
+  "description": "WebSockets that reconnect on their own, with typed events and helpers for Cloudflare Workers.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

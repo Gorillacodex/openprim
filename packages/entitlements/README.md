@@ -1,6 +1,6 @@
 # @openprim/entitlements
 
-Records which plan tier an account holds, until when, and that tier's quota numbers.
+Keeps track of who's on which plan, until when, and what it includes.
 
 ```sh
 npm install @openprim/entitlements @openprim/db drizzle-orm @electric-sql/pglite
@@ -24,10 +24,6 @@ await entitlements.can('account-1', 'plugin:seats') // true until it expires or 
 await entitlements.quota('account-1', 'seats:max') // 10
 ```
 
-Create the tables with your migration tool from the exported `entitlementsSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `entitlementsSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- It records what an account holds. It does not charge for a plan or count usage; [`@openprim/metering`](https://www.npmjs.com/package/@openprim/metering) counts usage.
-- `quota` finds the capability from the part of the key before the colon: `seats:max` belongs to `plugin:seats`. Without a live grant it returns 0.
-- `setTier` throws for a tier that has no row in `entitlement_tier_grants`.
+Add each tier to `entitlement_tier_grants` before you call `setTier` with it. `quota` finds the capability from the part of the key before the colon, so `seats:max` belongs to `plugin:seats`. It returns 0 when the account has no active grant. To count usage, add [`@openprim/metering`](https://www.npmjs.com/package/@openprim/metering).

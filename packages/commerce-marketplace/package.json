@@ -1,7 +1,7 @@
 {
   "name": "@openprim/commerce-marketplace",
   "version": "0.1.2",
-  "description": "Seller onboarding, listings, commission, earnings and payouts.",
+  "description": "Seller sign-up, listings, commission and payouts.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

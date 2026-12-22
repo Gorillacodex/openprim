@@ -1,6 +1,6 @@
 # @openprim/auth-react
 
-React hooks for sign-in, sign-up and password reset, with role and capability gates.
+React hooks for sign-in, sign-up and password reset, plus role and permission checks.
 
 ```sh
 npm install @openprim/auth-react react react-dom
@@ -42,8 +42,4 @@ function SignIn() {
 }
 ```
 
-You write the `AuthClient`: each method calls a route on your server. [`@openprim/auth`](https://www.npmjs.com/package/@openprim/auth) has the server side.
-
-## Limits
-
-`RequireRole` and `RequireCapability` only hide elements. Check the permission again on the server.
+You'll write the `AuthClient`, where each method calls a route on your server. [`@openprim/auth`](https://www.npmjs.com/package/@openprim/auth) handles the server side. `RequireRole` and `RequireCapability` decide what to show, so check the same permission in your routes too.

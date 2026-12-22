@@ -1,6 +1,6 @@
 # @openprim/commerce-reviews-react
 
-React hooks for showing and submitting reviews.
+React hooks to show and collect reviews.
 
 ```sh
 npm install @openprim/commerce-reviews-react react react-dom
@@ -34,8 +34,4 @@ function RateButton({ productId, purchaseId }: { productId: string; purchaseId: 
 }
 ```
 
-The client returns the parsed JSON of your routes; the hooks check it and restore its dates.
-
-## Limits
-
-You write the `ReviewsClient` and the routes behind it. The submit route must take the user from the session.
+Have your client return the parsed JSON from your routes. The hooks check it and turn the dates back into `Date` objects. In the submit route, read the user from the session.

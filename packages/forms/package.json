@@ -1,7 +1,7 @@
 {
   "name": "@openprim/forms",
   "version": "0.2.1",
-  "description": "Form definitions, validation, spam checks and stored submissions.",
+  "description": "Define a form, validate it, block spam and store the submissions.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,6 +1,6 @@
 # @openprim/i18n-content
 
-Stores translations of your own records, field by field, and marks stale ones.
+Translate your own records field by field, and see which translations are out of date.
 
 ```sh
 npm install @openprim/i18n-content @openprim/db drizzle-orm @electric-sql/pglite
@@ -23,10 +23,6 @@ await getTranslations(db, { ...product, locale: 'de' }) // { title: 'Eichentisch
 await markStale(db, { ...product, fieldHashes: { title: 'hash-of-v2' } })
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- It stores translations; it does not make them. [`@openprim/i18n-translator`](https://www.npmjs.com/package/@openprim/i18n-translator) does, with an AI model.
-- You compute the source hashes and call `markStale` when a text changes.
-- A translation written with `manualOverride: true` is not replaced by a later write without it.
+Hash each source text and call `markStale` when it changes. When someone fixes a translation by hand, save it with `manualOverride: true` and later automatic writes leave it alone. To translate with an AI model, add [`@openprim/i18n-translator`](https://www.npmjs.com/package/@openprim/i18n-translator).

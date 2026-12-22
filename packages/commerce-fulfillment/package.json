@@ -1,7 +1,7 @@
 {
   "name": "@openprim/commerce-fulfillment",
   "version": "0.1.2",
-  "description": "Digital access, vouchers and shipments. You connect the carrier.",
+  "description": "Digital access, vouchers and shipping. Connect your own carrier.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

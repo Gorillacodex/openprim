@@ -31,8 +31,4 @@ function ProductTitle({ slug }: { slug: string }) {
 }
 ```
 
-There are also `useProductById` and `useProductList`. The hooks render nothing themselves.
-
-## Limits
-
-You write the `CatalogClient` and the routes behind it. The routes decide which products a visitor may see.
+`useProductById` and `useProductList` work the same way. You'll write the `CatalogClient` and the routes it calls, and those routes decide which products a visitor can see.

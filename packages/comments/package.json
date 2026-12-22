@@ -1,7 +1,7 @@
 {
   "name": "@openprim/comments",
   "version": "0.2.1",
-  "description": "Threaded comments with moderation; AI spam screening is optional.",
+  "description": "Threaded comments with moderation and optional AI spam filtering.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

@@ -1,7 +1,7 @@
 {
   "name": "@openprim/commerce-cart",
   "version": "0.1.2",
-  "description": "Cart rules, a database store, and carts tied to a signed-in owner.",
+  "description": "A shopping cart saved to your database, for guests and signed-in customers.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

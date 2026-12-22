@@ -1,6 +1,6 @@
 # @openprim/fields
 
-Custom fields for any record, including content blocks and faceted queries.
+Add custom fields and content blocks to any record, and filter records by field.
 
 ```sh
 npm install @openprim/fields @openprim/db drizzle-orm @electric-sql/pglite
@@ -30,11 +30,8 @@ await setEntityValues(db, { id: 'user-1', canEditFields: true }, {
 const values = await getEntityValues(db, ref, { entityType: 'product', codeGroups: [specs] })
 ```
 
-Create the tables with your migration tool from the exported `fieldsSchema`. PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+Create the tables from `fieldsSchema` with your migration tool. The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-The package also has content blocks, options pages, revisions, faceted queries, and import and export.
+You also get content blocks, options pages, revisions, filtering by field, and import and export.
 
-## Limits
-
-- The actor's flags are the only permission check. The package does not know who owns a record, so check that first.
-- `deleteEntityValues` takes no actor. Call it only after your own check.
+The actor says what someone can do, for example `canEditFields`. Check that the record is theirs before you call `setEntityValues` or `deleteEntityValues`.

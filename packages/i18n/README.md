@@ -1,6 +1,6 @@
 # @openprim/i18n
 
-Translated messages, plurals, number formats, right-to-left and locale URLs.
+Translations, plurals, number formats, right-to-left text and locale URLs.
 
 ```sh
 npm install @openprim/i18n
@@ -31,9 +31,4 @@ plural('en', 2, { one: '{count} item', other: '{count} items' }) // '2 items'
 | `@openprim/i18n/loader` | Load message files on demand |
 | `@openprim/i18n/zod` | Translated messages for Zod errors (peer: `zod`) |
 
-React hooks are in [`@openprim/i18n-react`](https://www.npmjs.com/package/@openprim/i18n-react).
-
-## Limits
-
-- A missing message falls back to the default locale, then to the key itself. It does not throw.
-- `t` does not escape HTML.
+If a message is missing, `t` uses the default locale, then the key itself. Escape the result before you put it in HTML. For React, there's [`@openprim/i18n-react`](https://www.npmjs.com/package/@openprim/i18n-react).

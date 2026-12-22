@@ -1,6 +1,6 @@
 # @openprim/menus
 
-Nested navigation menus that can be reordered.
+Navigation menus you can nest and reorder.
 
 ```sh
 npm install @openprim/menus @openprim/db drizzle-orm @electric-sql/pglite
@@ -25,10 +25,6 @@ await addMenuItem(db, editor, menu.id, {
 const tree = await getMenuTree(db, 'main') // { menu, items: [{ label: 'Shop', children: [...] }] }
 ```
 
-PGlite is an in-process PostgreSQL that is handy for trying this out. In production use one of the other `@openprim/db` clients.
+The example runs on PGlite, a Postgres that lives inside your process. In production, use another client from `@openprim/db`.
 
-## Limits
-
-- An entity target is stored as you give it. Turn it into a link yourself, and leave out records the visitor may not see.
-- A menu holds up to 200 items, 5 levels deep.
-- Links may be `http`, `https`, `mailto` or a path that starts with `/`.
+Links can be `http`, `https`, `mailto` or a path that starts with `/`. For an entity target, build the link when you show the menu, and skip records the visitor can't see. A menu holds up to 200 items, 5 levels deep.

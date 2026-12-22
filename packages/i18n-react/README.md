@@ -1,6 +1,6 @@
 # @openprim/i18n-react
 
-React provider and hooks for translations and text direction.
+Translations and text direction in your React components.
 
 ```sh
 npm install @openprim/i18n-react @openprim/i18n react
@@ -35,8 +35,4 @@ function Cart() {
 }
 ```
 
-`@openprim/i18n-react/store` keeps the chosen locale in a Zustand store (peer: `zustand`).
-
-## Limits
-
-You hold the current locale and pass it in. Set `lang` and `dir` on the `<html>` element yourself.
+Keep the current locale in your app and pass it to `I18nProvider`. When it changes, set `lang` and `dir` on the `<html>` element too. If you use Zustand, `@openprim/i18n-react/store` keeps the locale in a store.
