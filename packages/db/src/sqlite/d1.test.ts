@@ -48,6 +48,22 @@ describe('createD1Client', () => {
     expect(result[1]).toEqual([{ id: 'one', value: 'first' }])
   })
 
+  it('reports a batch to the logger once, with its statements and parameters in order, before sending it', async () => {
+    const statement = { bind: vi.fn(() => statement), all: vi.fn(), run: vi.fn() }
+    const binding = { prepare: vi.fn(() => statement), batch: vi.fn().mockRejectedValue(new Error('refused')) }
+    const logQuery = vi.fn()
+    const db = createD1Client(binding, { logger: { logQuery } })
+    const first = db.prepare(sql`UPDATE entries SET value = ${'a'} WHERE id = ${1}`)
+    const second = db.prepare(sql`DELETE FROM entries WHERE id = ${2}`)
+    expect(logQuery).not.toHaveBeenCalled()
+    await expect(db.batch([first, second])).rejects.toSatisfy(isD1BatchError)
+    expect(logQuery.mock.calls).toEqual([
+      ['UPDATE entries SET value = ? WHERE id = ?;\nDELETE FROM entries WHERE id = ?', ['a', 1, 2]],
+    ])
+    await expect(db.batch([{} as never])).rejects.toSatisfy(isD1BatchError)
+    expect(logQuery).toHaveBeenCalledTimes(1)
+  })
+
   it('batches parameterized raw SQL through one real D1 binding batch', async () => {
     const { miniflare, binding } = await d1Binding()
     try {

@@ -76,6 +76,57 @@ await db.transaction(async (tx) => {
 This subpath is for Postgres only. **SQLite and D1 are not supported**: D1 allows 100 bound parameters per query, so
 multi-row writes would need a different design, and SQLite has no array parameters.
 
+## Catching N+1 queries in tests
+
+`@openprim/db/testing` checks that an operation sends the same number of queries whatever the number
+of rows. Every client factory of this package accepts Drizzle's `logger`, and the counter is one:
+
+```ts
+import { createPgliteClient } from '@openprim/db/postgres/pglite'
+import { createQueryCounter, expectQueriesIndependentOf, expectQueryBudget } from '@openprim/db/testing'
+
+const counter = createQueryCounter()
+const db = createPgliteClient({ schema, logger: counter })
+
+await expectQueriesIndependentOf(counter, {
+  seed: size => seedAuthors(db, size), // leaves exactly `size` rows; not counted
+  run: () => listAuthorsWithBooks(db),
+})
+await expectQueryBudget(counter, 3, () => listAuthorsWithBooks(db))
+```
+
+- `expectQueriesIndependentOf(counter, { sizes?, seed, run })` seeds and runs at 1 and then 10 rows
+  (or your two `sizes`). Different counts reject with both counts and the statement that repeated. It
+  resolves to both measurements. Check their `result` too: a seed the operation cannot see also
+  gives equal counts.
+- `expectQueryBudget(counter, max, work)` rejects above `max` queries.
+- `countQueries(counter, work)` only measures: `{ result, queries, statements }`.
+
+Both expectations reject when the operation sent no queries, because a counter that is not attached
+would otherwise always pass. Failures are plain `QueryCountError`s (`isQueryCountError`, with a
+`reason`), so any test runner works. An error thrown by your own code comes through unchanged. One
+counter measures one thing at a time: a parallel or nested measurement rejects with `overlap`.
+
+**What is counted.** Each statement Drizzle hands to the driver counts once, also when it then fails.
+The host may build Drizzle itself with `drizzle(client, { logger: counter })`.
+
+| Client | `BEGIN`, `COMMIT`, `ROLLBACK` | Savepoints of nested transactions |
+| --- | --- | --- |
+| `node-pg`, `neon-serverless` | counted | counted |
+| `pglite` | not counted | counted |
+| `postgres-js` | not counted | not counted |
+
+A budget can therefore differ between drivers. A `batch` of the D1 and Neon HTTP clients counts as
+one query, however many statements it holds, and is listed as one text with the statements joined by
+`;` and a newline. Drizzle's own `batch` on a handle you built yourself is not counted. Nothing sent
+around Drizzle is counted, such as `db.$client` or a D1 binding used directly. Everything else that
+uses the same client during a measurement is counted, so await all the work inside it.
+
+**Privacy.** Reports hold SQL text and counts, never bound parameter values. Values written into the
+SQL text itself, for example with `sql.raw`, are part of that text. A failed query rejects with
+Drizzle's own error, which does list its parameters. Any other `logger` you pass to a client also
+receives the parameter values.
+
 ## Owned Neon operation deadlines (candidate)
 
 The serverless adapter accepts an optional operation with an AbortSignal and a remainingMs() callback from the caller's original monotonic deadline. This opts into the existing terminating lifecycle, including when poolConfig is omitted. New native allocations clamp supported configuration timeouts to remaining time; dispatch and late-success admission are sealed after abort/expiration. The guard invokes existing owned termination, never substitutes a timeout race for settlement. Always await close()/terminate() and preserve uncertain commit/cleanup outcomes. A deadline callback cannot extend the initial deadline. NeonOperationError and isNeonOperationError expose safe typed reasons without connection secrets.

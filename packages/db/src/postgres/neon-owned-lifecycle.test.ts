@@ -171,6 +171,17 @@ it('preserves native transaction branding and releases a confirmed settled COMMI
   expect(client.ended).toBe(true)
 })
 
+it('reports every statement of an owned transaction to the logger', async () => {
+  const logged: string[] = []
+  const pool = new PoolFixture()
+  const lifecycle = createOwnedNeonLifecycle(pool as unknown as Pool, undefined, undefined, {
+    logQuery: (query) => { logged.push(query.trim()) },
+  })
+  await lifecycle.transaction(async (tx) => { await tx.execute(sql`select 1`) })
+  expect(logged).toEqual(['begin', 'select 1', 'commit'])
+  await lifecycle.close()
+})
+
 it.each(['BEGIN', 'COMMIT'])('discards %s failure and preserves its primary over failed rollback', async (command) => {
   const { client, lifecycle } = fixture()
   const primary = new Error(command)
