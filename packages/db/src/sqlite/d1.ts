@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/d1'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
-import { sql, type SQLWrapper } from 'drizzle-orm'
+import { sql, type Logger, type SQLWrapper } from 'drizzle-orm'
+import { logBatch } from '../batch-log.js'
 import type { Schema } from './types.js'
 
 /** D1Database binding from the Workers runtime; hosts provide its concrete type. */
@@ -8,6 +9,8 @@ export type D1Binding = unknown
 
 export interface D1ClientOptions<S extends Schema> {
   schema?: S
+  /** Drizzle's query logger; a batch is reported as one query. It also receives the bound parameter values. */
+  logger?: Logger | undefined
 }
 
 /** A D1 statement prepared by this client for one atomic binding batch. */
@@ -72,7 +75,7 @@ export function createD1Client<S extends Schema = Record<string, never>>(
   binding: D1Binding,
   opts: D1ClientOptions<S> = {},
 ): D1Client<S> {
-  const db = drizzle(binding as Parameters<typeof drizzle>[0], { schema: opts.schema })
+  const db = drizzle(binding as Parameters<typeof drizzle>[0], { schema: opts.schema, logger: opts.logger })
   type BuiltQuery = { readonly sql: string; readonly params: readonly unknown[] }
   type NativePrepared = { bind(...params: unknown[]): NativePrepared }
   type NativeBatchResult = { readonly results?: readonly unknown[] }
@@ -94,11 +97,13 @@ export function createD1Client<S extends Schema = Record<string, never>>(
     batch: async <T extends readonly [D1BatchItem, ...D1BatchItem[]]>(items: T): Promise<D1BatchResult<T>> => {
       if (items.length === 0) throw new D1BatchError('batch must contain at least one prepared statement')
       try {
-        const statements = items.map((item) => {
+        const queries = items.map((item) => {
           const query = prepared.get(item as object)
           if (!query) throw new D1BatchError('batch item was not prepared by this D1 client')
-          return native.prepare(query.sql).bind(...query.params)
+          return query
         })
+        const statements = queries.map((query) => native.prepare(query.sql).bind(...query.params))
+        if (opts.logger !== undefined) logBatch(opts.logger, queries)
         const result = await native.batch(statements)
         if (result.length !== items.length) throw new D1BatchError('binding returned an invalid batch result length')
         return result.map((entry) => [...(entry.results ?? [])]) as D1BatchResult<T>

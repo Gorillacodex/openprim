@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, WebSocketConstructor } from '@neondatabase/serverless'
+import type { Logger } from 'drizzle-orm'
 import { drizzle, type NeonDatabase } from 'drizzle-orm/neon-serverless'
 import type { Schema } from '../index.js'
 import type { createNeonOperation } from './neon-operation.js'
@@ -41,7 +42,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 }
 
 /** Internal: owns only clients borrowed from the factory-created pool. */
-export function createOwnedNeonLifecycle<S extends Schema>(pool: Pool, schema: S | undefined, operation?: ReturnType<typeof createNeonOperation>): {
+export function createOwnedNeonLifecycle<S extends Schema>(pool: Pool, schema: S | undefined, operation?: ReturnType<typeof createNeonOperation>, logger?: Logger): {
   transaction: NeonDatabase<S>['transaction']
   close(): Promise<void>
   terminate(): Promise<void>
@@ -236,7 +237,7 @@ export function createOwnedNeonLifecycle<S extends Schema>(pool: Pool, schema: S
     })
     try {
       if (closing || broken) throw new NeonOwnedClientError('inactive')
-      const result = await drizzle(queryClient as PoolClient, { schema }).transaction(async (tx) => {
+      const result = await drizzle(queryClient as PoolClient, { schema, logger }).transaction(async (tx) => {
         inCallback = true
         try {
           const value = await callback(tx)

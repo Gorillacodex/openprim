@@ -811,6 +811,9 @@
         },
         {
           "name": "sqlite/d1"
+        },
+        {
+          "name": "testing"
         }
       ]
     },

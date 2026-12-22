@@ -29,6 +29,11 @@
       "import": "./dist/locking.js",
       "default": "./dist/locking.js"
     },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
     "./postgres/neon-http": {
       "types": "./dist/postgres/neon-http.d.ts",
       "import": "./dist/postgres/neon-http.js",
