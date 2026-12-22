@@ -1,5 +1,18 @@
 # @openprim/util
 
+## 0.4.0
+
+### Minor Changes
+
+- e099997: Add `@openprim/cache/edge`: `createEdgeCache({ store, version, deployId, bypass, keyParts, background, onFailure })` with `respond(request, render)`, which caches whole responses under a key that holds the content version, so a change of the content needs no purge. A response is stored only when its own headers allow a shared cache, for the lifetime they name; responses with `Set-Cookie`, `private`, `no-store`, `no-cache`, `Content-Encoding` or a `Vary` other than `Accept-Encoding` never are, nor is a body that ends in an error. `bypass` is required and says which requests must not use the cache. A failing store never changes an answer. `@openprim/cache/edge/cloudflare` adds `cloudflareEdge(cache, ctx)` for the Workers Cache API, and `@openprim/cache/edge/memory` adds `createMemoryEdgeStore({ maxEntries, now })` for tests and development.
+  
+  Add `sharedMaxAge(headers)` to `@openprim/util/http-cache-headers`: how many seconds a shared cache may keep a response, read from the headers `cacheHeaders` writes for every CDN profile, or `null` when it may not share it.
+- 2a8b580: Add `@openprim/util/preload/document`: `createDocumentPreload({ prefetch, nonce })` makes tasks for the `@openprim/util/preload` scheduler that get the document behind a registered link, and that page's main image, before the click. Where the browser supports speculation rules, the link is marked and one static rule prefetches marked links; its text is the constant `SPECULATION_RULES`, so a Content-Security-Policy can allow it by hash. Elsewhere the optional `prefetch(href, signal)` is called. Other origins, the current page, downloads and links that open elsewhere are skipped. `createImagePreloadTask(image)` prepares an image of the current page.
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+
 ## 0.3.0
 
 ### Minor Changes

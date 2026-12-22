@@ -1,5 +1,14 @@
 # @openprim/billing-react
 
+## 0.1.1
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- de03bed: Add a README with what the package does, how to install it and an example.
+- Updated dependencies [de03bed]
+  - @openprim/billing@0.1.3
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

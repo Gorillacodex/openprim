@@ -1,5 +1,20 @@
 # @openprim/commerce-checkout-react
 
+## 0.1.3
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [e099997]
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+  - @openprim/commerce-checkout@0.1.3
+  - @openprim/billing-react@0.1.1
+  - @openprim/commerce-orders-react@0.1.1
+
 ## 0.1.2
 
 ### Patch Changes

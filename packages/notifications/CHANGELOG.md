@@ -1,5 +1,20 @@
 # @openprim/notifications
 
+## 0.2.2
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- de03bed: Add a README with what the package does, how to install it and an example.
+- Updated dependencies [e099997]
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+  - @openprim/db@0.3.1
+  - @openprim/mail@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

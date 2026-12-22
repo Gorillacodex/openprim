@@ -1,5 +1,19 @@
 # @openprim/commerce-fulfillment
 
+## 0.1.3
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [e099997]
+- Updated dependencies [4c833f6]
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+  - @openprim/db@0.3.1
+  - @openprim/commerce-orders@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

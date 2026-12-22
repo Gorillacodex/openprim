@@ -1,5 +1,17 @@
 # @openprim/db
 
+## 0.3.1
+
+### Patch Changes
+
+- 4c833f6: Works with `postgres` 3 or 4, so `npm install @openprim/db drizzle-orm` installs cleanly.
+- de03bed: Add a description, so you can see what the package does on npm.
+- de03bed: Update the README.
+- Updated dependencies [e099997]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

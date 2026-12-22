@@ -1,5 +1,19 @@
 # @openprim/commerce-marketplace-react
 
+## 0.1.1
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [de03bed]
+- Updated dependencies [de03bed]
+  - @openprim/commerce-catalog-react@0.1.1
+  - @openprim/commerce-catalog@0.1.3
+  - @openprim/commerce-marketplace@0.1.3
+  - @openprim/commerce-orders-react@0.1.1
+  - @openprim/commerce-orders@0.1.3
+  - @openprim/ledger@0.1.4
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.

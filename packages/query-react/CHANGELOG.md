@@ -1,5 +1,37 @@
 # @openprim/query-react
 
+## 0.2.0
+
+### Minor Changes
+
+- e60fa0c: `@openprim/query-react/persist` saves a query only when its definition says so. Breaking at the seam, released as minor: this package is pre-1.0.0.
+  
+  - Only a successful query with `meta: { persist: true }` is written to storage. Before, every successful query without `persist: false` was. Add the `meta` to the queries you want to keep across reloads. A host's own `shouldDehydrateQuery` still replaces the rule.
+  - Mutations are no longer saved. Before, every paused mutation was, with its variables. The new option `shouldDehydrateMutation` selects the ones to save. The client's default `dehydrate` filters switch neither back on.
+  - When nothing is left to save, nothing is written and the user's entry is removed.
+  - Saving no longer changes the live client. Before, each save added a copy of every paused mutation, and each copy could run when the network returned.
+  - A save that is under way when the host uninstalls is dropped. Before, it could be written just after `clearPersistedCache()` at sign-out.
+  - The stored entry has a format version. `installPersistence` discards an entry without it, so data saved by an earlier version is not restored.
+  
+  At the upgrade, call `clearPersistedCache()` once per browser, before `installPersistence` (with your `keyPrefix` and `storage`, if you set them). Without it, old entries of other users in the same browser stay until those users sign in.
+- 0750ee0: `@openprim/query-react/persist` keeps its limits and says when it cannot save.
+  
+  - `maxAgeMs` counts from when the data of a query was fetched or set. Before, every save started it again, so old data was restored for as long as something kept saving.
+  - `throttleMs` is the time from a change to its save. Before, every change postponed the save, so steady changes, such as polling, could prevent it for good.
+  - The new option `onError` receives what goes wrong with a save or a restore, such as a full storage. After a failed write the entry keeps only the mutations the host selected, or is removed if they do not fit either. Before, a failed write left the older entry in place and said nothing.
+  - `installPersistence` no longer throws when the browser blocks `localStorage`, when reading the storage fails, or when the entry holds a pending query or has the wrong shape. A pending query is never saved, also when `shouldDehydrateQuery` accepts it.
+  - `clearPersistedCache({ userId })` removes the entry of one user. Without `userId` it still removes all of them, and now throws when the storage has no `key` and `length` to find them with. Before, it did nothing.
+  - `persistKeyForUser(userId, keyPrefix)` takes the prefix. Before, its answer was wrong for a host that sets one.
+  - The optional peers `@tanstack/query-sync-storage-persister` and `@tanstack/react-query-persist-client` are gone. Before, importing `@openprim/query-react` failed without the first one.
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [e099997]
+- Updated dependencies [de03bed]
+- Updated dependencies [2a8b580]
+  - @openprim/util@0.4.0
+
 ## 0.1.2
 
 ### Patch Changes

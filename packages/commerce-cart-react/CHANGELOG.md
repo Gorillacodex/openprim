@@ -1,5 +1,13 @@
 # @openprim/commerce-cart-react
 
+## 0.1.1
+
+### Patch Changes
+
+- de03bed: Add a description, so you can see what the package does on npm.
+- Updated dependencies [de03bed]
+  - @openprim/commerce-cart@0.1.3
+
 ## 0.1.0
 
 - Initial npm release under the `@openprim` scope.
