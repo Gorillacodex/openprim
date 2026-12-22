@@ -75,6 +75,33 @@ reconcile. When relaying a durable event to a separate alarm service, acknowledg
 after that service accepts the deadline. A standalone post-commit call can fail after
 the job commits, so it needs a durable notification or catch-up path.
 
+## When a Durable Object runner wakes
+
+`JobRunnerDO` runs one unit of work per alarm, then re-arms at `nextDueAt()`. Override `nextDueAt()`
+with the earliest due time of the remaining work whenever the host can read it, and call `nudge(at)`
+when earlier work arrives. The runner then sleeps until exactly that moment.
+
+The default `nextDueAt()` only knows that `hasBacklog()` is true. It re-arms after `REARM_DELAY_MS`
+(1.5 s) while ticks find work, and doubles that delay for each tick in a row whose `pullNext()`
+returned null, up to `REARM_MAX_DELAY_MS` (60 s). The trade-off: **a job scheduled for later may start
+up to 60 s after it is due**, and so may work added without a `nudge()`. A tick that finds work, or
+that throws, goes back to 1.5 s. The count is kept in memory, so an eviction starts it again. The
+default is best effort; an own `nextDueAt()` is exact.
+
+With the default, call `nudge()` after queuing work that is ready now. It brings a backed-off alarm
+forward to now, also on a fresh instance after an eviction. The stored alarm does not say who set it,
+so every alarm more than 1.5 s and at most 60 s away counts as backed off, one set by `nudge(at)`
+included. The runner remembers the time it displaced and arms it again after the early tick, also when
+`hasBacklog()` is false. This costs at most one extra wake per displaced alarm. The time is held in
+memory: after an eviction while an earlier alarm is pending, the next alarm depends on `hasBacklog()`.
+An alarm further away was set by `nudge(at)` and stays; `nudge(Date.now())` advances any alarm.
+
+`hasBacklog()` should be true while any work remains, work due later included. The default re-arm stops
+once it is false, and only one alarm is stored: `nudge(at)` does nothing while an earlier one is pending.
+
+A runner that overrides `runNext()` or `nextDueAt()` gets no back-off: the default re-arm stays at
+1.5 s for it, and `nudge()` without an argument leaves a pending alarm where it is.
+
 ## Optional database leases
 
 `@openprim/jobs/db-poll/leases` composes the existing native database poller with

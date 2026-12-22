@@ -1,6 +1,6 @@
-import { it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createJobRegistry } from './index.js'
-import { JobRunnerDO, REARM_DELAY_MS, type DurableObjectAlarmContext } from './do-runner.js'
+import { JobRunnerDO, REARM_DELAY_MS, REARM_MAX_DELAY_MS, type DurableObjectAlarmContext } from './do-runner.js'
 import type { JobEnvelope } from './index.js'
 
 type Env = Record<string, never>
@@ -55,7 +55,7 @@ it('nudge sets alarm when none pending', async () => {
 
 it('nudge is no-op when alarm already pending', async () => {
   const ctx = fakeCtx()
-  await ctx.setAlarm(Date.now() + 5000)
+  await ctx.setAlarm(Date.now() + REARM_DELAY_MS)
   const registry = createJobRegistry<Env>()
   const runner = new TestRunner(ctx, registry, [])
   await runner.nudge()
@@ -204,4 +204,377 @@ it('a due time already past re-arms at once', async () => {
   await runner.alarm()
   expect(ctx.alarmAt()).toBeGreaterThanOrEqual(before)
   expect(ctx.alarmAt()).toBeLessThan(before + REARM_DELAY_MS)
+})
+
+describe('default back-off while nothing is ready', () => {
+  const START = Date.UTC(2026, 0, 1)
+  const HOUR = 3_600_000
+  type Queued = { dueAt: number; job: JobEnvelope }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: START })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The one stored alarm, which outlives an instance. `fire` clears it before the handler runs, as the platform does. */
+  function storedAlarm() {
+    let at: number | null = null
+    const ctx: DurableObjectAlarmContext = {
+      setAlarm: async (time) => { at = Number(time) },
+      getAlarm: async () => at,
+    }
+    return {
+      ctx,
+      /** How far away the pending alarm is, or null for none. */
+      delay: () => (at === null ? null : at - Date.now()),
+      /** Returns the time it fired at. */
+      async fire(runner: { alarm(): Promise<void> }) {
+        if (at === null) throw new Error('no alarm is pending')
+        const firedAt = Math.max(at, Date.now())
+        vi.setSystemTime(firedAt)
+        at = null
+        await runner.alarm()
+        return firedAt
+      },
+    }
+  }
+
+  /** Fires alarms until none is pending and returns when each one fired, in ms after START. */
+  async function drain(alarm: ReturnType<typeof storedAlarm>, runner: { alarm(): Promise<void> }) {
+    const wakes: number[] = []
+    while (alarm.delay() !== null) {
+      if (wakes.length === 100) throw new Error('the runner does not stop waking')
+      wakes.push(await alarm.fire(runner) - START)
+    }
+    return wakes
+  }
+
+  class QueueRunner extends JobRunnerDO<Env> {
+    constructor(ctx: DurableObjectAlarmContext, protected readonly queue: Queued[], handler: () => Promise<void> = async () => {}) {
+      const registry = createJobRegistry<Env>()
+      registry.register('a', okSchema(), handler)
+      super(ctx, registry, {})
+    }
+    protected async pullNext(): Promise<JobEnvelope | null> {
+      const index = this.queue.findIndex(({ dueAt }) => dueAt <= Date.now())
+      return index < 0 ? null : this.queue.splice(index, 1)[0]!.job
+    }
+    protected async hasBacklog(): Promise<boolean> {
+      return this.queue.length > 0
+    }
+  }
+
+  const queued = (dueAt: number): Queued => ({ dueAt, job: { type: 'a', payload: { n: 1 } } })
+
+  /** Fires `count` alarms and returns the delay each one re-armed with. */
+  async function delays(alarm: ReturnType<typeof storedAlarm>, runner: QueueRunner, count: number) {
+    const seen: (number | null)[] = []
+    for (let i = 0; i < count; i++) {
+      await alarm.fire(runner)
+      seen.push(alarm.delay())
+    }
+    return seen
+  }
+
+  it('doubles the delay on each idle tick in a row, up to REARM_MAX_DELAY_MS', async () => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [queued(START + 24 * HOUR)])
+    await runner.nudge()
+    expect(REARM_MAX_DELAY_MS).toBe(60_000)
+    expect(await delays(alarm, runner, 7)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000])
+  })
+
+  it('starts a job scheduled for later within REARM_MAX_DELAY_MS of its due time', async () => {
+    const alarm = storedAlarm()
+    const dueAt = START + HOUR
+    let startedAt = 0
+    const runner = new QueueRunner(alarm.ctx, [queued(dueAt)], async () => { startedAt = Date.now() })
+    await runner.nudge()
+    const wakes = await drain(alarm, runner)
+    expect(startedAt).toBeGreaterThanOrEqual(dueAt)
+    expect(startedAt - dueAt).toBeLessThanOrEqual(REARM_MAX_DELAY_MS)
+    expect(wakes.length).toBeLessThan(70)
+  })
+
+  it('a tick that found work goes back to REARM_DELAY_MS', async () => {
+    const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    const runner = new QueueRunner(alarm.ctx, queue)
+    await runner.nudge()
+    await delays(alarm, runner, 4)
+    queue.push(queued(START))
+    expect(await delays(alarm, runner, 2)).toEqual([REARM_DELAY_MS, 3_000])
+  })
+
+  it('an empty backlog ends the run of idle ticks', async () => {
+    const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    const runner = new QueueRunner(alarm.ctx, queue)
+    await runner.nudge()
+    await delays(alarm, runner, 4)
+    queue.length = 0
+    expect(await delays(alarm, runner, 1)).toEqual([null])
+    queue.push(queued(START + 2 * HOUR))
+    await runner.nudge()
+    expect(await delays(alarm, runner, 1)).toEqual([3_000])
+  })
+
+  it('a handler that throws re-arms at REARM_DELAY_MS', async () => {
+    const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    const runner = new QueueRunner(alarm.ctx, queue, async () => { throw new Error('transient') })
+    await runner.nudge()
+    await delays(alarm, runner, 4)
+    queue.push(queued(START))
+    await expect(alarm.fire(runner)).rejects.toThrow('transient')
+    expect(alarm.delay()).toBe(REARM_DELAY_MS)
+    expect(await delays(alarm, runner, 1)).toEqual([3_000])
+  })
+
+  it('a pullNext that throws re-arms at REARM_DELAY_MS and is not an idle tick', async () => {
+    const alarm = storedAlarm()
+    let broken = false
+    class Flaky extends QueueRunner {
+      protected override async pullNext() {
+        if (broken) throw new Error('storage unavailable')
+        return super.pullNext()
+      }
+    }
+    const runner = new Flaky(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    await delays(alarm, runner, 4)
+    broken = true
+    await expect(alarm.fire(runner)).rejects.toThrow('storage unavailable')
+    expect(alarm.delay()).toBe(REARM_DELAY_MS)
+    await expect(alarm.fire(runner)).rejects.toThrow('storage unavailable')
+    expect(alarm.delay()).toBe(REARM_DELAY_MS)
+    broken = false
+    expect(await delays(alarm, runner, 1)).toEqual([3_000])
+  })
+
+  it('a runner with its own runNext keeps REARM_DELAY_MS, also when it calls the default one', async () => {
+    const alarm = storedAlarm()
+    class OwnRunNext extends QueueRunner {
+      protected override async runNext() {
+        await super.runNext()
+      }
+    }
+    const runner = new OwnRunNext(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    expect(await delays(alarm, runner, 3)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS, REARM_DELAY_MS])
+    await alarm.ctx.setAlarm(Date.now() + 30_000)
+    await runner.nudge()
+    expect(alarm.delay()).toBe(30_000)
+  })
+
+  it('a runner with its own nextDueAt keeps REARM_DELAY_MS from super and its pending alarm on nudge()', async () => {
+    const alarm = storedAlarm()
+    class OwnNextDueAt extends QueueRunner {
+      protected override async nextDueAt() {
+        return super.nextDueAt()
+      }
+    }
+    const runner = new OwnNextDueAt(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    expect(await delays(alarm, runner, 3)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS, REARM_DELAY_MS])
+    await alarm.ctx.setAlarm(Date.now() + 30_000)
+    await runner.nudge()
+    expect(alarm.delay()).toBe(30_000)
+  })
+
+  it('nudge() brings a backed-off alarm forward to now, so new work starts at once', async () => {
+    const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    const handler = vi.fn(async () => {})
+    const runner = new QueueRunner(alarm.ctx, queue, handler)
+    await runner.nudge()
+    await delays(alarm, runner, 6)
+    queue.push(queued(START))
+    await runner.nudge()
+    expect(alarm.delay()).toBe(0)
+    await alarm.fire(runner)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  it.each([1, 6])('nudge() on a fresh instance brings forward an alarm backed off by %i idle ticks', async (ticks) => {
+    const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    const evicted = new QueueRunner(alarm.ctx, queue)
+    await evicted.nudge()
+    await delays(alarm, evicted, ticks)
+    await new QueueRunner(alarm.ctx, queue).nudge()
+    expect(alarm.delay()).toBe(0)
+  })
+
+  it('nudge() during an idle tick is not pushed back by the back-off', async () => {
+    const alarm = storedAlarm()
+    class NudgedMidTick extends QueueRunner {
+      protected override async hasBacklog() {
+        await this.nudge()
+        return super.hasBacklog()
+      }
+    }
+    const runner = new NudgedMidTick(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    await alarm.fire(runner)
+    expect(alarm.delay()).toBe(0)
+  })
+
+  it('nudge() leaves an alarm that the back-off cannot have set', async () => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [])
+    await runner.nudge(START + REARM_MAX_DELAY_MS + 1)
+    await runner.nudge()
+    expect(alarm.delay()).toBe(REARM_MAX_DELAY_MS + 1)
+    await runner.nudge(START + REARM_DELAY_MS)
+    await runner.nudge()
+    expect(alarm.delay()).toBe(REARM_DELAY_MS)
+  })
+
+  describe('a wake that nudge() displaced', () => {
+    /** Its `hasBacklog()` leaves out work due later, so only the displaced wake can start that work. */
+    class ReadyOnlyRunner extends QueueRunner {
+      protected override async hasBacklog() {
+        return this.queue.some(({ dueAt }) => dueAt <= Date.now())
+      }
+    }
+
+    /** Queues a job for each time in `dueAt` (ms after START). `duringFirst` runs inside the first handler call. */
+    function setup(dueAt: number[], duringFirst?: (runner: ReadyOnlyRunner) => Promise<void>) {
+      const alarm = storedAlarm()
+      const startedAt: number[] = []
+      const runner: ReadyOnlyRunner = new ReadyOnlyRunner(alarm.ctx, dueAt.map((at) => queued(START + at)), async () => {
+        startedAt.push(Date.now() - START)
+        if (startedAt.length === 1) await duringFirst?.(runner)
+      })
+      return { alarm, runner, startedAt }
+    }
+
+    it('comes back at its time, after the ready work ran', async () => {
+      const { alarm, runner, startedAt } = setup([0, 30_000])
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 30_000])
+      expect(startedAt).toEqual([0, 30_000])
+    })
+
+    it('comes back once after several nudge() calls, and a drained runner then stops waking', async () => {
+      const { alarm, runner } = setup([])
+      await runner.nudge(START + 30_000)
+      await Promise.all([runner.nudge(), runner.nudge(), runner.nudge()])
+      expect(await drain(alarm, runner)).toEqual([0, 30_000])
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([30_000])
+    })
+
+    it('comes back once when it is displaced again', async () => {
+      const { alarm, runner } = setup([])
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      await alarm.fire(runner)
+      expect(alarm.delay()).toBe(30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 30_000])
+    })
+
+    it.each([[30_000, 20_000], [20_000, 50_000]])('comes back, the earliest first, when two are displaced: %i, then %i during the tick', async (first, second) => {
+      const { alarm, runner, startedAt } = setup([0, first, second], async () => {
+        await runner.nudge(START + second)
+        await runner.nudge()
+      })
+      await runner.nudge(START + first)
+      await runner.nudge()
+      const inOrder = [first, second].sort((a, b) => a - b)
+      expect(await drain(alarm, runner)).toEqual([0, 0, ...inOrder])
+      expect(startedAt).toEqual([0, ...inOrder])
+    })
+
+    it('does not replace a later nudge(at) made during the tick', async () => {
+      const { alarm, runner, startedAt } = setup([0, 30_000, 50_000], () => runner.nudge(START + 50_000))
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 30_000, 50_000])
+      expect(startedAt).toEqual([0, 30_000, 50_000])
+    })
+
+    it('comes back after a nudge() during the tick', async () => {
+      const { alarm, runner, startedAt } = setup([0, 30_000], () => runner.nudge())
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 0, 30_000])
+      expect(startedAt).toEqual([0, 30_000])
+    })
+
+    it('comes back at once when it passed during the tick', async () => {
+      const { alarm, runner, startedAt } = setup([0, 30_000], async () => { vi.setSystemTime(START + 40_000) })
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 40_000])
+      expect(startedAt).toEqual([0, 40_000])
+    })
+
+    it('survives a handler that throws', async () => {
+      const { alarm, runner, startedAt } = setup([0, 30_000], async () => { throw new Error('transient') })
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      await expect(alarm.fire(runner)).rejects.toThrow('transient')
+      expect(await drain(alarm, runner)).toEqual([30_000])
+      expect(startedAt).toEqual([0, 30_000])
+    })
+
+    it('survives a hasBacklog() that throws', async () => {
+      const alarm = storedAlarm()
+      let broken = true
+      class Flaky extends ReadyOnlyRunner {
+        protected override async hasBacklog() {
+          if (broken) throw new Error('storage unavailable')
+          return super.hasBacklog()
+        }
+      }
+      const runner = new Flaky(alarm.ctx, [queued(START), queued(START + 30_000)])
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      await expect(alarm.fire(runner)).rejects.toThrow('storage unavailable')
+      broken = false
+      expect(await drain(alarm, runner)).toEqual([30_000])
+    })
+
+    it('comes back after earlier re-arms, once the ready work is drained', async () => {
+      const { alarm, runner, startedAt } = setup([0, 0, 0, 30_000])
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, REARM_DELAY_MS, 2 * REARM_DELAY_MS, 30_000])
+      expect(startedAt).toEqual([0, REARM_DELAY_MS, 2 * REARM_DELAY_MS, 30_000])
+    })
+
+    it('is not kept when nudge(at) displaced it', async () => {
+      const { alarm, runner } = setup([])
+      await runner.nudge(START + 30_000)
+      await runner.nudge(START + 20_000)
+      expect(await drain(alarm, runner)).toEqual([20_000])
+    })
+
+    it('comes before a later back-off re-arm', async () => {
+      const alarm = storedAlarm()
+      const runner = new QueueRunner(alarm.ctx, [queued(START + 30_000)])
+      await runner.nudge(START + 30_000)
+      await runner.nudge()
+      expect(await drain(alarm, runner)).toEqual([0, 3_000, 9_000, 21_000, 30_000])
+    })
+
+    it('is forgotten by an eviction before the tick, so then only a hasBacklog() that counts later work starts it', async () => {
+      const alarm = storedAlarm()
+      const dueAt = START + 30_000
+      const queue = [queued(dueAt)]
+      let startedAt = 0
+      const evicted = new QueueRunner(alarm.ctx, queue)
+      await evicted.nudge(dueAt)
+      await evicted.nudge()
+      await drain(alarm, new QueueRunner(alarm.ctx, queue, async () => { startedAt = Date.now() }))
+      expect(startedAt).toBeGreaterThanOrEqual(dueAt)
+      expect(startedAt - dueAt).toBeLessThanOrEqual(REARM_MAX_DELAY_MS)
+    })
+  })
 })
