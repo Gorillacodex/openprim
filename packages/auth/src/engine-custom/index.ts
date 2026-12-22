@@ -14,6 +14,7 @@ import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } f
 import { hasD1Storage } from './d1-session-storage.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
+import { issueRefreshToken } from './refresh-token.js'
 import {
   issueServiceToken,
   listServiceTokensForUser,
@@ -306,7 +307,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       }
 
       const sessionId = crypto.randomUUID()
-      const refreshToken = generateOpaqueToken()
+      const refreshToken = await issueRefreshToken(sessionId, jwtSecrets[0]!)
       const refreshTokenHash = await hashToken(refreshToken)
       const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
       const roles = parseRoles(user.roles)
