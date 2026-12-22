@@ -21,6 +21,7 @@ An application has many queries, and most of them hold something about the signe
 
 - It reads the client and changes nothing in it. `hydrate()` is for restoring only: it builds a new mutation for every stored one, whether or not the client already has it.
 - With no query and no mutation to save, also after trimming to `maxBytes`, the user's entry is removed and nothing is written. If the selected mutations alone are over `maxBytes`, the entry is removed too: an older one could hold a mutation that has already run.
+- The persister writes in a later task than the save. After uninstall that write is dropped, so that it cannot bring back an entry the host has just cleared at sign-out. The host therefore uninstalls first and clears second.
 - Query cache events schedule a save. With `shouldDehydrateMutation`, mutation cache events do too. Otherwise a paused mutation might not be saved, and one that has run could stay in storage until some query changed. The time between the run and the next save remains: a page closed in it leaves the mutation in storage, so a selected mutation must be safe to repeat.
 
 ## Stored entry

@@ -568,4 +568,23 @@ describe('persist', () => {
 
     expect(storage.length).toBe(0)
   })
+
+  it('drops a save that is already under way at sign-out', async () => {
+    const storage = new MemoryStorage()
+    const queryClient = new QueryClient()
+    const uninstall = install(queryClient, storage)
+    await load(queryClient, 'profile', { persist: true })
+    const write = vi.spyOn(storage, 'setItem')
+    const dehydrated = vi.spyOn(JSON, 'stringify')
+    await vi.advanceTimersByTimeAsync(SAVE_MS)
+    expect(dehydrated).toHaveBeenCalled() // the save has started
+    expect(write).not.toHaveBeenCalled() // and has not reached storage
+
+    uninstall()
+    queryClient.clear()
+    clearPersistedCache({ storage })
+    await waitForSave()
+
+    expect(storage.length).toBe(0)
+  })
 })

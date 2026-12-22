@@ -221,8 +221,16 @@ export function installPersistence(
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
   const throttleMs = options.throttleMs ?? DEFAULT_THROTTLE_MS
+  let active = true
   const persister = createSyncStoragePersister({
-    storage,
+    storage: {
+      getItem: (key) => storage.getItem(key),
+      // The persister writes in a later task. After uninstall, that write must not bring back a cleared entry.
+      setItem: (key, value) => {
+        if (active) storage.setItem(key, value)
+      },
+      removeItem: (key) => storage.removeItem(key),
+    },
     key: storageKey,
     throttleTime: 0,
   })
@@ -233,7 +241,6 @@ export function installPersistence(
   }
 
   let timeoutId: ReturnType<typeof setTimeout> | null = null
-  let active = true
 
   const flush = (): void => {
     timeoutId = null
