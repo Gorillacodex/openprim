@@ -7,6 +7,7 @@ export default defineConfig(
       'src/index.ts',
       'src/health.ts',
       'src/locking.ts',
+      'src/set-based.ts',
       'src/postgres/neon-http.ts',
       'src/postgres/neon-serverless.ts',
       'src/postgres/postgres-js.ts',

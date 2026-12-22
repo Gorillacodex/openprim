@@ -49,6 +49,11 @@
       "import": "./dist/postgres/pglite.js",
       "default": "./dist/postgres/pglite.js"
     },
+    "./set-based": {
+      "types": "./dist/set-based.d.ts",
+      "import": "./dist/set-based.js",
+      "default": "./dist/set-based.js"
+    },
     "./sqlite/d1": {
       "types": "./dist/sqlite/d1.d.ts",
       "import": "./dist/sqlite/d1.js",
