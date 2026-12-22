@@ -262,9 +262,9 @@ describe('reconcileStuckRefunds', () => {
     const lineId = created.lines[0]!.id
     const pendingPort: RefundPort = async () => ({ kind: 'pending' })
 
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
+    for (const operationId of ['one', 'two', 'three']) {
+      await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN, { operationId })
+    }
 
     const limited = await reconcileStuckRefunds(db, pendingPort, { limit: 2 })
     expect(limited.scanned).toBe(2)

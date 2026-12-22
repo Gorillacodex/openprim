@@ -124,8 +124,12 @@ export interface PaymentProvider {
  *          OR webhook_events.claimed_at < now() - INTERVAL '5 min')
  * RETURNING event_id;
  * ```
- * Empty `RETURNING` ⇒ `'lost'`. `markProcessed` sets `processed_at` ONLY after
- * all side-effects (module post + host dispatch) succeed.
+ * Empty `RETURNING` ⇒ SELECT the row: `processed_at` set ⇒ `'processed'`, otherwise
+ * `'in_flight'`. The difference matters: `'processed'` tells the provider to stop, while
+ * `'in_flight'` makes it deliver again, because the other delivery may still fail.
+ * `markProcessed` sets `processed_at` ONLY after all side-effects (module post + host
+ * dispatch) succeed. `releaseClaim` sets `claimed_at = NULL WHERE processed_at IS NULL`,
+ * so a delivery after a failure wins at once instead of waiting for the TTL.
  *
  * TTL corollary (host contract): the winner's post + dispatch MUST complete well
  * within the claim reclaim TTL — a `dispatch` running longer than the window lets
@@ -133,9 +137,12 @@ export interface PaymentProvider {
  * fast (enqueue to jobs/outbox, never do slow work inline), or widen the window
  * past worst-case dispatch latency.
  */
+export type WebhookClaim = 'won' | 'processed' | 'in_flight'
+
 export interface DedupStore {
-  claim(eventId: string): Promise<'won' | 'lost'>
+  claim(eventId: string): Promise<WebhookClaim>
   markProcessed(eventId: string): Promise<void>
+  releaseClaim?(eventId: string): Promise<void>
 }
 
 // ── IntentStore — M1/M2 durable charge-intent claim (host-implemented) ────────
@@ -502,7 +509,7 @@ export async function ingestWebhook<S extends Schema>(
     )
   }
 
-  let claim: 'won' | 'lost'
+  let claim: WebhookClaim
   try {
     claim = await dedupStore.claim(event.eventId)
   } catch {
@@ -512,8 +519,21 @@ export async function ingestWebhook<S extends Schema>(
     // maps an uncaught throw to a non-5xx → provider sees success → no retry → drop).
     return new Response('webhook claim failed', { status: 500 })
   }
-  if (claim === 'lost') {
+  if (claim === 'in_flight') {
+    // Another delivery is working on it and may still fail, so this one must not report success.
+    return new Response('webhook is being processed', { status: 503, headers: { 'Retry-After': '60' } })
+  }
+  if (claim !== 'won') {
+    // 'processed'. A store written for an earlier version answers 'lost', which was always acknowledged.
     return new Response(null, { status: 200 })
+  }
+  // Best effort: without it the claim expires by itself.
+  const release = async () => {
+    try {
+      await dedupStore.releaseClaim?.(event.eventId)
+    } catch {
+      /* the next delivery waits for the TTL */
+    }
   }
 
   try {
@@ -543,13 +563,15 @@ export async function ingestWebhook<S extends Schema>(
     }
   } catch {
     // Any throw from the module-owned post ⇒ 500, the safe retryable default.
+    await release()
     return new Response('webhook post failed', { status: 500 })
   }
 
   try {
     await dispatch(event)
   } catch {
-    // M6: dispatch threw after its effect — leave claim unmarked (TTL-heals).
+    // M6: dispatch threw after its effect — leave the event unprocessed, so the next delivery runs it again.
+    await release()
     return new Response('webhook handler failed after dispatch', { status: 500 })
   }
 
@@ -557,10 +579,8 @@ export async function ingestWebhook<S extends Schema>(
     await dedupStore.markProcessed(event.eventId)
   } catch {
     // markProcessed runs AFTER post+dispatch already succeeded ⇒ the event WAS
-    // fully processed, so 200 is truthful. 500 is strictly worse: the provider's
-    // fast retry re-enters, claim() finds the still-recent claim → 'lost' → 200 at
-    // the lost-branch BEFORE markProcessed is reached → repairs nothing, just emits
-    // spurious retry + 500-noise on a completed event. The processed_at-stays-NULL
+    // fully processed, so 200 is truthful, and a 500 would only make the provider
+    // deliver a completed event again. The processed_at-stays-NULL
     // residual (a post-TTL redelivery re-fires dispatch) is covered by dispatch
     // IDEMPOTENCY keyed by event id, not this Response. Completes the never-throws
     // invariant: ingestWebhook owns its Response on every await, including the last.

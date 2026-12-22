@@ -309,8 +309,10 @@ describe('Gate 4 — secaudit-checkout-* conformance (real Postgres)', () => {
       }),
     ])
 
-    expect(resA.status).toBe(200)
-    expect(resB.status).toBe(200)
+    // The loser hears "done" only if the winner had finished by then; otherwise the provider has to deliver again.
+    const statuses = [resA.status, resB.status].sort()
+    expect(statuses[0]).toBe(200)
+    expect([200, 503]).toContain(statuses[1])
     expect(settleSpy).toHaveBeenCalledTimes(1)
     expect(await countGrantsForOrder(db, charging.id)).toBe(1)
     settleSpy.mockRestore()
