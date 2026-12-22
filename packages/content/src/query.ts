@@ -292,7 +292,17 @@ export function buildContentQueryPredicate(
       }
     }
   }
+  // Otherwise a search would tell which words a protected body contains.
+  if (query.search !== undefined) {
+    const open = context.types.filter((type) => mayReadProtected(context.principal, type)).map((type) => type.key)
+    const unprotected = sql`NOT EXISTS (SELECT 1 FROM content_password_credentials pc WHERE pc.entry_id = content_entries.id)`
+    if (open.length < context.types.length) conditions.push(open.length ? or(unprotected, inArray(contentEntries.type, open))! : unprotected)
+  }
   return and(...conditions)!
+}
+
+function mayReadProtected(principal: ContentPrincipal, type: ResolvedContentType): boolean {
+  return principal.capabilities.has(type.capabilities.readProtected)
 }
 
 interface QueryRow extends Record<string, unknown> {
@@ -339,10 +349,12 @@ function termsByEntries(ids: readonly string[], rows: readonly QueryTermRow[]): 
   return map
 }
 
-function projectRows(rows: readonly QueryRow[], termRows: readonly QueryTermRow[]): ContentEntry[] {
+/** The body of a password-protected entry is left empty for a principal without the type's `readProtected` capability. */
+function projectRows(rows: readonly QueryRow[], termRows: readonly QueryTermRow[], context: ContentQueryContext): ContentEntry[] {
   const terms = termsByEntries(rows.map((row) => row.id), termRows)
+  const open = new Set(context.types.filter((type) => mayReadProtected(context.principal, type)).map((type) => type.key))
   return rows.map((row) => Object.freeze({
-    id:row.id,slug:row.slug,type:row.type,title:row.title,body:row.body,status:row.status,visibility:row.visibility,
+    id:row.id,slug:row.slug,type:row.type,title:row.title,body:bool(row.passwordProtected)&&!open.has(row.type)?'':row.body,status:row.status,visibility:row.visibility,
     publishedAt:row.publishedAt===null?null:date(row.publishedAt,'publishedAt'),author:row.author,terms:terms.get(row.id) ?? [],
     createdAt:date(row.createdAt,'createdAt'),updatedAt:date(row.updatedAt,'updatedAt'),parentId:row.parentId,menuOrder:Number(row.menuOrder),
     templateKey:row.templateKey,excerpt:row.excerpt,featuredMedia:(json(row.featuredMedia) ?? null) as ContentMediaRef|null,
@@ -439,7 +451,7 @@ export function prepareContentListD1(
       }
       return Object.freeze({
         page: Object.freeze({
-          items: projectRows(pageRows, termRows),
+          items: projectRows(pageRows, termRows, context),
           page: query.page,
           pageSize: query.pageSize,
           totalItems,
@@ -503,7 +515,7 @@ export async function listPage(db: ContentTransaction, queryInput: ContentListQu
     ? []
     : await db.execute<QueryTermRow>(termsQuery(sql.join(rows.map((row) => sql`${row.id}`), sql`, `)))
   return Object.freeze({
-    items: projectRows(rows, terms),
+    items: projectRows(rows, terms, context),
     page: query.page,
     pageSize: query.pageSize,
     totalItems,

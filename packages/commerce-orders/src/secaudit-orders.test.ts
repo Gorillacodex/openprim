@@ -290,7 +290,7 @@ describe('Gate 4 — secaudit-orders-* conformance', () => {
     await db.transaction((tx) => markPaid(tx, created.id, CHARGE_REF))
     await expect(
       db.transaction((tx) => markPaid(tx, created.id, CHARGE_REF)),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
 
     const [row] = await db.select().from(order).where(eq(order.id, created.id))
     expect(row?.status).toBe('paid')

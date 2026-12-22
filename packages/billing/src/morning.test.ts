@@ -61,6 +61,9 @@ describe('Morning billing provider', () => {
       },
     }
 
+    await expect(provider.charge({ ...request, currency: 'jpy' })).rejects.toThrow('do not support JPY')
+    expect(fetchImpl).not.toHaveBeenCalled()
+
     await expect(provider.charge(request)).resolves.toEqual({
       kind: 'requires_redirect',
       chargeKey: 'charge-42',

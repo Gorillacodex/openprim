@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebhookVerificationError } from '../errors.js'
 import { PaypalProvider, type PaypalCreds } from './index.js'
+import { decimalToMinorUnits, minorUnitsToDecimal, PaypalPayloadError } from './types.js'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -8,6 +10,9 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: { 'content-type': 'application/json' },
   })
 }
+
+/** The custom_id a refund with this key carries. */
+const reference = (refundKey: string) => createHash('sha256').update(refundKey).digest('hex')
 
 function textResponse(status: number, body: string): Response {
   return new Response(body, { status })
@@ -30,6 +35,7 @@ function createProvider(
 ): PaypalProvider {
   vi.stubGlobal('crypto', {
     subtle: {
+      digest: crypto.subtle.digest.bind(crypto.subtle),
       importKey: vi.fn(async () => ({ key: 'paypal-cert' } as unknown as CryptoKey)),
       verify: vi.fn(async () => true),
       ...subtleOverrides,
@@ -234,49 +240,110 @@ describe('billing/paypal', () => {
     })
   })
 
-  it('replays the exact durable refund request with the same PayPal request id', async () => {
+  it.each([
+    ['FAILED', 'throws'], ['CANCELLED', 'throws'], ['DENIED', 'throws'], ['PENDING', 'pending'], ['A_FUTURE_STATUS', 'pending'],
+  ])('a refund with status %s: %s', async (status, expected) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith('/v1/oauth2/token')) {
-        return jsonResponse(200, { access_token: 'access-token' })
-      }
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
+      if (init?.method === 'POST') return jsonResponse(201, { id: 'RFND-1', status })
+      return jsonResponse(200, { id: 'CAPTURE-1', amount: { currency_code: 'USD', value: '12.00' } })
+    }) as unknown as typeof fetch
+    const refund = createProvider(fetchMock).refund({ refundKey: 'k', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 })
+    if (expected === 'throws') await expect(refund).rejects.toMatchObject({ code: 'REFUND_FAILED', context: { status } })
+    else await expect(refund).resolves.toEqual({ kind: 'pending' })
+  })
+
+  it('confirms a completed refund when PayPal answers without the amount', async () => {
+    let asked: Headers | undefined
+    let sent: { custom_id?: string } = {}
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
       if (url.endsWith('/v2/payments/captures/CAPTURE-1')) {
-        return jsonResponse(200, {
-          id: 'CAPTURE-1',
-          amount: { currency_code: 'ILS', value: '12.00' },
-        })
+        return jsonResponse(200, { id: 'CAPTURE-1', amount: { currency_code: 'USD', value: '12.00' } })
       }
-      if (url.endsWith('/v2/payments/captures/CAPTURE-1/refund') && init?.method === 'POST') {
-        return jsonResponse(200, {
-          id: 'RFND-1',
-          status: 'COMPLETED',
-          amount: { currency_code: 'ILS', value: '12.00' },
-        })
+      if (url.endsWith('/refund') && init?.method === 'POST') {
+        asked = new Headers(init.headers)
+        sent = JSON.parse(String(init.body))
+        return jsonResponse(201, { id: 'RFND-1', status: 'COMPLETED' })
+      }
+      if (url.endsWith('/v2/payments/refunds/RFND-1')) {
+        return jsonResponse(200, { id: 'RFND-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '12.00' } })
       }
       throw new Error(`unexpected fetch ${url}`)
     }) as unknown as typeof fetch
-    const provider = createProvider(fetchMock)
+    await expect(createProvider(fetchMock).refund({ refundKey: 'refund:order%3A1', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 }))
+      .resolves.toMatchObject({ kind: 'refunded', providerRef: 'RFND-1', amount: 1200, currency: 'USD' })
+    expect(asked?.get('Prefer')).toBe('return=representation')
+    expect(sent.custom_id).toBe(reference('refund:order%3A1'))
+    // The format PayPal documents for this field in its answers.
+    expect(sent.custom_id).toMatch(/^[A-Za-z0-9_.,-]{1,127}$/)
+  })
 
-    await expect(
-      provider.reconcileRefund({
-        providerChargeId: 'CAPTURE-1',
-        amountMinor: 1200n,
-        currency: 'ILS',
-        refundKey: 'staff-refund:1',
-      }),
-    ).resolves.toEqual({
-      kind: 'confirmed',
-      providerRefundId: 'RFND-1',
-      amountMinor: 1200n,
-      currency: 'ILS',
+  describe('reconcileRefund', () => {
+    const request = { providerChargeId: 'CAPTURE-1', amountMinor: 1200n, currency: 'ILS', refundKey: 'staff-refund:1' }
+    const refund = (over: Record<string, unknown> = {}) =>
+      ({ id: 'RFND-1', status: 'COMPLETED', custom_id: reference('staff-refund:1'), amount: { currency_code: 'ILS', value: '12.00' }, ...over })
+    function lookup(refunds: unknown[], related: unknown = { related_ids: { order_id: 'ORDER-1' } }) {
+      const calls: string[] = []
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
+        calls.push((init?.method ?? 'GET') + ' ' + new URL(url).pathname)
+        if (url.endsWith('/v2/payments/captures/CAPTURE-1')) {
+          return jsonResponse(200, { id: 'CAPTURE-1', amount: { currency_code: 'ILS', value: '50.00' }, supplementary_data: related })
+        }
+        if (url.endsWith('/v2/checkout/orders/ORDER-1')) {
+          return jsonResponse(200, { id: 'ORDER-1', purchase_units: [{ payments: { captures: [], refunds } }] })
+        }
+        throw new Error(`unexpected fetch ${url}`)
+      }) as unknown as typeof fetch
+      return { provider: createProvider(fetchMock), calls }
+    }
+
+    it('confirms the refund made under the same key, and only reads', async () => {
+      const { provider, calls } = lookup([refund({ id: 'OTHER', custom_id: reference('staff-refund:2') }), refund()])
+      await expect(provider.reconcileRefund(request)).resolves.toEqual({
+        kind: 'confirmed', providerRefundId: 'RFND-1', amountMinor: 1200n, currency: 'ILS',
+      })
+      expect(calls).toEqual(['GET /v2/payments/captures/CAPTURE-1', 'GET /v2/checkout/orders/ORDER-1'])
     })
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/v2/payments/captures/CAPTURE-1/refund'),
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'PayPal-Request-Id': 'staff-refund:1' }),
-      }),
-    )
+    it.each([
+      ['no refund', []],
+      ['a refund without a key', [{ id: 'RFND-1', status: 'COMPLETED', amount: { currency_code: 'ILS', value: '12.00' } }]],
+      ['two refunds under one key', [refund(), refund({ id: 'RFND-2' })]],
+      ['another amount', [refund({ amount: { currency_code: 'ILS', value: '11.00' } })]],
+      ['another currency', [refund({ amount: { currency_code: 'USD', value: '12.00' } })]],
+      ['a refund still pending', [refund({ status: 'PENDING' })]],
+    ])('stays unknown for %s, and sends nothing', async (_name, refunds) => {
+      const { provider, calls } = lookup(refunds)
+      await expect(provider.reconcileRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+      expect(calls.every((call) => call.startsWith('GET '))).toBe(true)
+    })
+
+    it('stays unknown when PayPal does not name the order', async () => {
+      const { provider, calls } = lookup([refund()], null)
+      await expect(provider.reconcileRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+      expect(calls).toEqual(['GET /v2/payments/captures/CAPTURE-1'])
+    })
+
+    it('reports a refund PayPal refused', async () => {
+      const { provider } = lookup([refund({ status: 'FAILED' })])
+      await expect(provider.reconcileRefund(request)).resolves.toEqual({ kind: 'definite_failure', code: 'FAILED' })
+    })
+  })
+
+  it('converts amounts by currency', () => {
+    expect(minorUnitsToDecimal(500, 'JPY')).toBe('500')
+    expect(minorUnitsToDecimal(1205, 'USD')).toBe('12.05')
+    expect(minorUnitsToDecimal(120000, 'HUF')).toBe('1200')
+    expect(() => minorUnitsToDecimal(120001, 'HUF')).toThrow(PaypalPayloadError)
+    expect(decimalToMinorUnits('500', 'JPY')).toBe(500n)
+    expect(() => decimalToMinorUnits('500.5', 'JPY')).toThrow(PaypalPayloadError)
+    expect(decimalToMinorUnits('-12.5', 'USD')).toBe(-1250n)
+    expect(decimalToMinorUnits('12.050', null)).toBe(1205n)
   })
 
   it('refunds a recurring sale by its sale endpoint with exact partial amount and stable ID', async () => {
@@ -288,7 +355,7 @@ describe('billing/paypal', () => {
       throw new Error(`unexpected fetch ${url}`)
     }) as unknown as typeof fetch
     const provider = createProvider(fetchMock)
-    await expect(provider.reconcileSaleRefund({ providerChargeId: 'SALE-1', amountMinor: 325n,
+    await expect(provider.refundSale({ providerChargeId: 'SALE-1', amountMinor: 325n,
       currency: 'USD', refundKey: 'staff-refund-1' })).resolves.toEqual({ kind: 'confirmed',
       providerRefundId: 'REFUND-1', amountMinor: 325n, currency: 'USD' })
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/v1/payments/sale/SALE-1/refund'),
@@ -304,13 +371,13 @@ describe('billing/paypal', () => {
     })
     const provider = createProvider(fetchMock as unknown as typeof fetch)
     const request = { providerChargeId: 'SALE-1', amountMinor: 325n, currency: 'USD', refundKey: 'staff-refund-1' }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     fetchMock.mockRejectedValueOnce(new Error('network outcome unknown'))
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     const calls = fetchMock.mock.calls.length
-    await expect(provider.reconcileSaleRefund({ ...request, currency: 'JPY' })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
-    await expect(provider.reconcileSaleRefund({ ...request, providerChargeId: '../CAPTURE' })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
-    await expect(provider.reconcileSaleRefund({ ...request, refundKey: 'x'.repeat(39) })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
+    await expect(provider.refundSale({ ...request, currency: 'JPY' })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
+    await expect(provider.refundSale({ ...request, providerChargeId: '../CAPTURE' })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
+    await expect(provider.refundSale({ ...request, refundKey: 'x'.repeat(39) })).resolves.toEqual({ kind: 'definite_failure', code: 'INVALID_INPUT' })
     expect(fetchMock).toHaveBeenCalledTimes(calls)
   })
 
@@ -320,15 +387,15 @@ describe('billing/paypal', () => {
       ? jsonResponse(200, { access_token: 'access-token' }) : jsonResponse(201, response))
     const provider = createProvider(fetchMock as unknown as typeof fetch)
     const request = { providerChargeId: 'SALE-1', amountMinor: 325n, currency: 'USD', refundKey: 'staff-refund-1' }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     response = { id: 'REFUND-1', amount: { total: '3.25', currency: 'USD' } }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     response = { state: 'completed', amount: { total: '3.25', currency: 'USD' } }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     response = { id: 'REFUND-1', state: 'completed', sale_id: 'OTHER-SALE', amount: { total: '3.25', currency: 'USD' } }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
     response = { id: 'REFUND-1', state: 'completed', amount: { total: '3.25', currency: 42 } }
-    await expect(provider.reconcileSaleRefund(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
+    await expect(provider.refundSale(request)).resolves.toEqual({ kind: 'pending_or_unknown' })
   })
 
   it('never posts a capture refund without currency and keeps bad completed facts unknown', async () => {

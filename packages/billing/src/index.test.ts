@@ -21,6 +21,7 @@ import {
   type ChargeRequest,
   type ChargeResult,
   type DedupStore,
+  type WebhookClaim,
   type IntentStore,
   type LedgerSeam,
   type PaymentProvider,
@@ -53,7 +54,7 @@ async function createTestDb(): Promise<TransactionalDatabase<TestSchema>> {
 }
 
 function createFakeDedupStore(
-  outcomes: Record<string, 'won' | 'lost'> = {},
+  outcomes: Record<string, WebhookClaim> = {},
 ): DedupStore & { marked: string[]; claims: string[] } {
   const marked: string[] = []
   const claims: string[] = []
@@ -512,10 +513,53 @@ describe('ingestWebhook settlement path', () => {
 })
 
 describe('ingestWebhook M5 claim floor', () => {
-  it('returns 200 without dispatch or ledger post when claim is lost', async () => {
+  it('a delivery during the first one, or after its failure, never reports success before the payment is recorded', async () => {
+    const db = await createTestDb()
+    const state = { holder: null as string | null, processed: false }
+    const dedupStore: DedupStore = {
+      claim: async (_eventId, token) => {
+        if (state.processed) return 'processed'
+        if (state.holder) return 'in_flight'
+        state.holder = token
+        return 'won'
+      },
+      markProcessed: async () => { state.processed = true },
+      releaseClaim: async (_eventId, token) => { if (state.holder === token) state.holder = null },
+    }
+    const provider = makeProvider({
+      provider: 'stripe',
+      parseWebhook: vi.fn(async (): Promise<ProviderEvent> => ({
+        eventId: 'evt_retry', kind: 'settlement', chargeKey: 'ord-retry', providerRef: 'pi_retry', amount: 1000, currency: 'USD',
+      })),
+    })
+    const deliver = (dispatch: () => Promise<void> = async () => {}) => ingestWebhook(
+      new Request('https://host/webhook', { method: 'POST', body: '{}' }),
+      { provider, dedupStore, dispatch, ledger: asLedgerSeam(), db },
+    )
+
+    let during: Response | undefined
+    const failed = await deliver(async () => {
+      during = await deliver()
+      throw new Error('fulfilment unavailable')
+    })
+    expect([during?.status, during?.headers.get('Retry-After'), failed.status]).toEqual([503, '60', 500])
+    // One whose claim expired fails while another delivery holds the event: that claim stays.
+    await deliver(async () => {
+      state.holder = 'a later delivery'
+      throw new Error('too slow')
+    })
+    expect(state.holder).toBe('a later delivery')
+    state.holder = null
+    expect((await deliver()).status).toBe(200)
+    expect(state.processed).toBe(true)
+    expect((await deliver(async () => { throw new Error('must not run again') })).status).toBe(200)
+    expect(await db.select().from(ledgerEntries)).toHaveLength(1)
+  })
+
+  it.each(['processed', 'lost'])('returns 200 without dispatch or ledger post when the claim is %s', async (claim) => {
     const db = await createTestDb()
     const { ledger, calls } = createTrackingLedger()
-    const dedup = createFakeDedupStore({ evt_lost: 'lost' })
+    const dedup = createFakeDedupStore({ evt_lost: claim as WebhookClaim })
     const dispatch = vi.fn()
     const provider = makeProvider({
       provider: 'stripe',

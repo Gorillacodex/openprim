@@ -1,4 +1,4 @@
-import type { RefundRequest, RefundResult } from '@openprim/billing'
+import type { PaymentProvider, RefundRequest, RefundResult } from '@openprim/billing'
 import type { Actor } from '../types.js'
 
 export type ReturnStatus =
@@ -40,6 +40,13 @@ export type ReturnEvent =
   | { type: 'return.refunded' }
   | { type: 'return.overridden'; to: ReturnStatus }
 
+/**
+ * Sends a refund. `chargeKey` is the order's `chargeRef` and `refundId` the id of our refund. For PayPal, pass the capture on:
+ * `(req) => paypal.refund({ ...req, providerChargeId: req.chargeKey })`.
+ */
 export type RefundPort = (req: RefundRequest) => Promise<RefundResult>
+
+/** Reads a refund at the provider without sending one. The payment provider itself fits. */
+export type RefundLookup = Pick<PaymentProvider, 'reconcileRefund'>
 
 export type { RefundRequest, RefundResult }

@@ -294,6 +294,39 @@ export type WebPushChannelOpts = {
   vapid: WebPushVapidKeys
   ttl?: number
   fetch?: typeof fetch
+  /**
+   * Narrows the public HTTPS hosts a subscription may name. Set it when the server can reach internal hosts that have a public
+   * name and certificate. `isKnownPushService` accepts the services of the major browsers.
+   */
+  allowEndpoint?: (endpoint: URL) => boolean
+}
+
+const PUSH_SERVICES = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com']
+const PUSH_SERVICE_DOMAINS = ['.push.apple.com', '.notify.windows.com', '.push.services.mozilla.com']
+
+/** True for the push services of Chrome, Edge, Firefox and Safari. */
+export function isKnownPushService(endpoint: URL): boolean {
+  return PUSH_SERVICES.includes(endpoint.hostname) || PUSH_SERVICE_DOMAINS.some((domain) => endpoint.hostname.endsWith(domain))
+}
+
+const LOCAL_NAMES = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|corp|arpa|svc|consul)$/
+
+/**
+ * The browser supplies the endpoint, so it may name any address. Push services are public HTTPS hosts on the default port.
+ * This checks the name only: a public name can point at a private address, which `allowEndpoint` is for.
+ */
+function pushEndpoint(value: unknown): URL | null {
+  let url: URL
+  try {
+    url = new URL(String(value))
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/\.+$/, '')
+  const literalAddress = host.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(host)
+  if (url.protocol !== 'https:' || url.port !== '' || url.username !== '' || url.password !== '') return null
+  if (literalAddress || !host.includes('.') || LOCAL_NAMES.test(host)) return null
+  return url
 }
 
 export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
@@ -304,6 +337,13 @@ export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
     channel: 'webpush',
     async send(rendered: RenderedMessage, recipient): Promise<ChannelResult> {
       const sub = recipient as WebPushSubscription
+      const endpoint = pushEndpoint(sub?.endpoint)
+      if (endpoint === null || opts.allowEndpoint?.(endpoint) === false) {
+        return {
+          ok: false,
+          error: { message: 'push endpoint is not allowed', code: 'invalid_endpoint', retryable: false },
+        }
+      }
       try {
         const encrypted = await encryptWebPushPayload({
           payload: rendered.body,
@@ -311,13 +351,15 @@ export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
           clientAuth: sub.keys.auth,
         })
 
-        const aud = new URL(sub.endpoint).origin
+        const aud = endpoint.origin
         const exp = Math.floor(Date.now() / 1000) + 12 * 60 * 60
         const jwt = await createVapidJwt(opts.vapid, aud, exp)
         const vapidPublic = opts.vapid.publicKey.replace(/\s+/g, '')
 
-        const res = await http(sub.endpoint, {
+        const res = await http(endpoint.href, {
           method: 'POST',
+          // A redirect could lead back to a private address.
+          redirect: 'manual',
           headers: {
             Authorization: `vapid t=${jwt}, k=${vapidPublic}`,
             'Content-Encoding': 'aes128gcm',

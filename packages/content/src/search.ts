@@ -5,7 +5,8 @@ import type { SearchProvider } from '@openprim/search'
 import { type Actor } from './authz.js'
 import { contentEntries, type ContentSchema, type ContentTransaction } from './schema.js'
 import type { ContentSearchAdapter } from './query.js'
-import { visibilityPredicate } from './store.js'
+import { safeSnippet } from './search-snippet.js'
+import { protectedSearchPredicate, visibilityPredicate } from './store.js'
 
 /** Additive, idempotent-guarded FTS DDL — host splits on `;` and runs per-statement (neon-http). */
 export const contentSearchMigrationSql = (table = 'content_entries', config = 'english'): string =>
@@ -43,6 +44,8 @@ export function createContentSearchProvider(opts?: {
     const vis = visibilityPredicate(ctx.viewer)
     const conditions: SQL[] = [match]
     if (vis) conditions.unshift(vis)
+    const unprotected = protectedSearchPredicate(ctx.viewer)
+    if (unprotected) conditions.push(unprotected)
     if (types && types.length > 0) conditions.push(drizzle.inArray(contentEntries.type, types))
     const where = conditions.length === 1 ? conditions[0]! : drizzle.and(...conditions)!
 
@@ -81,7 +84,7 @@ export function createContentSearchProvider(opts?: {
         id: row.id,
         rank: row.rank,
         title: row.title,
-        snippetHtml: row.snippet_html,
+        snippetHtml: safeSnippet(row.snippet_html, { start: '', stop: '' }),
       })),
       total,
     }

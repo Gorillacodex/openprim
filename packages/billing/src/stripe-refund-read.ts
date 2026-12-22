@@ -6,7 +6,7 @@ const unknownResult = (): RefundReconciliationResult => ({ kind: 'pending_or_unk
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 }
-function refundId(value: unknown): value is string { return typeof value === 'string' && value.length <= 255 && /^re_[A-Za-z0-9_]+$/.test(value) }
+function refundId(value: unknown): value is string { return typeof value === 'string' && value.length <= 255 && /^(?:re|pyr)_[A-Za-z0-9_]+$/.test(value) }
 interface Candidate { id: string; status: unknown }
 function complete(candidate: Candidate | null, original: RefundReconciliationRequest): RefundReconciliationResult {
   if (candidate?.status === 'succeeded') return { kind: 'confirmed', providerRefundId: candidate.id, amountMinor: original.amountMinor, currency: original.currency }

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { appendEntry } from '@openprim/ledger'
 import { ledgerEntryVesting, walletVesting, settleClawback } from '@openprim/ledger/vesting'
-import type { PayoutProvider } from '@openprim/billing/payouts'
+import { PayoutError, type PayoutProvider } from '@openprim/billing/payouts'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
 import { createUser } from './test/fixtures.js'
 import { accrueCommission } from './accrual.js'
 import { affiliateEntriesTable, affiliateEnrollmentsTable, affiliatePayoutsTable, affiliatePayoutTransfersTable } from './schema.js'
 import { settlePayout, sweepStuckPayouts } from './payout.js'
-import { requestReviewedPayout, sendReviewedPayout, reconcileReviewedPayout, cancelReviewedPayout } from './payouts.js'
+import { requestReviewedPayout, sendReviewedPayout, reconcileReviewedPayout, releaseUnsentPayout, cancelReviewedPayout } from './payouts.js'
 
 let db: TestDb
 let ownerId: string
@@ -30,6 +31,13 @@ function provider(outcome: 'submitted' | 'paid' | 'failed' | 'unknown' = 'submit
     readPayout: vi.fn(async () => ({ status: 'paid' as const, providerRef: 'TEST_BATCH' })) }
 }
 async function balance() { const [row] = await db.select().from(walletVesting).where(eq(walletVesting.ownerId, ownerId)); return row! }
+
+/** The refund of a commission, as a host records it. */
+async function clawback(tx: Parameters<Parameters<TestDb['transaction']>[0]>[0], owner: string, earnedSourceId: string, part?: string): Promise<void> {
+  const sourceId = ['clawback', earnedSourceId, ...(part ? [part] : [])].join(':')
+  const { id } = await appendEntry(tx, { key: `refund_clawback:purchase:${sourceId}`, delta: -700n, reason: 'refund_clawback', ref: { userId: owner, sourceType: 'purchase', sourceId } })
+  await tx.insert(affiliateEntriesTable).values({ entryId: id!, ownerId: owner, entryType: 'refund_clawback', sourceType: 'purchase', sourceId })
+}
 
 describe('secaudit-reviewed-payout SQL lifecycle', () => {
   it('reserves matured funds once, retains the tuple and rejects conflicting replay', async () => {
@@ -87,7 +95,7 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     const rail = provider('unknown')
     expect((await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })).state).toBe('unknown')
     await db.update(affiliatePayoutsTable).set({ processingAt: new Date(0) }).where(eq(affiliatePayoutsTable.id, req.payoutId))
-    expect(await sweepStuckPayouts(db)).toEqual({ reclaimed: 0 })
+    expect(await sweepStuckPayouts(db)).toEqual({ reclaimed: 0, unresolved: [] })
     expect((await balance()).maturedMinor).toBe(5000n)
     expect((await reconcileReviewedPayout(db, rail, { payoutId: req.payoutId })).state).toBe('unknown')
     expect(rail.readPayout).not.toHaveBeenCalled()
@@ -95,6 +103,74 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })
     expect(rail.submitPayout).toHaveBeenCalledTimes(1)
   })
+  it('is not held up by the refund of a commission that has not matured', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const sourceId = crypto.randomUUID(), matureAt = new Date(Date.now() + 86_400_000)
+    await db.transaction(async tx => {
+      await accrueCommission(tx, { userId: ownerId, amountMinor: 700n, entryType: 'affiliate_commission', sourceType: 'purchase', sourceId, matureAt })
+      await clawback(tx, ownerId, sourceId)
+    })
+    // The same purchase paid somebody else, too. Their open clawback stays theirs.
+    const other = (await createUser(db)).id
+    await db.transaction(tx => clawback(tx, other, sourceId, 'other'))
+    expect((await sendReviewedPayout(db, provider(), { payoutId: req.payoutId, approval })).state).toBe('submitted')
+  })
+
+  it('is held up by an open refund of its owner, although the purchase has not matured for somebody else', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const sourceId = crypto.randomUUID(), other = (await createUser(db)).id
+    await db.transaction(async tx => {
+      await accrueCommission(tx, { userId: other, amountMinor: 700n, entryType: 'referral_reward', sourceType: 'purchase', sourceId, matureAt: new Date(Date.now() + 86_400_000) })
+      await clawback(tx, ownerId, sourceId)
+    })
+    await expect(sendReviewedPayout(db, provider(), { payoutId: req.payoutId, approval })).rejects.toMatchObject({ code: 'PAYOUT_FUNDS_CHANGED' })
+  })
+
+  it('puts it on record when a released payout turns out to have been sent', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const rail = provider('unknown')
+    await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })
+    await db.update(affiliatePayoutTransfersTable).set({ attemptedAt: new Date(0) }).where(eq(affiliatePayoutTransfersTable.payoutId, req.payoutId))
+    await releaseUnsentPayout(db, { payoutId: req.payoutId })
+    // A mistyped reference: the provider cannot confirm it, so it is not kept.
+    const unconfirmed = { ...rail, readPayout: async (_request: unknown, ref: string) => ({ status: 'unknown' as const, providerRef: ref, code: 'FIXTURE' }) }
+    expect(await reconcileReviewedPayout(db, unconfirmed, { payoutId: req.payoutId, providerRef: 'WRONG_BATCH' }))
+      .toMatchObject({ state: 'failed', providerRef: null, errorCode: 'PAYOUT_NOT_SENT' })
+    const found = () => reconcileReviewedPayout(db, rail, { payoutId: req.payoutId, providerRef: 'TEST_BATCH' })
+    await expect(found()).rejects.toMatchObject({ code: 'PAYOUT_SENT_AFTER_RELEASE' })
+    expect(await found()).toMatchObject({ state: 'failed', providerRef: 'TEST_BATCH', errorCode: 'PAYOUT_SENT_AFTER_RELEASE' })
+  })
+
+  it('leaves a payout the provider cannot make unsent, so that it can be cancelled', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const rail = { ...provider(), checkPayout: () => { throw new PayoutError('PAYOUT_UNSUPPORTED_CURRENCY') } }
+    await expect(sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })).rejects.toMatchObject({ code: 'PAYOUT_UNSUPPORTED_CURRENCY' })
+    expect(rail.submitPayout).not.toHaveBeenCalled()
+    expect((await cancelReviewedPayout(db, req)).state).toBe('cancelled')
+    expect((await balance()).maturedMinor).toBe(10_000n)
+  })
+
+  it('gives the funds of an unsent payout back once, and only when it can no longer be under way', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const release = () => releaseUnsentPayout(db, { payoutId: req.payoutId })
+    await expect(release()).rejects.toMatchObject({ code: 'PAYOUT_INVALID_STATE' })
+    await sendReviewedPayout(db, provider('unknown'), { payoutId: req.payoutId, approval })
+    await expect(release()).rejects.toMatchObject({ code: 'PAYOUT_INVALID_STATE' })
+    await db.update(affiliatePayoutTransfersTable).set({ attemptedAt: new Date(0) }).where(eq(affiliatePayoutTransfersTable.payoutId, req.payoutId))
+    expect((await release()).state).toBe('failed')
+    expect((await release()).state).toBe('failed')
+    expect((await balance()).maturedMinor).toBe(10_000n)
+    expect((await requestReviewedPayout(db, input())).state).toBe('ready')
+  })
+
+  it('never releases a payout that has a provider reference', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    await sendReviewedPayout(db, provider('submitted'), { payoutId: req.payoutId, approval })
+    await db.update(affiliatePayoutTransfersTable).set({ attemptedAt: new Date(0) }).where(eq(affiliatePayoutTransfersTable.payoutId, req.payoutId))
+    await expect(releaseUnsentPayout(db, { payoutId: req.payoutId })).rejects.toMatchObject({ code: 'PAYOUT_INVALID_STATE' })
+    expect((await balance()).maturedMinor).toBe(5000n)
+  })
+
   it('restores a confirmed rejection once and refuses cancellation after submission', async () => {
     const req = input(); await requestReviewedPayout(db, req)
     const rail = provider('failed')

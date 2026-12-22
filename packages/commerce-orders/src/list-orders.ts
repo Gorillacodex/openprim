@@ -10,7 +10,7 @@ import {
 } from 'drizzle-orm'
 import type { Querier } from '@openprim/db'
 import { OrderValidationError } from './errors.js'
-import { assembleOrder, loadOrdersChildrenBatch } from './order-assembly.js'
+import { assembleOrder, loadOrdersChildrenBatch, vendorOrder } from './order-assembly.js'
 import { order, orderLine, type OrdersSchema } from './schema.js'
 import {
   ORDER_LIST_DEFAULT_LIMIT,
@@ -23,6 +23,7 @@ import {
 } from './types.js'
 
 const CURSOR_SEP = '|'
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 /**
  * Role precedence for list scope (A6 — applied in SQL WHERE):
@@ -54,7 +55,7 @@ function decodeCursor(cursor: string): { createdAt: Date; id: string } {
   const createdAtRaw = cursor.slice(0, sep)
   const id = cursor.slice(sep + 1)
   const createdAt = new Date(createdAtRaw)
-  if (Number.isNaN(createdAt.getTime())) {
+  if (Number.isNaN(createdAt.getTime()) || !UUID.test(id)) {
     throw new OrderValidationError('cursor')
   }
   return { createdAt, id }
@@ -145,14 +146,16 @@ export async function listOrders(
   const { linesByOrderId, splitsByOrderId, stepsByOrderId } =
     await loadOrdersChildrenBatch(q, orderIds)
 
-  const items = pageRows.map((row) =>
-    assembleOrder(
+  const items = pageRows.map((row) => {
+    const full = assembleOrder(
       row,
       linesByOrderId.get(row.id) ?? [],
       splitsByOrderId.get(row.id) ?? [],
       stepsByOrderId.get(row.id) ?? {},
-    ),
-  )
+    )
+    const ownPurchase = actor.userId !== undefined && row.buyerUserId === actor.userId
+    return actor.isAdmin === true || ownPurchase || actor.vendorId === undefined ? full : vendorOrder(full, actor.vendorId)
+  })
 
   const last = pageRows[pageRows.length - 1]
   const nextCursor =

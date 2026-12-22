@@ -8,10 +8,22 @@ export type OtpRecord = {
   attempts: number
 }
 
+/**
+ * Host-implemented. `chargeAttempt` and `consume` must each be one atomic operation, because guesses can arrive at
+ * the same moment: with a separate read and write, all of them would count as the first. Use SQL or a Durable Object;
+ * an eventually consistent key-value store cannot implement this.
+ */
 export type OtpStore = {
   get(key: string): Promise<OtpRecord | null>
+  /** Stores the code, replacing an earlier one for the same key. */
   set(key: string, record: OtpRecord): Promise<void>
-  delete(key: string): Promise<void>
+  /**
+   * `UPDATE … SET attempts = attempts + 1 WHERE key = $1 AND code_hash = $2 AND attempts < $3`.
+   * True only if it changed a row.
+   */
+  chargeAttempt(key: string, codeHash: string, maxAttempts: number): Promise<boolean>
+  /** `DELETE … WHERE key = $1 AND code_hash = $2`. True only if it deleted a row, so a code works once. */
+  consume(key: string, codeHash: string): Promise<boolean>
 }
 
 export type OtpEmailConfig = {
@@ -20,6 +32,10 @@ export type OtpEmailConfig = {
   from: string
   ttlMs?: number
   maxAttempts?: number
+  /**
+   * Called with the trimmed, lowercased address before a code is issued. Every new code comes with a full set of
+   * attempts, so this limit also bounds how many guesses one address gets.
+   */
   rateLimit?: (email: string) => Promise<boolean>
 }
 
@@ -44,6 +60,14 @@ function randomCode(): string {
   return String(n % 1_000_000).padStart(6, '0')
 }
 
+// One bare address. "Name <a@b.c>" or a list would reach the same mailbox under another key.
+const BARE_ADDRESS = /^[^\s<>,;:"()[\]\\@]+@[^\s<>,;:"()[\]\\@]+$/
+
+function normalizeEmail(email: string): string | null {
+  const normalized = email.trim().toLowerCase()
+  return normalized.length <= 254 && BARE_ADDRESS.test(normalized) ? normalized : null
+}
+
 export function createOtpEmail(config: OtpEmailConfig) {
   const mail = createMail(config.mail)
   const ttlMs = config.ttlMs ?? 10 * 60 * 1000
@@ -51,16 +75,18 @@ export function createOtpEmail(config: OtpEmailConfig) {
 
   return {
     async issueAndSend(
-      email: string,
+      rawEmail: string,
       message: { subject: string; text: string },
     ): Promise<{ expiresAt: number }> {
+      const email = normalizeEmail(rawEmail)
+      if (!email) throw new OtpError('invalid email address')
       if (config.rateLimit && !(await config.rateLimit(email))) {
         throw new OtpError('rate limited')
       }
       const code = randomCode()
       const codeHash = await hashToken(code)
       const expiresAt = Date.now() + ttlMs
-      await config.store.set(email.toLowerCase(), { codeHash, expiresAt, attempts: 0 })
+      await config.store.set(email, { codeHash, expiresAt, attempts: 0 })
       await mail.send({
         from: config.from,
         to: email,
@@ -70,23 +96,23 @@ export function createOtpEmail(config: OtpEmailConfig) {
       return { expiresAt }
     },
 
-    async verify(email: string, code: string): Promise<boolean> {
-      const key = email.toLowerCase()
-      const record = await config.store.get(key)
-      if (!record) return false
+    async verify(rawEmail: string, code: string): Promise<boolean> {
+      const email = normalizeEmail(rawEmail)
+      const record = email && (await config.store.get(email))
+      if (!email || !record) return false
       if (Date.now() > record.expiresAt) {
-        await config.store.delete(key)
+        await config.store.consume(email, record.codeHash)
         throw new OtpExpiredError('otp expired')
       }
-      if (record.attempts >= maxAttempts) {
+      // Charge the attempt BEFORE comparing — an aborted/crashed verify must not be a free guess.
+      if (!(await config.store.chargeAttempt(email, record.codeHash, maxAttempts))) {
+        const current = await config.store.get(email)
+        // The code was used or replaced in the meantime.
+        if (current?.codeHash !== record.codeHash) return false
         throw new OtpAttemptsExceededError('otp attempts exceeded')
       }
-      // Charge the attempt BEFORE comparing — an aborted/crashed verify must not be a free guess.
-      await config.store.set(key, { ...record, attempts: record.attempts + 1 })
-      const ok = await verifyToken(code, record.codeHash)
-      if (!ok) return false
-      await config.store.delete(key)
-      return true
+      if (!(await verifyToken(code, record.codeHash))) return false
+      return config.store.consume(email, record.codeHash)
     },
   }
 }

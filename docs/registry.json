@@ -5,7 +5,7 @@
   },
   "modules": {
     "@openprim/affiliate": {
-      "version": "0.1.3",
+      "version": "0.2.0",
       "directory": "packages/affiliate",
       "description": "Referral links, commissions, fraud checks and payouts for a partner program.",
       "deps": [
@@ -51,7 +51,7 @@
       ]
     },
     "@openprim/affiliate-react": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/affiliate-react",
       "description": "React hooks for a partner dashboard: links, earnings and payout requests.",
       "deps": [
@@ -131,7 +131,7 @@
       ]
     },
     "@openprim/auth": {
-      "version": "0.2.2",
+      "version": "0.3.0",
       "directory": "packages/auth",
       "description": "Sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
       "deps": [
@@ -182,7 +182,7 @@
       ]
     },
     "@openprim/auth-react": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/auth-react",
       "description": "React hooks for sign-in, sign-up and password reset, plus role and permission checks.",
       "deps": [
@@ -199,7 +199,7 @@
       ]
     },
     "@openprim/billing": {
-      "version": "0.1.3",
+      "version": "0.2.0",
       "directory": "packages/billing",
       "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
       "deps": [
@@ -239,7 +239,7 @@
       ]
     },
     "@openprim/billing-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/billing-react",
       "description": "Stripe's payment form for React, with hooks to confirm the payment.",
       "deps": [
@@ -315,7 +315,7 @@
       ]
     },
     "@openprim/comments": {
-      "version": "0.2.2",
+      "version": "0.2.3",
       "directory": "packages/comments",
       "description": "Threaded comments with moderation and optional AI spam filtering.",
       "deps": [
@@ -429,7 +429,7 @@
       ]
     },
     "@openprim/commerce-checkout": {
-      "version": "0.1.3",
+      "version": "0.2.0",
       "directory": "packages/commerce-checkout",
       "description": "Turns a cart into a paid order, and finds payments that got stuck.",
       "deps": [
@@ -471,7 +471,7 @@
       ]
     },
     "@openprim/commerce-checkout-react": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/commerce-checkout-react",
       "description": "React hooks for starting and confirming checkout.",
       "deps": [
@@ -498,7 +498,7 @@
       ]
     },
     "@openprim/commerce-fulfillment": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/commerce-fulfillment",
       "description": "Digital access, vouchers and shipping. Connect your own carrier.",
       "deps": [
@@ -556,7 +556,7 @@
       ]
     },
     "@openprim/commerce-marketplace": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/commerce-marketplace",
       "description": "Seller sign-up, listings, commission and payouts.",
       "deps": [
@@ -600,7 +600,7 @@
       ]
     },
     "@openprim/commerce-marketplace-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-marketplace-react",
       "description": "React hooks for a seller dashboard: products, orders and earnings.",
       "deps": [
@@ -629,7 +629,7 @@
       ]
     },
     "@openprim/commerce-orders": {
-      "version": "0.1.3",
+      "version": "0.2.0",
       "directory": "packages/commerce-orders",
       "description": "Orders, payments, returns and refunds.",
       "deps": [
@@ -659,7 +659,7 @@
       ]
     },
     "@openprim/commerce-orders-react": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/commerce-orders-react",
       "description": "React hooks for order lists and order pages.",
       "deps": [
@@ -740,7 +740,7 @@
       ]
     },
     "@openprim/content": {
-      "version": "0.2.2",
+      "version": "0.3.0",
       "directory": "packages/content",
       "description": "Posts and pages with drafts, scheduling, revision history and feeds.",
       "deps": [
@@ -784,7 +784,7 @@
       ]
     },
     "@openprim/content-react": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/content-react",
       "description": "A content editor for React with autosave, plus a consent banner.",
       "deps": [
@@ -886,7 +886,7 @@
       ]
     },
     "@openprim/fields": {
-      "version": "0.2.2",
+      "version": "0.2.3",
       "directory": "packages/fields",
       "description": "Add custom fields and content blocks to any record, and filter records by field.",
       "deps": [
@@ -926,7 +926,7 @@
       ]
     },
     "@openprim/forms": {
-      "version": "0.2.2",
+      "version": "0.2.3",
       "directory": "packages/forms",
       "description": "Define a form, validate it, block spam and store the submissions.",
       "deps": [
@@ -1113,7 +1113,7 @@
       ]
     },
     "@openprim/invoicing": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/invoicing",
       "description": "Send invoices through Morning or your own provider, without issuing the same one twice.",
       "deps": [
@@ -1353,7 +1353,7 @@
       ]
     },
     "@openprim/notifications": {
-      "version": "0.2.2",
+      "version": "0.2.3",
       "directory": "packages/notifications",
       "description": "Reach people by email, web push or in-app inbox, whichever they've chosen.",
       "deps": [
@@ -1450,7 +1450,7 @@
       ]
     },
     "@openprim/realtime": {
-      "version": "0.1.1",
+      "version": "0.1.2",
       "directory": "packages/realtime",
       "description": "WebSockets that reconnect on their own, with typed events and helpers for Cloudflare Workers.",
       "deps": [],
@@ -1876,7 +1876,7 @@
       ]
     },
     "@openprim/uploads": {
-      "version": "0.1.3",
+      "version": "0.1.4",
       "directory": "packages/uploads",
       "description": "Checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
       "deps": [

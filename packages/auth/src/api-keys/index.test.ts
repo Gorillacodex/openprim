@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import {
   ApiKeyExpiredError,
   ApiKeyLastUsedAtUpdateError,
@@ -7,6 +7,8 @@ import {
   ApiKeyRevokedError,
   apiKeys,
   issueApiKey,
+  revokeApiKey,
+  revokeApiKeysForOwner,
   verifyApiKey,
 } from './index.js'
 import { createTestDb, getApiKeyRecord } from './test-fixture.js'
@@ -105,6 +107,37 @@ describe('auth/api-keys', () => {
     await db.update(apiKeys).set({ revokedAt: new Date() }).where(eq(apiKeys.id, issued.id))
 
     await expect(verifyApiKey(db, issued.key)).rejects.toBeInstanceOf(ApiKeyRevokedError)
+  })
+
+  it('ends one key or every key of an owner, and never those of somebody else', async () => {
+    const db = await createTestDb()
+    const issue = (owner: string) => issueApiKey(db, { owner, issuedBy: { owner }, scopes: ['plugin.read'] })
+    const [first, second, third, other] = [await issue('a'), await issue('a'), await issue('a'), await issue('b')]
+
+    expect(await revokeApiKey(db, { id: first.id, owner: 'b' })).toBe(false)
+    expect(await revokeApiKey(db, { id: first.id, owner: 'a' })).toBe(true)
+    expect(await revokeApiKey(db, { id: first.id, owner: 'a' })).toBe(false)
+    await expect(verifyApiKey(db, first.key)).rejects.toBeInstanceOf(ApiKeyRevokedError)
+    await expect(verifyApiKey(db, second.key)).resolves.not.toBeNull()
+
+    expect(await revokeApiKeysForOwner(db, 'a')).toBe(2)
+    await expect(verifyApiKey(db, third.key)).rejects.toBeInstanceOf(ApiKeyRevokedError)
+    await expect(verifyApiKey(db, other.key)).resolves.not.toBeNull()
+  })
+
+  it('refuses the key of an owner who is not active', async () => {
+    const db = await createTestDb()
+    const issued = await issueApiKey(db, { owner: 'a', issuedBy: { owner: 'a' }, scopes: ['plugin.read'] })
+    await expect(verifyApiKey(db, issued.key, { isOwnerActive: (owner) => owner === 'a' })).resolves.not.toBeNull()
+    await expect(verifyApiKey(db, issued.key, { isOwnerActive: async () => false })).resolves.toBeNull()
+    await expect(verifyApiKey(db, issued.key, { isOwnerActive: () => { throw new Error('directory down') } })).rejects.toThrow('directory down')
+  })
+
+  it('counts an expiry date that cannot be read as expired', async () => {
+    const db = await createTestDb()
+    const issued = await issueApiKey(db, { owner: 'a', issuedBy: { owner: 'a' }, scopes: ['plugin.read'] })
+    await db.update(apiKeys).set({ expiresAt: sql`'-infinity'::timestamptz` }).where(eq(apiKeys.id, issued.id))
+    await expect(verifyApiKey(db, issued.key)).rejects.toBeInstanceOf(ApiKeyExpiredError)
   })
 
   it('rejects expired keys with a typed error', async () => {

@@ -99,26 +99,46 @@ function outcome(value: PayoutOutcome): PayoutOutcome {
   return { status: value.status, providerRef: ref, ...(code ? { code } : {}) }
 }
 
+async function record<S extends Schema>(tx: PostgresTransaction<S>, row: PayoutRow, result: PayoutOutcome, ref: string | null): Promise<ReviewedPayout> {
+  const id = row.payout.id
+  one(await tx.update(affiliatePayoutTransfersTable).set({ state: result.status, providerRef: ref, checkedAt: new Date(), errorCode: 'code' in result ? result.code ?? null : null })
+    .where(eq(affiliatePayoutTransfersTable.payoutId, id)).returning({ id: affiliatePayoutTransfersTable.payoutId }))
+  if (result.status === 'paid') {
+    one(await tx.update(affiliatePayoutsTable).set({ status: 'paid', paidAt: new Date() }).where(payoutPredicate(row)).returning({ id: affiliatePayoutsTable.id }))
+    await consumeFunding(tx, row)
+  } else if (result.status === 'failed') {
+    one(await tx.update(affiliatePayoutsTable).set({ status: 'failed', failedAt: new Date(), failureReason: result.code }).where(payoutPredicate(row)).returning({ id: affiliatePayoutsTable.id }))
+    await restoreFunding(tx, row)
+  }
+  return snapshot(await load(tx, id))
+}
+
+/** The state of a payout whose funds were given back because it was thought not to have been sent. */
+const RELEASED = 'PAYOUT_NOT_SENT', SENT_AFTER_RELEASE = 'PAYOUT_SENT_AFTER_RELEASE'
+
 async function apply<S extends Schema>(db: TransactionalDatabase<S>, id: string, value: PayoutOutcome, manualReference = false): Promise<ReviewedPayout> {
   const result = outcome(value)
-  return db.transaction(async tx => {
+  let paidTwice = false
+  const applied = await db.transaction(async tx => {
     const row = await lockRow(tx, id)
+    // A supplied reference counts only once the provider has confirmed that it belongs to this payout.
+    if (row.transfer.state === 'failed' && row.transfer.errorCode === RELEASED && result.status !== 'failed' && result.providerRef
+      && !(manualReference && result.status === 'unknown')) {
+      // Kept on record: the money went out although its funds are available again. An administrator has to settle that.
+      one(await tx.update(affiliatePayoutTransfersTable).set({ providerRef: result.providerRef, checkedAt: new Date(), errorCode: SENT_AFTER_RELEASE })
+        .where(eq(affiliatePayoutTransfersTable.payoutId, id)).returning({ id: affiliatePayoutTransfersTable.payoutId }))
+      paidTwice = true
+      return snapshot(await load(tx, id))
+    }
     if (['paid', 'failed', 'cancelled'].includes(row.transfer.state)) return snapshot(row)
     if (row.payout.status !== 'processing') throw new PayoutError('PAYOUT_INVALID_STATE')
     // An administrator-supplied reference is bound only after the provider verifies the tuple.
     const ref = manualReference && result.status === 'unknown' ? row.transfer.providerRef : result.providerRef ?? row.transfer.providerRef
     if (row.transfer.providerRef && ref !== row.transfer.providerRef && !(manualReference && row.transfer.state === 'unknown')) throw new PayoutError('PAYOUT_INVALID_RESPONSE')
-    one(await tx.update(affiliatePayoutTransfersTable).set({ state: result.status, providerRef: ref, checkedAt: new Date(), errorCode: 'code' in result ? result.code ?? null : null })
-      .where(eq(affiliatePayoutTransfersTable.payoutId, id)).returning({ id: affiliatePayoutTransfersTable.payoutId }))
-    if (result.status === 'paid') {
-      one(await tx.update(affiliatePayoutsTable).set({ status: 'paid', paidAt: new Date() }).where(payoutPredicate(row)).returning({ id: affiliatePayoutsTable.id }))
-      await consumeFunding(tx, row)
-    } else if (result.status === 'failed') {
-      one(await tx.update(affiliatePayoutsTable).set({ status: 'failed', failedAt: new Date(), failureReason: result.code }).where(payoutPredicate(row)).returning({ id: affiliatePayoutsTable.id }))
-      await restoreFunding(tx, row)
-    }
-    return snapshot(await load(tx, id))
+    return record(tx, row, result, ref)
   })
+  if (paidTwice) throw new PayoutError(SENT_AFTER_RELEASE)
+  return applied
 }
 
 /** Host MUST authenticate a current administrator before constructing manual approval. */
@@ -138,6 +158,7 @@ export async function sendReviewedPayout<S extends Schema>(db: TransactionalData
     if (row.transfer.state !== 'ready') return { send: false as const, row }
     if (row.payout.status !== 'requested') throw new PayoutError('PAYOUT_INVALID_STATE')
     assertPayoutRequest(providerRequest(row))
+    await provider.checkPayout?.(providerRequest(row))
     if (check) await check(tx, snapshot(row))
     await assertFundingReady(tx, row)
     const now = new Date()
@@ -162,7 +183,9 @@ export async function reconcileReviewedPayout<S extends Schema>(db: Transactiona
   if (suppliedRef !== undefined && (typeof suppliedRef !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(suppliedRef))) throw new PayoutError('PAYOUT_INVALID_INPUT')
   const row = await load(db, id)
   checkProvider(row, provider)
-  if (['ready', 'paid', 'failed', 'cancelled'].includes(row.transfer.state)) return snapshot(row)
+  // A released payout can still turn out to have been sent.
+  const released = row.transfer.state === 'failed' && row.transfer.errorCode === RELEASED && suppliedRef !== undefined
+  if (!released && ['ready', 'paid', 'failed', 'cancelled'].includes(row.transfer.state)) return snapshot(row)
   const ref = suppliedRef ?? row.transfer.providerRef
   if (!ref) return snapshot(row)
   if (suppliedRef && row.transfer.providerRef && suppliedRef !== row.transfer.providerRef && row.transfer.state !== 'unknown') throw new PayoutError('PAYOUT_INVALID_STATE')
@@ -170,6 +193,29 @@ export async function reconcileReviewedPayout<S extends Schema>(db: Transactiona
   try { result = await provider.readPayout(providerRequest(row), ref) }
   catch { result = { status: 'unknown', code: 'PAYOUT_RECONCILIATION_UNCERTAIN' } }
   return apply(db, id, result, suppliedRef !== undefined)
+}
+
+/** Leaves a submission that is still running, and the provider's own records, ample time. */
+const RELEASE_AFTER_MS = 24 * 60 * 60_000
+
+/**
+ * Gives the funds of a payout back, a day after a submission that left no provider reference. The host MUST authenticate an
+ * administrator who has checked at the provider that no payout with this id exists: if one does, the money is paid twice.
+ * Look it up by `payoutRequestKey(payoutId)`. When it does exist, pass its reference to `reconcileReviewedPayout` instead. If
+ * that happens only after the release, the reference is stored and `PAYOUT_SENT_AFTER_RELEASE` is thrown. A payout that comes back
+ * unchanged was not confirmed by the provider: check the reference and try again.
+ */
+export async function releaseUnsentPayout<S extends Schema>(db: TransactionalDatabase<S>, input: { payoutId: string }): Promise<ReviewedPayout> {
+  if (!input || typeof input !== 'object') throw new PayoutError('PAYOUT_INVALID_INPUT')
+  const id = payoutId(input.payoutId)
+  return db.transaction(async tx => {
+    const row = await lockRow(tx, id)
+    const { state, providerRef, attemptedAt } = row.transfer
+    if (state === 'failed') return snapshot(row)
+    if ((state !== 'submitting' && state !== 'unknown') || providerRef !== null || row.payout.status !== 'processing'
+      || attemptedAt === null || Date.now() - attemptedAt.getTime() < RELEASE_AFTER_MS) throw new PayoutError('PAYOUT_INVALID_STATE')
+    return record(tx, row, { status: 'failed', code: RELEASED }, null)
+  })
 }
 
 /** Only an unsent request can be cancelled. The caller supplies the authenticated funding owner. */

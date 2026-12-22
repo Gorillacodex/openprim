@@ -297,18 +297,22 @@ export const stripe: ProviderFactory = (creds: unknown): PaymentProvider => {
           currency,
         }
       }
-      if (refund.status === 'pending' || refund.status === 'requires_action') {
+      // Only these two end a refund. A status added later may still move money, so it stays pending.
+      if (refund.status !== 'failed' && refund.status !== 'canceled') {
         return { kind: 'pending' }
       }
       throw new RefundFailedError({
         chargeKey: original.chargeKey,
         providerRef: refund.id,
-        status: refund.status ?? 'unknown',
+        status: refund.status,
       })
     },
 
     async reconcileRefund(req: RefundReconciliationRequest): Promise<RefundReconciliationResult> {
-      return readOriginalStripeRefund(client, req)
+      const { chargeKey, ...original } = req
+      const result = await readOriginalStripeRefund(client, original)
+      return result.kind === 'confirmed' && chargeKey !== undefined
+        ? { ...result, refundKey: idempotencyKey(['refund', chargeKey, result.providerRefundId]) } : result
     },
 
     async parseWebhook(raw: string, headers: Headers): Promise<ProviderEvent> {
@@ -319,7 +323,8 @@ export const stripe: ProviderFactory = (creds: unknown): PaymentProvider => {
 
       let event: Stripe.Event
       try {
-        event = client.webhooks.constructEvent(raw, sig, webhookSecret)
+        // The synchronous variant cannot run on Workers, where Web Crypto is asynchronous.
+        event = await client.webhooks.constructEventAsync(raw, sig, webhookSecret)
       } catch (err) {
         throw new WebhookVerificationError(
           err instanceof Error ? err.message : 'webhook verification failed',

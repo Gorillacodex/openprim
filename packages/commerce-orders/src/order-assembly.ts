@@ -80,6 +80,28 @@ export function assembleOrder(
   }
 }
 
+/**
+ * What a vendor may see of an order: their own lines, splits and delivery steps. Amounts are those of their lines, with
+ * tax and discount shared out by line value and without shipping. An order of one vendor alone is returned as it is.
+ */
+export function vendorOrder(full: Order, vendorId: string): Order {
+  const lines = full.lines.filter((line) => line.vendorId === vendorId)
+  const splits = full.splits.filter((split) => split.vendorId === vendorId)
+  if (lines.length === full.lines.length) return { ...full, splits }
+  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0n)
+  const share = (amount: bigint) => full.subtotal === 0n ? 0n : amount * subtotal / full.subtotal
+  const tax = share(full.tax)
+  const total = share(full.total - full.shipping)
+  const reduced = subtotal + (full.priceMode === 'exclusive' ? tax : 0n) - total
+  return {
+    ...full, lines, splits, subtotal, tax, total, shipping: 0n, discount: reduced > 0n ? reduced : 0n,
+    fulfillmentState: {
+      steps: Object.fromEntries(Object.entries(full.fulfillmentState.steps)
+        .filter(([stepId]) => lines.some((line) => stepId.includes(line.id)))),
+    },
+  }
+}
+
 export async function loadOrderChildren<S extends OrdersSchema>(
   q: Querier<S>,
   orderId: string,

@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getTransactionIdentity, type PostgresTransaction } from '@openprim/db'
-import { order, orderLine, recordStep, type Actor } from '@openprim/commerce-orders'
+import { lineRefundStates, order, orderLine, recordStep, type Actor } from '@openprim/commerce-orders'
 import { createShipment } from '../physical/shipment.js'
 import { fulfillmentLineStepId } from '../line-step.js'
 import { shipment } from '../schema.js'
@@ -36,6 +36,8 @@ export async function createManualShipment<S extends ManualFulfillmentDbSchema>(
     if (lines.length !== request.lineIds.length || lines.some(line => line.kind !== 'physical' || line.vendorId !== vendorId)) {
       throw new ManualShipmentError('SHIPMENT_INVALID_INPUT', 'lineIds')
     }
+    const refunds = await lineRefundStates(tx, request.orderId)
+    if (lines.some(line => ['full', 'pending'].includes(refunds.get(line.id) ?? 'none'))) throw new ManualShipmentError('SHIPMENT_NOT_PAID')
     // Savepoint keeps this operation atomic even if an outer caller catches a domain rejection.
     return tx.transaction(async operationTx => {
       for (const lineId of request.lineIds) {

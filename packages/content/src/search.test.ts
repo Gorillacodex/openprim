@@ -143,6 +143,13 @@ describe('createContentSearchProvider trust boundary (real PG)', () => {
     expect(hits[0]?.title).toBe('alpha public')
   })
 
+  it('does not find a password-protected entry for a viewer who may not read it', async () => {
+    const entry = await seedPublished(db, 'locked-omega', { title: 'locked', body: 'omega words' })
+    await db.execute(sql`INSERT INTO content_password_credentials (entry_id, credential_version, credential) VALUES (${entry.id}, 'v1', 'x')`)
+    const total = async (viewer: Actor | null) => (await provider('omega:*', { db, viewer }, { limit: 20, offset: 0 })).total
+    expect([await total(null), await total(member), await total(author), await total(editor)]).toEqual([0, 0, 1, 1])
+  })
+
   it('canViewMembers viewer includes members entry, not private or others draft', async () => {
     const { hits, total } = await provider('alpha:*', { db, viewer: member }, { limit: 20, offset: 0 })
     expect(total).toBe(2)

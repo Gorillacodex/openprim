@@ -83,7 +83,8 @@ export async function approveVendor<S extends MarketplaceDbSchema>(
   if (!admin.isAdmin) throw new VendorAuthorizationError()
   if (!UUID_RE.test(vendorId)) throw new VendorNotFoundError({ vendorId })
 
-  const [row] = await tx.select().from(vendor).where(eq(vendor.id, vendorId)).limit(1)
+  // Locked, so that an approval and a suspension at the same moment cannot overwrite each other.
+  const [row] = await tx.select().from(vendor).where(eq(vendor.id, vendorId)).limit(1).for('update')
   if (!row) throw new VendorNotFoundError({ vendorId })
 
   const to: VendorStatus = 'approved'
@@ -103,7 +104,8 @@ export async function suspendVendor<S extends MarketplaceDbSchema>(
   if (!admin.isAdmin) throw new VendorAuthorizationError()
   if (!UUID_RE.test(vendorId)) throw new VendorNotFoundError({ vendorId })
 
-  const [row] = await tx.select().from(vendor).where(eq(vendor.id, vendorId)).limit(1)
+  // Locked, so that an approval and a suspension at the same moment cannot overwrite each other.
+  const [row] = await tx.select().from(vendor).where(eq(vendor.id, vendorId)).limit(1).for('update')
   if (!row) throw new VendorNotFoundError({ vendorId })
 
   const to: VendorStatus = 'suspended'

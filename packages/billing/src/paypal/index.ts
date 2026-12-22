@@ -1,4 +1,4 @@
-import { payoutFetch, readPaypalPayout, submitPaypalPayout } from './payouts.js'
+import { assertPaypalPayout, payoutFetch, readPaypalPayout, submitPaypalPayout } from './payouts.js'
 import type { PayoutOutcome, PayoutProvider, PayoutRequest } from '../payouts.js'
 import { type PaypalSubscriptionStateInput, subscriptionFetch, subscriptionRequest, type PaypalSubscriptionCheckoutInput, type PaypalSubscriptionCheckout, type PaypalSubscriptionSnapshot, type PaypalSubscriptionRevisionInput, type PaypalSubscriptionRevision, type PaypalSubscriptionTransactionQuery, type PaypalSubscriptionTransaction } from './subscription-management.js'
 import {
@@ -40,6 +40,10 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
   private payoutClient(): PaypalClient {
     const base = this.creds.apiBaseUrl ?? 'https://api-m.paypal.com'
     return this.outgoingClient ??= new PaypalClient({ ...this.creds, fetch: payoutFetch(base, this.creds.fetch ?? fetch) })
+  }
+
+  checkPayout(input: PayoutRequest): void {
+    assertPaypalPayout(input)
   }
 
   submitPayout(input: PayoutRequest): Promise<PayoutOutcome> {
@@ -112,22 +116,25 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
 
   async refund(req: RefundRequest): Promise<RefundResult> {
     const refund = await this.client.refundCapture(req)
-    if (refund.status === 'PENDING' || !refund.status) {
+    const refused = refund.status === 'DENIED' || refund.status === 'FAILED' || refund.status === 'CANCELLED'
+    // An unknown status may still move money.
+    if (!refund.status || (refund.status !== 'COMPLETED' && !refused)) {
       return { kind: 'pending' }
     }
 
     const refundId = refund.id?.trim()
     if (!refundId) throw new PaypalPayloadError('PayPal refund response has no refund ID')
-    const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
-    const amount = normalizeMinorUnits(amountMinor)
-
-    if (refund.status && refund.status !== 'COMPLETED') {
+    // Completed, but the amount could not be read: reconcileRefund confirms it later.
+    if (refund.status === 'COMPLETED' && !refund.amount) return { kind: 'pending' }
+    if (refused) {
       throw new RefundFailedError({
         chargeKey: req.chargeKey,
         providerRef: refundId,
         status: refund.status,
       })
     }
+    const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
+    const amount = normalizeMinorUnits(amountMinor)
 
     return {
       kind: 'refunded',
@@ -139,6 +146,7 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
   }
 
+  /** Looks up the refund made under `refundKey`. It only reads, and finds refunds sent by version 0.2.0 or later. */
   async reconcileRefund(
     req: RefundReconciliationRequest,
   ): Promise<RefundReconciliationResult> {
@@ -147,13 +155,9 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
 
     try {
-      const refund = await this.client.refundCapture({
-        refundKey: req.refundKey,
-        chargeKey: req.providerChargeId,
-        refundId: req.refundKey,
-        providerChargeId: req.providerChargeId,
-        amount: Number(req.amountMinor),
-      })
+      const refund = await this.client.findRefund(req.providerChargeId, req.refundKey)
+      // No evidence is not proof of failure, so it never permits another refund.
+      if (!refund) return { kind: 'pending_or_unknown' }
       const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
       if (refund.status === 'PENDING') {
         return { kind: 'pending_or_unknown' }
@@ -176,8 +180,16 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
   }
 
-  /** Reconcile a recurring PAYMENT.SALE.COMPLETED settlement, never a capture. */
+  /** @deprecated It SENDS a refund, whatever its name says. Call `refundSale`, once per refund. */
   async reconcileSaleRefund(req: RefundReconciliationRequest): Promise<RefundReconciliationResult> {
+    return this.refundSale(req)
+  }
+
+  /**
+   * Sends a refund of a recurring payment (PAYMENT.SALE.COMPLETED), never of a capture. PayPal repeats its answer for the same
+   * `refundKey` only while it remembers the key, so do not call this again to find out what happened to a refund.
+   */
+  async refundSale(req: RefundReconciliationRequest): Promise<RefundReconciliationResult> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.providerChargeId) || !/^[A-Za-z0-9._:-]{1,38}$/.test(req.refundKey)
       || !['USD', 'EUR', 'GBP', 'ILS', 'AUD', 'CAD'].includes(req.currency)
       || req.amountMinor <= 0n || req.amountMinor > BigInt(Number.MAX_SAFE_INTEGER))

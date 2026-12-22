@@ -73,7 +73,7 @@ describe('markPaid', () => {
     await db.transaction((tx) => markPaid(tx, orderId, CHARGE_REF))
     await expect(
       db.transaction((tx) => markPaid(tx, orderId, CHARGE_REF)),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
   })
 
   it('throws OrderChargeConflictError on a different chargeRef replay', async () => {
@@ -104,7 +104,7 @@ describe('markPaid', () => {
 
     await expect(
       db.transaction((tx) => markPaid(tx, orderId, CHARGE_REF)),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
 
     const [row] = await db.select().from(order).where(eq(order.id, orderId))
     expect(row?.status).toBe('refunded')

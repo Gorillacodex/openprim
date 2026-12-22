@@ -131,13 +131,17 @@ export async function recordPurchaseOutcome<S extends PurchaseDbSchema>(tx: Post
     }
     if (row.state === 'cancelled') throw new PurchaseError('PURCHASE_CONFLICT')
     if (outcome.evidence.kind === 'provider' && (row.providerRef !== null && row.providerRef !== outcome.evidence.providerRef
-      || row.committedAt === null || outcome.evidence.settledAt < row.committedAt)) throw new PurchaseError('PURCHASE_CONFLICT')
+      // Providers report whole seconds, so a payment made in the second of the commit counts as after it.
+      || row.committedAt === null || outcome.evidence.settledAt.getTime() < Math.floor(row.committedAt.getTime() / 1000) * 1000)) throw new PurchaseError('PURCHASE_CONFLICT')
+    // Recorded as the time of the commit then, the same on every delivery, because a payment is never older than its purchase.
+    const evidence = outcome.evidence.kind === 'provider' && row.committedAt !== null && outcome.evidence.settledAt < row.committedAt
+      ? { ...outcome.evidence, settledAt: new Date(row.committedAt) } : outcome.evidence
     if (row.state === 'paid') {
-      await recordOrderPayment(scoped, row.orderId!, outcome.evidence)
+      await recordOrderPayment(scoped, row.orderId!, evidence)
       return view(scoped, row)
     }
     await lockOriginalReservations(scoped, source)
-    const finance = await recordOrderPayment(scoped, row.orderId!, outcome.evidence)
+    const finance = await recordOrderPayment(scoped, row.orderId!, evidence)
     integrity(finance.status === 'paid' && finance.paidAt !== null)
     const paid = await updateSession(scoped, row, { state: 'paid', paidAt: finance.paidAt, providerRef: finance.providerRef })
     await reconcileHolds(scoped, deps, { ...source, row: paid, finance })

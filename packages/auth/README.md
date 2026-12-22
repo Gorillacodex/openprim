@@ -20,6 +20,59 @@ revocation in one native binding batch. The batch rechecks the active session an
 version together with all session revocations. Password reset and account activation still require
 their documented PostgreSQL transaction.
 
+## Signing in through an identity provider
+
+`startAuthorization` of `createOidcClient` returns `authorizationUrl` and `browserBinding`. Keep `browserBinding` in a cookie, so
+that only the browser that started a login can finish it:
+
+```ts
+const { authorizationUrl, browserBinding } = await client.startAuthorization()
+setCookie(browserBindingCookie(authorizationUrl), browserBinding, {
+  httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: 300,
+})
+
+// In the callback:
+const name = browserBindingCookie(callbackUrl)
+const { identity } = await client.finishAuthorization(callbackUrl, getCookie(name))
+deleteCookie(name, { secure: true, path: '/' })
+```
+
+The name starts with `__Host-`, which needs `Path=/` and no `Domain`. Each login has a name of its own, so two tabs do not
+disturb each other.
+
+## What a password reset ends
+
+With Better Auth, resetting or changing a password ends every session of the user and, with the OIDC provider, every token
+of connected clients. The browser that changed the password gets a new session. JWTs from the token endpoint stay valid
+until they expire, up to 30 days, for services that only check their signature. Where that matters, call the session
+endpoint instead.
+
+## API keys
+
+`revokeApiKey(db, { id, owner })` ends one key, `revokeApiKeysForOwner(db, owner)` all of an account. The custom engine does
+not know which keys belong to a user, so call the second one next to `disableUser`, or pass `isOwnerActive` to
+`verifyApiKey`.
+
+## Indexes for sessions
+
+Run `userSessionsIndexesSql()` once on an existing PostgreSQL database, one statement at a time. On a large table, create the
+same indexes with `CREATE INDEX CONCURRENTLY` instead, which does not hold up sign-ins.
+
+## Codes by email
+
+`createOtpEmail` from `@openprim/auth/otp-email` needs a store with four operations. `chargeAttempt` and `consume`
+must each be a single atomic statement, and must report whether they changed a row:
+
+```sql
+-- chargeAttempt(key, codeHash, maxAttempts)
+UPDATE otp_codes SET attempts = attempts + 1 WHERE key = $1 AND code_hash = $2 AND attempts < $3;
+-- consume(key, codeHash)
+DELETE FROM otp_codes WHERE key = $1 AND code_hash = $2;
+```
+
+This keeps the attempt limit exact when guesses arrive at the same moment, and lets a code work once. A new code comes
+with a full set of attempts, so supply `rateLimit` to bound how many codes an address can request.
+
 ## Custom password hashing
 
 Supply `passwordHasher` to `createCustomEngine` to use a host-managed password hasher.

@@ -1,5 +1,13 @@
 # @openprim/commerce-fulfillment
 
+## 0.1.4
+
+### Patch Changes
+
+- `fulfillOrder` and `createManualShipment` do not deliver a line that was refunded in full or whose full refund is pending. With `{ automatic: true }`, `fulfillOrder` leaves out lines with a refund of a part, too.
+- Updated dependencies
+  - @openprim/commerce-orders@0.2.0
+
 ## 0.1.3
 
 ### Patch Changes

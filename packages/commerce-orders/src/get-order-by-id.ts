@@ -4,6 +4,7 @@ import {
   assembleOrder,
   loadOrderChildren,
   rowToBuyerRef,
+  vendorOrder,
 } from './order-assembly.js'
 import { order, type OrdersSchema } from './schema.js'
 import { assertUuid, type Actor, type Order } from './types.js'
@@ -37,7 +38,7 @@ export async function getOrderById<S extends OrdersSchema>(
   if (actor.vendorId !== undefined) {
     const { lines, splits, steps } = await loadOrderChildren(q, id)
     if (lines.some((line) => line.vendorId === actor.vendorId)) {
-      return assembleOrder(row, lines, splits, steps)
+      return vendorOrder(assembleOrder(row, lines, splits, steps), actor.vendorId)
     }
   }
 

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { Querier } from '@openprim/db'
 import { generateOpaqueToken, hashToken, verifyToken } from '@openprim/util/tokens'
 import {
@@ -159,9 +159,11 @@ export async function verifyApiKey<S extends Record<string, unknown>>(
   if (row.revokedAt) {
     throw new ApiKeyRevokedError(row.id)
   }
-  if (row.expiresAt && new Date(row.expiresAt).getTime() <= now.getTime()) {
+  // Written so that a date that cannot be read counts as expired.
+  if (row.expiresAt && !(new Date(row.expiresAt).getTime() > now.getTime())) {
     throw new ApiKeyExpiredError(row.id)
   }
+  if (options.isOwnerActive && (await options.isOwnerActive(row.owner)) !== true) return null
 
   const scopes = parseScopes(row.scopes)
   if (!scopes) return null
@@ -183,6 +185,32 @@ export async function verifyApiKey<S extends Record<string, unknown>>(
     owner: row.owner,
     scopes,
   }
+}
+
+/** Ends one key of this owner. False if the owner has no such key, or it had been revoked before. */
+export async function revokeApiKey<S extends Record<string, unknown>>(
+  db: Querier<S>,
+  input: { id: string; owner: string },
+): Promise<boolean> {
+  const revoked = await db
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.id, input.id), eq(apiKeys.owner, normalizeOwner(input.owner)), isNull(apiKeys.revokedAt)))
+    .returning({ id: apiKeys.id })
+  return revoked.length > 0
+}
+
+/** Ends every key of this owner, for example when the account is disabled. Returns how many there were. */
+export async function revokeApiKeysForOwner<S extends Record<string, unknown>>(
+  db: Querier<S>,
+  owner: string,
+): Promise<number> {
+  const revoked = await db
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.owner, normalizeOwner(owner)), isNull(apiKeys.revokedAt)))
+    .returning({ id: apiKeys.id })
+  return revoked.length
 }
 
 export {

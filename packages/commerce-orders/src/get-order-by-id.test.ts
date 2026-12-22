@@ -3,6 +3,7 @@ import { createPgliteClient } from '@openprim/db/pglite'
 import { createOrder } from './create-order.js'
 import { isOrderValidationError } from './errors.js'
 import { getOrderById } from './get-order-by-id.js'
+import { listOrders } from './list-orders.js'
 import { pushSchema } from './migrate.js'
 import { ordersSchema } from './schema.js'
 import { recordStep } from './record-step.js'
@@ -93,6 +94,37 @@ describe('getOrderById', () => {
 
     const result = await getOrderById(db, created.id, { vendorId: VENDOR_A })
     expect(result?.id).toBe(created.id)
+  })
+
+  it('shows a vendor only their part of an order with several vendors', async () => {
+    const db = await freshDb()
+    const line = (vendorId: string | null, lineTotal: bigint) => ({
+      variantId: VARIANT_A, kind: 'physical' as const, qty: 1, unitPrice: lineTotal, lineTotal, currency: 'USD', vendorId,
+    })
+    const created = await db.transaction((tx) => createOrder(tx, {
+      ...baseOrder(BUYER_A), subtotal: 1000n, shipping: 70n, tax: 100n, discount: 50n, total: 1120n,
+      lines: [line(VENDOR_A, 300n), line('vendor-b', 500n), line(null, 200n)],
+      splits: [
+        { vendorId: VENDOR_A, amount: 280n, funder: 'vendor' },
+        { vendorId: 'vendor-b', amount: 470n, funder: 'vendor' },
+        { vendorId: null, amount: 370n, funder: 'platform' },
+      ],
+    }))
+    const [own, other] = [VENDOR_A, 'vendor-b'].map((vendorId) => created.lines.find((item) => item.vendorId === vendorId)!)
+    for (const item of [own!, other!]) await db.transaction((tx) => recordStep(tx, created.id, `fulfill:${item.id}`, { lineId: item.id }))
+
+    const single = await getOrderById(db, created.id, { vendorId: VENDOR_A })
+    const { items: [listed] } = await listOrders(db, { vendorId: VENDOR_A, userId: BUYER_B })
+    for (const view of [single, listed]) {
+      expect(view!.lines.map((item) => item.id)).toEqual([own!.id])
+      expect(view!.splits.map((split) => split.amount)).toEqual([280n])
+      expect(view!.fulfillmentState.steps).toEqual({ [`fulfill:${own!.id}`]: { lineId: own!.id } })
+      expect(view).toMatchObject({ subtotal: 300n, tax: 30n, discount: 15n, shipping: 0n, total: 315n })
+    }
+
+    const { items: [bought] } = await listOrders(db, { vendorId: VENDOR_A, userId: BUYER_A })
+    expect(bought!.lines).toHaveLength(3)
+    expect(bought!.total).toBe(1120n)
   })
 
   it('returns null when vendor has no line on the order', async () => {

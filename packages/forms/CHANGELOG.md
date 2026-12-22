@@ -1,5 +1,11 @@
 # @openprim/forms
 
+## 0.2.3
+
+### Patch Changes
+
+- A URL field accepts http and https addresses. Values stored earlier are not changed.
+
 ## 0.2.2
 
 ### Patch Changes

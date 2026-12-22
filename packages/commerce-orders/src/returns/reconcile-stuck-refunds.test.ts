@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
+import { RefundFailedError, type RefundReconciliationResult } from '@openprim/billing'
 import { createPgliteClient } from '@openprim/db/pglite'
 import { claimForCharge } from '../claim-for-charge.js'
 import { createOrder } from '../create-order.js'
@@ -9,8 +10,8 @@ import { pushSchema } from '../migrate.js'
 import { order, ordersSchema, refundIntent } from '../schema.js'
 import type { NewOrder } from '../types.js'
 import { executeRefund } from './execute-refund.js'
-import { reconcileStuckRefunds } from './reconcile-stuck-refunds.js'
-import type { RefundPort } from './types.js'
+import { reconcileStuckRefunds, resolvePendingRefund } from './reconcile-stuck-refunds.js'
+import type { RefundLookup, RefundPort } from './types.js'
 
 const VARIANT_A = '11111111-1111-4111-8111-111111111111'
 const BUYER_ID = '33333333-3333-4333-8333-333333333333'
@@ -256,15 +257,107 @@ describe('reconcileStuckRefunds', () => {
     expect(isOrderNotChargeableError(result.failures[0]?.error)).toBe(true)
   })
 
+  it('gives the amount of a refund back that the provider refused for good, but not of one with an unknown outcome', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const lineId = created.lines[0]!.id
+    const refused = new RefundFailedError({ chargeKey: CHARGE_REF, providerRef: 're_1', status: 'failed' })
+    const failing = (error: Error): RefundPort => async () => { throw error }
+
+    await expect(executeRefund(db, created.id, [refundLine(lineId, 100n)], failing(new Error('timeout')), ADMIN)).rejects.toThrow('timeout')
+    expect(await db.select().from(refundIntent)).toMatchObject([{ status: 'pending' }])
+
+    expect((await reconcileStuckRefunds(db, failing(refused))).failures).toMatchObject([{ error: refused }])
+    expect(await db.select().from(refundIntent)).toMatchObject([{ status: 'failed' }])
+
+    await expect(executeRefund(db, created.id, [refundLine(lineId, 100n)], failing(refused), ADMIN)).rejects.toBe(refused)
+    const done = await executeRefund(db, created.id, [refundLine(lineId, 100n)], async (req) => ({
+      kind: 'refunded', refundKey: req.refundKey, chargeKey: req.chargeKey, providerRef: 're_2', amount: req.amount!, currency: 'USD',
+    }), ADMIN)
+    expect(done.kind).toBe('refunded')
+  })
+
+  it('never sends a refund again after a day, but settles it from a lookup', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const lines = [refundLine(created.lines[0]!.id, 40n)]
+    let sent = 0
+    const send: RefundPort = async () => { sent += 1; throw new Error('timeout') }
+    await expect(executeRefund(db, created.id, lines, send, ADMIN)).rejects.toThrow('timeout')
+    await db.update(refundIntent).set({ createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) })
+
+    expect(await executeRefund(db, created.id, lines, send, ADMIN)).toEqual({ kind: 'pending' })
+    expect(await reconcileStuckRefunds(db, send)).toMatchObject({ scanned: 1, stillPending: 1, failures: [] })
+    expect(sent).toBe(1)
+
+    const asked: unknown[] = []
+    const lookup = (result: RefundReconciliationResult): RefundLookup => ({
+      reconcileRefund: async (req) => { asked.push(req); return result },
+    })
+    expect(await reconcileStuckRefunds(db, send, { lookup: lookup({ kind: 'pending_or_unknown' }) })).toMatchObject({ settled: 0, stillPending: 1 })
+    const confirmed = { kind: 'confirmed', providerRefundId: 're_found', amountMinor: 40n, currency: 'USD', refundKey: 'refund:by-provider' } as const
+    expect(await reconcileStuckRefunds(db, send, { lookup: lookup(confirmed) })).toMatchObject({ settled: 1 })
+    expect(sent).toBe(1)
+    expect(asked[1]).toMatchObject({ providerChargeId: CHARGE_REF, chargeKey: CHARGE_REF, amountMinor: 40n, currency: 'USD' })
+    expect(await db.select().from(refundIntent)).toMatchObject([{ status: 'executed', providerRef: 're_found', resultKey: 'refund:by-provider' }])
+  })
+
+  it('frees the amount of an old refund that the lookup finds refused', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const pending: RefundPort = async () => ({ kind: 'pending' })
+    await executeRefund(db, created.id, [refundLine(created.lines[0]!.id, 100n)], pending, ADMIN)
+    await db.update(refundIntent).set({ createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) })
+    const lookup: RefundLookup = { reconcileRefund: async () => ({ kind: 'definite_failure', code: 'FAILED' }) }
+    expect((await reconcileStuckRefunds(db, pending, { lookup })).failures).toMatchObject([{ error: { code: 'REFUND_FAILED' } }])
+    expect(await db.select().from(refundIntent)).toMatchObject([{ status: 'failed' }])
+  })
+
+  it('lets an administrator end a refund the provider does not know, a day after it started', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const pending: RefundPort = async () => ({ kind: 'pending' })
+    const start = async (amount: bigint, operationId: string) => {
+      await executeRefund(db, created.id, [refundLine(created.lines[0]!.id, amount)], pending, ADMIN, { operationId })
+      return (await db.select().from(refundIntent).where(eq(refundIntent.operationId, operationId)))[0]!.id
+    }
+    const [lost, found] = [await start(60n, 'lost'), await start(40n, 'found')]
+    const notSent = { status: 'not_sent' as const }
+    expect(await resolvePendingRefund(db, { intentId: lost, outcome: notSent })).toBe('too_early')
+    await db.update(refundIntent).set({ createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000) })
+    expect(await resolvePendingRefund(db, { intentId: lost, outcome: notSent })).toBe('resolved')
+    expect(await resolvePendingRefund(db, { intentId: lost, outcome: notSent })).toBe('not_waiting')
+    expect(await resolvePendingRefund(db, { intentId: found, outcome: { status: 'refunded', providerRef: 're_found' } })).toBe('resolved')
+    const [row] = await db.select().from(order).where(eq(order.id, created.id))
+    expect(row?.status).toBe('partially_refunded')
+    await expect(start(60n, 'again')).resolves.toBeTruthy()
+  })
+
+  it('works through a backlog although every refund in it stays pending', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db)
+    const seen: string[] = []
+    const port: RefundPort = async (req) => { seen.push(req.refundId); return { kind: 'pending' } }
+    for (const operationId of ['one', 'two', 'three']) {
+      await executeRefund(db, created.id, [refundLine(created.lines[0]!.id, 10n)], port, ADMIN, { operationId })
+    }
+    seen.length = 0
+
+    const first = await reconcileStuckRefunds(db, port, { limit: 2 })
+    const second = await reconcileStuckRefunds(db, port, { limit: 2, after: first.next })
+    expect([first.scanned, second.scanned, second.next]).toEqual([2, 1, null])
+    expect(new Set(seen).size).toBe(3)
+  })
+
   it('honors limit and olderThan', async () => {
     const db = await freshDb()
     const created = await paidOrder(db)
     const lineId = created.lines[0]!.id
     const pendingPort: RefundPort = async () => ({ kind: 'pending' })
 
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
-    await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN)
+    for (const operationId of ['one', 'two', 'three']) {
+      await executeRefund(db, created.id, [refundLine(lineId, 10n)], pendingPort, ADMIN, { operationId })
+    }
 
     const limited = await reconcileStuckRefunds(db, pendingPort, { limit: 2 })
     expect(limited.scanned).toBe(2)

@@ -27,6 +27,12 @@ export function assertCanModify(
   throw new CommentAuthzError(action, actor?.id ?? null, commentId, 'unknown author kind')
 }
 
+/** A signed-in author is the actor itself. Only a moderator may post in another user's name. */
+export function assertCanPostAs(actor: Actor | null, author: CommentAuthor): void {
+  if (author.kind !== 'user' || actor?.canModerate || actor?.id === author.userId) return
+  throw new CommentAuthzError('post', actor?.id ?? null, '(new)', 'author.userId must be the actor')
+}
+
 /**
  * Moderation transition gate.
  * setStatus requires canModerate.

@@ -1,8 +1,9 @@
-import { and, eq, gt, sql } from 'drizzle-orm'
+import { and, eq, gt, ne, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
-import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
+import { hashToken } from '@openprim/util/tokens'
 import { AuthError } from '../index.js'
 import { hasD1Storage, revokeD1RefreshReplay } from './d1-session-storage.js'
+import { issueRefreshToken, refreshTokenSession } from './refresh-token.js'
 import { authUsers, userSessions } from './schema.js'
 import { signSession, ACCESS_TOKEN_TTL_SECS } from './session.js'
 
@@ -90,7 +91,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       userId: tables.userSessions.userId,
       sessionVersion: tables.authUsers.sessionVersion,
       roles: tables.authUsers.roles,
-      status: tables.userSessions.status,
+      userStatus: tables.authUsers.status,
     })
     .from(tables.userSessions)
     .innerJoin(tables.authUsers, eq(tables.userSessions.userId, tables.authUsers.id))
@@ -111,6 +112,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
         userId: tables.userSessions.userId,
         sessionVersion: tables.authUsers.sessionVersion,
         roles: tables.authUsers.roles,
+        userStatus: tables.authUsers.status,
       })
       .from(tables.userSessions)
       .innerJoin(tables.authUsers, eq(tables.userSessions.userId, tables.authUsers.id))
@@ -125,6 +127,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       .limit(1)
 
     if (graceRow) {
+      if (graceRow.userStatus === 'disabled') return { kind: 'invalid' }
       const user: SessionUserRow = {
         sessionId: graceRow.sessionId,
         userId: graceRow.userId,
@@ -134,12 +137,10 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       return { kind: 'grace', user, accessToken: await mintAccessToken(user, jwtSecrets) }
     }
 
-    // Only an active session can trigger replay revocation.
-    const activeReplay = and(
-      eq(tables.userSessions.previousRefreshTokenHash, oldHash),
-      eq(tables.userSessions.status, 'active'),
-    )
-    const [reuseRow] = await db
+    // Only a live session can trigger replay revocation: a token from one that ran out proves nothing about the others.
+    const live = and(eq(tables.userSessions.status, 'active'), gt(tables.userSessions.expiresAt, now))
+    const activeReplay = and(eq(tables.userSessions.previousRefreshTokenHash, oldHash), live)
+    let [reuseRow] = await db
       .select({
         sessionId: tables.userSessions.id,
         userId: tables.userSessions.userId,
@@ -148,8 +149,29 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
       .where(activeReplay)
       .limit(1)
 
+    if (!reuseRow) {
+      // The row keeps only one superseded hash. The signature recognises a token from any earlier rotation.
+      const sessionId = await refreshTokenSession(rawRefreshToken, jwtSecrets)
+      if (sessionId !== null) {
+        ;[reuseRow] = await db
+          .select({
+            sessionId: tables.userSessions.id,
+            userId: tables.userSessions.userId,
+          })
+          .from(tables.userSessions)
+          .where(
+            and(
+              eq(tables.userSessions.id, sessionId),
+              ne(tables.userSessions.refreshTokenHash, oldHash),
+              live,
+            ),
+          )
+          .limit(1)
+      }
+    }
+
     if (reuseRow) {
-      if (hasD1Storage(db)) return revokeD1RefreshReplay(db, tables, reuseRow)
+      if (hasD1Storage(db)) return revokeD1RefreshReplay(db, tables, { ...reuseRow, tokenHash: oldHash })
       return db.transaction(async (tx): Promise<RotateRefreshResult> => {
         // A nested transaction inherits the caller's isolation. The session query needs a fresh snapshot after locking.
         const [settings] = await tx.execute<{ isolation: string }>(sql`
@@ -173,6 +195,8 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
             eq(tables.userSessions.id, reuseRow.sessionId),
             eq(tables.userSessions.userId, user.id),
             eq(tables.userSessions.status, 'active'),
+            // The lookup may have read an older row, where this token was not current yet.
+            ne(tables.userSessions.refreshTokenHash, oldHash),
           ))
           .for('no key update')
         if (!replayedSession) return { kind: 'invalid' }
@@ -194,6 +218,8 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
     return { kind: 'invalid' }
   }
 
+  if (row.userStatus === 'disabled') return { kind: 'invalid' }
+
   const user: SessionUserRow = {
     sessionId: row.sessionId,
     userId: row.userId,
@@ -201,7 +227,7 @@ export async function rotateRefreshToken<S extends Record<string, unknown>>(
     roles: parseRoles(row.roles),
   }
 
-  const newRefreshToken = generateOpaqueToken()
+  const newRefreshToken = await issueRefreshToken(row.sessionId, jwtSecrets[0]!)
   const newHash = await hashToken(newRefreshToken)
 
   const updated = await db

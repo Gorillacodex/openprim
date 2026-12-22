@@ -10,6 +10,10 @@ describe('@openprim/uploads/quota', () => {
     expect(checkStorageQuota(60, 40, 100)).toBe(true)
   })
 
+  it('refuses a size that is negative or no number, also for a user over the limit', () => {
+    for (const requested of [-1, -1e12, Number.NaN, -Infinity]) expect(checkStorageQuota(150, requested, 100)).toBe(false)
+  })
+
   it('returns false over the limit', () => {
     expect(checkStorageQuota(70, 40, 100)).toBe(false)
   })

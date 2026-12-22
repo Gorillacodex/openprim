@@ -1,5 +1,12 @@
 # @openprim/auth-react
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies
+  - @openprim/auth@0.3.0
+
 ## 0.1.2
 
 ### Patch Changes

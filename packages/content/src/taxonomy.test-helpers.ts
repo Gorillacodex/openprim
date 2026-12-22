@@ -41,6 +41,10 @@ export async function setupTaxonomyDb(handle: unknown): Promise<Querier<ContentS
   const d = handle as Querier<ContentSchema>
   await d.execute(CREATE_ENTRIES)
   await d.execute(CREATE_INDEX)
+  await d.execute(sql`CREATE TABLE content_password_credentials (
+    entry_id uuid PRIMARY KEY, credential_version text NOT NULL, credential text NOT NULL,
+    created_at timestamptz(3) NOT NULL DEFAULT NOW(), updated_at timestamptz(3) NOT NULL DEFAULT NOW()
+  )`)
   for (const s of contentRevisionsMigrationSql()
     .split(';')
     .map((x) => x.trim())

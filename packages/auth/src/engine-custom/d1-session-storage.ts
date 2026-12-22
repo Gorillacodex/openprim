@@ -1,5 +1,5 @@
 import type { D1Client } from '@openprim/db/sqlite/d1'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import type { RotateRefreshResult } from './refresh.js'
 import type { CustomAuthSchema } from './schema.js'
 
@@ -14,7 +14,7 @@ export function hasD1Storage(db: object): db is D1Storage {
 export async function revokeD1RefreshReplay(
   db: D1Storage,
   { authUsers, userSessions }: Pick<CustomAuthSchema, 'authUsers' | 'userSessions'>,
-  replay: { userId: string; sessionId: string },
+  { tokenHash, ...replay }: { userId: string; sessionId: string; tokenHash: string },
 ): Promise<Extract<RotateRefreshResult, { kind: 'reuse_detected' | 'invalid' }>> {
   const version = sql.identifier(authUsers.sessionVersion.name)
   const status = sql.identifier(userSessions.status.name)
@@ -22,6 +22,8 @@ export async function revokeD1RefreshReplay(
     eq(userSessions.id, replay.sessionId),
     eq(userSessions.userId, replay.userId),
     eq(userSessions.status, 'active'),
+    // The lookup may have read an older row, where this token was not current yet.
+    ne(userSessions.refreshTokenHash, tokenHash),
   )
   const [updated] = await db.batch([
     db.prepare<{ sessionVersion: number }>(sql`

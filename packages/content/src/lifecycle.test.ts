@@ -57,6 +57,18 @@ describe('content lifecycle',()=>{
     }
   }, 90_000)
 
+  it('lets only members, the author and editors read a members-only entry by id',async()=>{
+    const fx=await lifecycleFixture()
+    try{
+      const entry=await fx.db.transaction((tx)=>createContentEntry(tx,{operationId:'members:1',slug:'club',type:'book',title:'Club',body:'inside',author:'writer',visibility:'members'},admin,writeDeps()))
+      const read=(principal:typeof admin)=>fx.db.transaction((tx)=>readProtectedContent(tx,entry.id,principal,passwordAdapter))
+      expect(await read(reader)).toBeNull()
+      expect(await read({id:'writer',capabilities:new Set(['read'])})).toBeNull()
+      for(const principal of [{...reader,member:true},{id:'writer',capabilities:new Set(['read','edit_own'])},admin])
+        expect(await read(principal)).toMatchObject({access:'granted',entry:{body:'inside'}})
+    }finally{await fx.stop()}
+  },90_000)
+
   it('creates, updates, revisions, autosaves, transitions, and protects content transactionally',async()=>{
     const fx=await lifecycleFixture(),events:unknown[]=[]
     try{

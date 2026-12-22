@@ -11,14 +11,74 @@ function memoryStore() {
     async set(key: string, record: OtpRecord) {
       map.set(key, record)
     },
-    async delete(key: string) {
-      map.delete(key)
+    async chargeAttempt(key: string, codeHash: string, maxAttempts: number) {
+      const record = map.get(key)
+      if (!record || record.codeHash !== codeHash || record.attempts >= maxAttempts) return false
+      map.set(key, { ...record, attempts: record.attempts + 1 })
+      return true
+    },
+    async consume(key: string, codeHash: string) {
+      return map.get(key)?.codeHash === codeHash && map.delete(key)
     },
     _map: map,
   }
 }
 
+function setup(options: { maxAttempts?: number; rateLimit?: (email: string) => Promise<boolean> } = {}) {
+  const store = memoryStore()
+  const sent: MailMessage[] = []
+  const otp = createOtpEmail({
+    mail: { async send(msg) { sent.push(structuredClone(msg)); return { id: '1', provider: 'fake' } } },
+    store,
+    from: 'noreply@example.com',
+    ...options,
+  })
+  const issue = async (email: string) => {
+    await otp.issueAndSend(email, { subject: 'x', text: '{{code}}' })
+    return sent.at(-1)!.text!
+  }
+  return { store, sent, otp, issue }
+}
+
 describe('createOtpEmail', () => {
+  it('compares no more than the allowed guesses when they arrive together', async () => {
+    const { otp, issue } = setup({ maxAttempts: 5 })
+    const code = await issue('race@example.com')
+    const wrong = Array.from({ length: 200 }, (_, i) => String((Number(code) + 1 + i) % 1_000_000).padStart(6, '0'))
+    const results = await Promise.allSettled([...wrong, code].map((guess) => otp.verify('race@example.com', guess)))
+    const compared = results.filter((r) => r.status === 'fulfilled')
+    expect(compared).toHaveLength(5)
+    expect(compared.every((r) => r.value === false)).toBe(true)
+    expect(results.filter((r) => r.status === 'rejected').every((r) => r.reason instanceof OtpAttemptsExceededError)).toBe(true)
+  })
+
+  it('accepts a code once when it is submitted twice at the same moment', async () => {
+    const { otp, issue } = setup()
+    const code = await issue('twice@example.com')
+    const results = await Promise.all([otp.verify('twice@example.com', code), otp.verify('twice@example.com', code)])
+    expect(results.sort()).toEqual([false, true])
+  })
+
+  it('treats every spelling of an address as one, for the limit, the code and the mail', async () => {
+    const seen = new Set<string>()
+    const { otp, issue, sent, store } = setup({
+      rateLimit: async (email) => !seen.has(email) && Boolean(seen.add(email)),
+    })
+    const code = await issue(' Victim@Example.com ')
+    expect(sent[0]!.to).toBe('victim@example.com')
+    await expect(otp.verify('victim@example.com', 'wrong')).resolves.toBe(false)
+    await expect(issue('vIctim@example.com')).rejects.toThrow('rate limited')
+    expect(store._map.get('victim@example.com')?.attempts).toBe(1)
+    await expect(otp.verify('VICTIM@example.com', code)).resolves.toBe(true)
+  })
+
+  it.each(['x <victim@example.com>', 'a@example.com, b@example.com', 'a@b@example.com', 'nobody', ''])('refuses %j as an address', async (email) => {
+    const { otp, issue, sent } = setup()
+    await expect(issue(email)).rejects.toThrow('invalid email address')
+    await expect(otp.verify(email, '000000')).resolves.toBe(false)
+    expect(sent).toHaveLength(0)
+  })
+
   it('verifies a code once within TTL', async () => {
     const store = memoryStore()
     let captured: MailMessage | undefined
@@ -92,10 +152,10 @@ describe('createOtpEmail', () => {
     await otp.issueAndSend('pre@example.com', { subject: 'x', text: '{{code}}' })
     const code = captured?.text?.match(/\d{6}/)![0]!
 
-    store.set = async () => {
-      throw new Error('kv down')
+    store.chargeAttempt = async () => {
+      throw new Error('store down')
     }
-    await expect(otp.verify('pre@example.com', code)).rejects.toThrow('kv down')
+    await expect(otp.verify('pre@example.com', code)).rejects.toThrow('store down')
   })
 
   it('a wrong guess persists the attempt count', async () => {

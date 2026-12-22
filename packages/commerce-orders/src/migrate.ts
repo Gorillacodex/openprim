@@ -112,8 +112,12 @@ export async function pushSchema(db: Querier<OrdersSchema>): Promise<void> {
   }
 }
 
-/** Additive ownership markers keep legacy handlers away from opt-in funding settlement. */
+/** Additive columns every refund path uses. The ownership markers keep legacy handlers away from opt-in funding settlement. */
 export async function upgradeOrderFinanceMarkers<S extends OrdersSchema>(db: Querier<S>): Promise<void> {
   await db.execute(sql`ALTER TABLE "order" ADD COLUMN IF NOT EXISTS finance_managed boolean NOT NULL DEFAULT false`)
   await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS finance_managed boolean NOT NULL DEFAULT false`)
+  await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS lines jsonb`)
+  await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS operation_id text`)
+  await db.execute(sql`ALTER TABLE refund_intent ADD COLUMN IF NOT EXISTS result_key text`)
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_refund_intent_operation ON refund_intent (order_id, operation_id)`)
 }

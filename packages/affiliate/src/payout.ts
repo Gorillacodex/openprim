@@ -4,7 +4,7 @@
  * R4 audit-hardened money path — preserve byte-faithfully; do not casually refactor.
  */
 
-import { and, eq, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm'
 import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { appendEntry, debitWithRead, ledgerEntries, type LedgerSchema } from '@openprim/ledger'
 import {
@@ -34,6 +34,9 @@ export interface PayoutExecutor {
    * CONTRACT (hard): execute MUST be idempotent on payoutId — the host adapter keys
    * its provider idempotency (Stripe idempotencyKey, …) on payoutId, so a crash-retry
    * of the SAME payout row never double-pays. The outside-the-tx boundary depends on it.
+   *
+   * Return `ok: false` ONLY when the money certainly did not move, because it gives the balance back. Throw when the
+   * outcome is unknown, such as after a timeout: the payout then stays `processing` until it is resolved.
    */
   execute(req: {
     payoutId: string
@@ -313,7 +316,41 @@ export async function restorePayoutDebitInTx<
     return { eligibleMinor, paidMinor }
   })
 
+  // A refund during the payout may have left a debt. It comes off the restored balance first, or it would block later payouts.
+  await tx.update(walletVesting).set({
+    maturedMinor: sql`greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0)`,
+    carriedDebtMinor: sql`greatest(${walletVesting.carriedDebtMinor} - ${walletVesting.maturedMinor}, 0)`,
+    withdrawableMinor: sql`least(${walletVesting.withdrawableMinor}, greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0))`,
+    updatedAt: new Date(),
+  }).where(eq(walletVesting.ownerId, userId))
+
   return true
+}
+
+/** A refund, debt or lost eligibility since the request means the balance no longer covers the payout. Locks the wallet. */
+export async function payoutFundsChanged<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  tx: PostgresTransaction<S>,
+  ownerId: string,
+): Promise<boolean> {
+  const [wallet] = await tx.select().from(walletVesting).where(eq(walletVesting.ownerId, ownerId)).for('update')
+  const [unprocessedRefund] = await tx.select({ id: affiliateEntriesTable.entryId }).from(affiliateEntriesTable)
+    .where(and(
+      eq(affiliateEntriesTable.ownerId, ownerId),
+      eq(affiliateEntriesTable.entryType, 'refund_clawback'),
+      isNull(affiliateEntriesTable.consumedAt),
+      // The clawback of a commission that has not matured is taken off when it does; that money was never in the balance.
+      sql`NOT EXISTS (
+        SELECT 1 FROM affiliate_entries earned
+        JOIN ledger_entry_vesting vesting ON vesting.entry_id = earned.entry_id
+        WHERE vesting.swept_at IS NULL
+          AND earned.owner_id = ${affiliateEntriesTable.ownerId}
+          AND earned.source_type = ${affiliateEntriesTable.sourceType}
+          AND (${affiliateEntriesTable.sourceId} = 'clawback:' || earned.source_id
+            OR starts_with(${affiliateEntriesTable.sourceId}, 'clawback:' || earned.source_id || ':'))
+      )`,
+    )).limit(1)
+  const { eligibleMinor, paidMinor } = await computeOwnerEligibleAndPaid(tx, ownerId)
+  return !wallet || wallet.carriedDebtMinor > 0n || unprocessedRefund !== undefined || eligibleMinor < paidMinor
 }
 
 type ClaimResult =
@@ -329,6 +366,8 @@ type ClaimResult =
   | { kind: 'not_approved' }
   | { kind: 'invalid_amount' }
   | { kind: 'no_destination' }
+  | { kind: 'inactive_enrollment' }
+  | { kind: 'funds_changed' }
   | {
       kind: 'claimed'
       ledgerEntryId: string
@@ -367,6 +406,7 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
         stripeTransferId: affiliatePayoutsTable.stripeTransferId,
         stripePayoutId: affiliatePayoutsTable.stripePayoutId,
         stripeAccountId: affiliateEnrollmentsTable.stripeAccountId,
+        enrollmentStatus: affiliateEnrollmentsTable.status,
       })
       .from(affiliatePayoutsTable)
       .innerJoin(
@@ -416,6 +456,14 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
 
     if (!row.stripeAccountId) {
       return { kind: 'no_destination' as const }
+    }
+
+    // The approval may be old: a suspension or a refund since then stops the money here.
+    if (row.enrollmentStatus !== 'active') {
+      return { kind: 'inactive_enrollment' as const }
+    }
+    if (await payoutFundsChanged(tx, row.userId)) {
+      return { kind: 'funds_changed' as const }
     }
 
     const destination: PayoutDestination = { accountId: row.stripeAccountId }
@@ -498,6 +546,24 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
     }
   }
 
+  if (claim.kind === 'inactive_enrollment') {
+    return {
+      ok: false,
+      code: 'PAYOUT_INACTIVE_ENROLLMENT',
+      error: 'enrollment is not active',
+      restored: false,
+    }
+  }
+
+  if (claim.kind === 'funds_changed') {
+    return {
+      ok: false,
+      code: 'PAYOUT_FUNDS_CHANGED',
+      error: 'the balance no longer covers this payout',
+      restored: false,
+    }
+  }
+
   const amountMinor = claim.amountAgorot
 
   const execResult = await executor.execute({
@@ -507,23 +573,7 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
   })
 
   if (!execResult.ok) {
-    const restored = await db.transaction(async (tx) => {
-      await tx
-        .update(affiliatePayoutsTable)
-        .set({
-          status: 'failed',
-          failedAt: new Date(),
-          failureReason: execResult.error,
-        })
-        .where(
-          and(
-            eq(affiliatePayoutsTable.id, input.payoutId),
-            eq(affiliatePayoutsTable.status, 'processing'),
-          ),
-        )
-      return restorePayoutDebitInTx(tx, claim.userId, input.payoutId, amountMinor)
-    })
-
+    const restored = await failProcessingPayout(db, input.payoutId, execResult.error)
     return {
       ok: false,
       code: execResult.code,
@@ -532,46 +582,11 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
     }
   }
 
-  const transferId = execResult.externalRefs.transferId ?? null
-  const stripePayoutId = execResult.externalRefs.payoutId ?? null
-
-  const persist = await db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(affiliatePayoutsTable)
-      .set({
-        status: 'paid',
-        paidAt: new Date(),
-        stripeTransferId: transferId,
-        stripePayoutId,
-      })
-      .where(
-        and(
-          eq(affiliatePayoutsTable.id, input.payoutId),
-          eq(affiliatePayoutsTable.status, 'processing'),
-        ),
-      )
-      .returning({ id: affiliatePayoutsTable.id })
-
-    if (updated) {
-      return { kind: 'paid' as const }
-    }
-
-    await tx
-      .update(affiliatePayoutsTable)
-      .set({
-        stripeTransferId: transferId,
-        stripePayoutId,
-      })
-      .where(eq(affiliatePayoutsTable.id, input.payoutId))
-
-    return { kind: 'swept' as const }
-  })
-
-  if (persist.kind === 'swept') {
+  if (!(await persistPaid(db, input.payoutId, execResult.externalRefs))) {
     return {
       ok: false,
       code: 'PAYOUT_SWEPT_DURING_EXECUTION',
-      error: 'reconcile: transfer landed after stuck-sweep restored debit',
+      error: 'reconcile: transfer landed after the payout was resolved as not sent',
       restored: true,
     }
   }
@@ -583,29 +598,140 @@ export async function settlePayout<S extends AffiliateSchema & LedgerSchema & Ve
   }
 }
 
+/** Marks a processing payout failed and gives the balance back. False when another call settled the row first. */
+async function failProcessingPayout<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  db: TransactionalDatabase<S>,
+  payoutId: string,
+  reason: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [failed] = await tx
+      .update(affiliatePayoutsTable)
+      .set({ status: 'failed', failedAt: new Date(), failureReason: reason })
+      .where(and(eq(affiliatePayoutsTable.id, payoutId), legacyProcessing()))
+      .returning({ userId: affiliatePayoutsTable.userId, amountAgorot: affiliatePayoutsTable.amountAgorot })
+    if (!failed || failed.userId === null) return false
+    return restorePayoutDebitInTx(tx, failed.userId, payoutId, failed.amountAgorot)
+  })
+}
+
+/** Records a transfer that landed. False when the payout had already ended without it; the references are stored either way. */
+async function persistPaid<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  db: TransactionalDatabase<S>,
+  payoutId: string,
+  externalRefs: Record<string, string>,
+): Promise<boolean> {
+  const refs = { stripeTransferId: externalRefs.transferId ?? null, stripePayoutId: externalRefs.payoutId ?? null }
+  return db.transaction(async (tx) => {
+    const [paid] = await tx
+      .update(affiliatePayoutsTable)
+      .set({ status: 'paid', paidAt: new Date(), ...refs })
+      .where(and(eq(affiliatePayoutsTable.id, payoutId), legacyProcessing()))
+      .returning({ id: affiliatePayoutsTable.id })
+    if (paid) return true
+
+    const [row] = await tx
+      .update(affiliatePayoutsTable)
+      .set(refs)
+      .where(eq(affiliatePayoutsTable.id, payoutId))
+      .returning({ status: affiliatePayoutsTable.status })
+    return row?.status === 'paid'
+  })
+}
+
+const legacyProcessing = () => and(eq(affiliatePayoutsTable.status, 'processing'), legacyPayout())
+
+/** A payout of this path; reviewed and account-funded payouts have their own. */
+function legacyPayout() {
+  return and(
+    sql`NOT EXISTS (SELECT 1 FROM ${affiliatePayoutTransfersTable} reviewed WHERE reviewed.payout_id = ${affiliatePayoutsTable.id})`,
+    sql`${affiliatePayoutsTable.userId} IS NOT NULL AND ${affiliatePayoutsTable.enrollmentId} IS NOT NULL AND ${affiliatePayoutsTable.fundingAccountId} IS NULL AND ${affiliatePayoutsTable.fundingOwnerRef} IS NULL`,
+  )
+}
+
 /**
- * Reclaim payout rows stuck in processing after a worker crash mid-executor call.
- * sweepStuckAffiliatePayouts (R4 audit-hardened) — preserve byte-faithfully.
- *
- * ACCEPTED residual window: if the transfer succeeded but the worker crashed
- * before persisting the ref, this restores the debit while funds already moved — accepted trade-off.
+ * Gives up a payout that was requested or approved but not sent, for example after `PAYOUT_FUNDS_CHANGED`, and gives its
+ * balance back. False when it is under way or has ended. Reviewed payouts use `cancelReviewedPayout`.
+ */
+export async function cancelPayout<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  db: TransactionalDatabase<S>,
+  input: { payoutId: string },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [cancelled] = await tx
+      .update(affiliatePayoutsTable)
+      .set({ status: 'cancelled' })
+      .where(and(
+        eq(affiliatePayoutsTable.id, input.payoutId),
+        inArray(affiliatePayoutsTable.status, ['requested', 'approved']),
+        legacyPayout(),
+      ))
+      .returning({
+        userId: affiliatePayoutsTable.userId,
+        amountAgorot: affiliatePayoutsTable.amountAgorot,
+        ledgerEntryId: affiliatePayoutsTable.ledgerEntryId,
+      })
+    if (!cancelled || cancelled.userId === null) return false
+    if (cancelled.ledgerEntryId !== null) {
+      // Checks that the debit is of this payout and amount before giving it back.
+      await verifyPayoutReadyForSettlement(tx, { ...cancelled, id: input.payoutId, userId: cancelled.userId })
+      await restorePayoutDebitInTx(tx, cancelled.userId, input.payoutId, cancelled.amountAgorot)
+    }
+    return true
+  })
+}
+
+/** Stripe keeps an idempotency key for at least 24 hours. After that, sending again could pay twice. */
+const RESEND_WINDOW_MS = 23 * 60 * 60 * 1000
+/** Longer than the resend window, so that no sweep can still be sending a payout that is declared not sent. */
+const NOT_SENT_AFTER_MS = 24 * 60 * 60 * 1000
+
+/** What to send again, read just before sending: the payout may have been resolved, or its owner suspended, since the sweep began. */
+async function readResend<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  db: TransactionalDatabase<S>,
+  payoutId: string,
+): Promise<Parameters<PayoutExecutor['execute']>[0] | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        userId: affiliatePayoutsTable.userId,
+        amountMinor: affiliatePayoutsTable.amountAgorot,
+        processingAt: affiliatePayoutsTable.processingAt,
+        accountId: affiliateEnrollmentsTable.stripeAccountId,
+        enrollment: affiliateEnrollmentsTable.status,
+      })
+      .from(affiliatePayoutsTable)
+      .innerJoin(affiliateEnrollmentsTable, eq(affiliatePayoutsTable.enrollmentId, affiliateEnrollmentsTable.id))
+      .where(and(eq(affiliatePayoutsTable.id, payoutId), legacyProcessing()))
+    if (!row || row.userId === null || !row.accountId || row.enrollment !== 'active') return null
+    if (row.processingAt === null || Date.now() - row.processingAt.getTime() >= RESEND_WINDOW_MS) return null
+    if (await payoutFundsChanged(tx, row.userId)) return null
+    return { payoutId, amountMinor: row.amountMinor, destination: { accountId: row.accountId } }
+  })
+}
+
+export type StuckPayoutSweep = {
+  /** Payouts the provider confirmed during this sweep. */
+  reclaimed: number
+  /** Payouts whose outcome is still unknown. Look them up at the provider, then call `resolveStuckPayout`. */
+  unresolved: string[]
+}
+
+/**
+ * Settles payouts left in processing by a crash or a timeout. The money may have moved, so the balance is never given back
+ * here. With `executor`, a recent payout is sent again under the same id, which returns the original transfer if there was one.
  */
 export async function sweepStuckPayouts<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
   db: TransactionalDatabase<S>,
   olderThanMinutes = 10,
-): Promise<{ reclaimed: number }> {
+  executor?: PayoutExecutor,
+): Promise<StuckPayoutSweep> {
   const stuck = await db
-    .select({
-      id: affiliatePayoutsTable.id,
-      userId: affiliatePayoutsTable.userId,
-      amountAgorot: affiliatePayoutsTable.amountAgorot,
-    })
+    .select({ id: affiliatePayoutsTable.id })
     .from(affiliatePayoutsTable)
     .where(
       and(
-        eq(affiliatePayoutsTable.status, 'processing'),
-        sql`NOT EXISTS (SELECT 1 FROM ${affiliatePayoutTransfersTable} reviewed WHERE reviewed.payout_id = ${affiliatePayoutsTable.id})`,
-        sql`${affiliatePayoutsTable.userId} IS NOT NULL AND ${affiliatePayoutsTable.enrollmentId} IS NOT NULL AND ${affiliatePayoutsTable.fundingAccountId} IS NULL AND ${affiliatePayoutsTable.fundingOwnerRef} IS NULL`,
+        legacyProcessing(),
         lt(
           affiliatePayoutsTable.processingAt,
           sql`now() - (${olderThanMinutes} * interval '1 minute')`,
@@ -614,34 +740,46 @@ export async function sweepStuckPayouts<S extends AffiliateSchema & LedgerSchema
     )
 
   let reclaimed = 0
+  const unresolved: string[] = []
 
   for (const row of stuck) {
-    const userId = row.userId
-    if (userId === null) throw new PayoutLedgerMismatchError()
-    await db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(affiliatePayoutsTable)
-        .set({
-          status: 'failed',
-          failedAt: new Date(),
-          failureReason: 'stuck_processing_sweep',
-        })
-        .where(
-          and(
-            eq(affiliatePayoutsTable.id, row.id),
-            eq(affiliatePayoutsTable.status, 'processing'),
-            sql`NOT EXISTS (SELECT 1 FROM ${affiliatePayoutTransfersTable} reviewed WHERE reviewed.payout_id = ${affiliatePayoutsTable.id})`,
-            sql`${affiliatePayoutsTable.userId} IS NOT NULL AND ${affiliatePayoutsTable.enrollmentId} IS NOT NULL AND ${affiliatePayoutsTable.fundingAccountId} IS NULL AND ${affiliatePayoutsTable.fundingOwnerRef} IS NULL`,
-          ),
-        )
-        .returning({ id: affiliatePayoutsTable.id })
-
-      if (!updated) return
-
-      await restorePayoutDebitInTx(tx, userId, row.id, row.amountAgorot)
-      reclaimed += 1
-    })
+    const request = executor ? await readResend(db, row.id) : null
+    let paid = false
+    if (executor && request) {
+      try {
+        const result = await executor.execute(request)
+        // A refusal now does not prove that the first attempt failed.
+        paid = result.ok && (await persistPaid(db, row.id, result.externalRefs))
+      } catch {
+        paid = false
+      }
+    }
+    if (paid) reclaimed += 1
+    else unresolved.push(row.id)
   }
 
-  return { reclaimed }
+  return { reclaimed, unresolved }
+}
+
+/**
+ * An administrator's answer for a payout whose outcome was unknown, after looking it up at the provider. `not_sent` gives
+ * the balance back, and is `too_early` until a day after the payout started, because it may be sent again until then.
+ * `not_waiting`: the payout had ended before or was never sent, so nothing was recorded.
+ */
+export async function resolveStuckPayout<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
+  db: TransactionalDatabase<S>,
+  input: { payoutId: string; outcome: { status: 'paid'; externalRefs: Record<string, string> } | { status: 'not_sent'; reason: string } },
+): Promise<'resolved' | 'too_early' | 'not_waiting'> {
+  const { payoutId, outcome } = input
+  const [waiting] = await db.select({
+    // Rows a host wrote itself may lack the later times.
+    since: sql<string>`coalesce(${affiliatePayoutsTable.processingAt}, ${affiliatePayoutsTable.approvedAt}, ${affiliatePayoutsTable.requestedAt})`,
+  }).from(affiliatePayoutsTable)
+    .where(and(eq(affiliatePayoutsTable.id, payoutId), legacyProcessing()))
+  if (!waiting) return 'not_waiting'
+  if (outcome.status === 'not_sent' && Date.now() - new Date(waiting.since).getTime() < NOT_SENT_AFTER_MS) return 'too_early'
+  const done = outcome.status === 'paid'
+    ? await persistPaid(db, payoutId, outcome.externalRefs)
+    : await failProcessingPayout(db, payoutId, outcome.reason)
+  return done ? 'resolved' : 'not_waiting'
 }

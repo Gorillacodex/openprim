@@ -52,6 +52,17 @@ describe('secaudit-reviewed-payout PayPal adapter', () => {
     await expect(client.submitPayout({ ...request, recipient: { kind: 'email', id: 'bad' } })).rejects.toMatchObject({ code: 'PAYOUT_INVALID_INPUT' })
     expect(calls).toEqual([])
   })
+  it('says before the submission whether PayPal can make a payout', () => {
+    const { client, calls } = provider([])
+    expect(() => client.checkPayout(request)).not.toThrow()
+    expect(() => client.checkPayout({ ...request, currency: 'JPY' })).toThrow('PAYOUT_UNSUPPORTED_CURRENCY')
+    expect(() => client.checkPayout({ ...request, recipient: { kind: 'account', id: 'abc' } })).toThrow('PAYOUT_UNSUPPORTED_RECIPIENT')
+    expect(calls).toEqual([])
+  })
+  it('reports a request PayPal found invalid as failed, because no payout was made', async () => {
+    const { client } = provider([Response.json({ name: 'VALIDATION_ERROR' }, { status: 400 })])
+    expect(await client.submitPayout(request)).toEqual({ status: 'failed', code: 'PAYPAL_PAYOUT_REJECTED' })
+  })
   it('never retries a POST after a timeout, 5xx, duplicate or malformed acceptance', async () => {
     for (const response of [new Error('private detail'), new Response('down', { status: 503 }), Response.json({ name: 'DUPLICATE_BATCH_ID' }, { status: 400 }), {}]) {
       const { client, calls } = provider([response])

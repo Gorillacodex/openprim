@@ -1,5 +1,5 @@
 import { reactivateUser } from './reactivation.js'
-import { and, count, eq, gt, isNotNull, like, ne, not, sql } from 'drizzle-orm'
+import { and, count, eq, gt, isNotNull, like, ne, not, or, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
@@ -14,6 +14,7 @@ import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } f
 import { hasD1Storage } from './d1-session-storage.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
+import { issueRefreshToken, refreshTokenSession } from './refresh-token.js'
 import {
   issueServiceToken,
   listServiceTokensForUser,
@@ -21,7 +22,7 @@ import {
   revokeServiceToken,
   revokeServiceTokensForUser,
 } from './service-token.js'
-import { authUsers, customAuthSchema, serviceTokens, userSessions, authUsersCreationSql, userSessionsCreationSql, authUsersStatusMigrationSql, serviceTokensCreationSql } from './schema.js'
+import { authUsers, customAuthSchema, serviceTokens, userSessions, authUsersCreationSql, userSessionsCreationSql, authUsersStatusMigrationSql, userSessionsIndexesSql, serviceTokensCreationSql } from './schema.js'
 import {
   ACCESS_TOKEN_TTL_SECS,
   REFRESH_TOKEN_TTL_SECS,
@@ -306,7 +307,7 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       }
 
       const sessionId = crypto.randomUUID()
-      const refreshToken = generateOpaqueToken()
+      const refreshToken = await issueRefreshToken(sessionId, jwtSecrets[0]!)
       const refreshTokenHash = await hashToken(refreshToken)
       const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
       const roles = parseRoles(user.roles)
@@ -364,11 +365,16 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       }
     },
 
-    async signOut(sessionId: string): Promise<void> {
+    async signOut(sessionId: string, refreshToken?: string): Promise<void> {
+      // Once the access token has expired, the refresh token is all that still names the session.
+      const named = refreshToken ? await refreshTokenSession(refreshToken, jwtSecrets) : null
+      const byToken = named
+        ? eq(tables.userSessions.id, named)
+        : refreshToken ? eq(tables.userSessions.refreshTokenHash, await hashToken(refreshToken)) : undefined
       await config.db
         .update(tables.userSessions)
         .set({ status: 'revoked' })
-        .where(eq(tables.userSessions.id, sessionId))
+        .where(or(eq(tables.userSessions.id, sessionId), byToken))
     },
 
     async verifySession(token: string): Promise<Principal | null> {
@@ -466,7 +472,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
           .set({ status: 'revoked' })
           .where(eq(tables.userSessions.userId, userId))
         await bumpSessionVersion(tx, tables.authUsers, userId)
-      })
+        // The session query has to see a sign-in that finished while the first update waited.
+      }, { isolationLevel: 'read committed' })
     },
 
     async verifyPassword(password: string, storedHash: string): Promise<boolean> {
@@ -563,6 +570,7 @@ export {
   authUsersCreationSql,
   userSessionsCreationSql,
   authUsersStatusMigrationSql,
+  userSessionsIndexesSql,
   serviceTokensCreationSql,
   hashPassword,
   verifyPassword,

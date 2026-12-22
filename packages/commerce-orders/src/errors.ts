@@ -63,6 +63,17 @@ export class OrderChargeConflictError extends Error {
   }
 }
 
+/** The provider refused the refund for good, so its amount can be refunded again. */
+export class RefundRefusedError extends Error {
+  override readonly name = 'RefundRefusedError'
+  readonly code = 'REFUND_FAILED' as const
+  readonly httpStatus = 502 as const
+
+  constructor(readonly context: { intentId: string; status: string }) {
+    super(`refund ${context.intentId} was refused: ${context.status}`)
+  }
+}
+
 export class RefundExceedsPaidError extends Error {
   override readonly name = 'RefundExceedsPaidError'
   readonly code = 'REFUND_EXCEEDS_PAID' as const

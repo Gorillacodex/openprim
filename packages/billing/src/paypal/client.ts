@@ -2,6 +2,7 @@ import { PaypalSubscriptionError, subscriptionStateRequest, type PaypalSubscript
 import type { ChargeRequest, RefundRequest, RefundReconciliationRequest } from '../index.js'
 import type { CreateSubscriptionInput } from '../subscriptions/index.js'
 import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
+import { hashToken } from '@openprim/util/tokens'
 import {
   buildOrderCreateBody,
   buildSubscriptionCreateBody,
@@ -10,6 +11,7 @@ import {
   getPaypalApiBaseUrl,
   getPaypalFetch,
   mapSubscriptionRecord,
+  minorUnitsToDecimal,
   type PaypalCapture,
   type PaypalCreds,
   PaypalApiError,
@@ -18,6 +20,9 @@ import {
   type PaypalRefund,
   type PaypalSubscriptionRecord,
 } from './types.js'
+
+/** Names a refund in PayPal's custom_id, which is documented to hold only letters, digits and `-_.,` in a response. */
+const refundReference = (refundKey: string) => hashToken(refundKey)
 
 function encodeBasicAuth(value: string): string {
   return btoa(value)
@@ -76,18 +81,48 @@ export class PaypalClient {
       capture.amount?.currency_code ?? capture.amount?.currency ?? undefined
     if (!currency) throw new PaypalPayloadError('PayPal capture refund requires a currency')
 
-    return this.requestJson<PaypalRefund>(
+    const refund = await this.requestJson<PaypalRefund>(
       `/v2/payments/captures/${captureId}/refund`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'PayPal-Request-Id': req.refundKey,
+          // PayPal leaves the amount out of its default answer.
+          Prefer: 'return=representation',
         },
-        body: JSON.stringify({ amount: { currency_code: currency, value: (req.amount / 100).toFixed(2) } }),
+        // Lets findRefund recognise this refund later.
+        body: JSON.stringify({
+          amount: { currency_code: currency, value: minorUnitsToDecimal(req.amount, currency) },
+          custom_id: await refundReference(req.refundKey),
+        }),
       },
       [200, 201, 202],
     )
+    // The money has moved by now, so read the missing amount instead of reporting a failure.
+    if (refund.status !== 'COMPLETED' || !refund.id || refund.amount) return refund
+    try {
+      return await this.getRefund(refund.id)
+    } catch {
+      return refund
+    }
+  }
+
+  /** The one refund made under this key, or undefined. Only reads: PayPal lists the refunds of a capture on its order. */
+  async findRefund(captureId: string, refundKey: string): Promise<PaypalRefund | undefined> {
+    const capture = await this.getCapture(captureId)
+    const orderId = capture.supplementary_data?.related_ids?.order_id
+    if (!orderId) return undefined
+    const order = await this.requestJson<PaypalOrder>(`/v2/checkout/orders/${encodeURIComponent(orderId)}`, { method: 'GET' })
+    const reference = await refundReference(refundKey)
+    const found = (order.purchase_units ?? [])
+      .flatMap((unit) => unit.payments?.refunds ?? [])
+      .filter((refund) => refund.custom_id === reference)
+    return found.length === 1 ? found[0] : undefined
+  }
+
+  async getRefund(id: string): Promise<PaypalRefund> {
+    return this.requestJson<PaypalRefund>(`/v2/payments/refunds/${encodeURIComponent(id)}`, { method: 'GET' })
   }
 
   /** Subscription webhook sale IDs use PayPal's v1 sale refund resource. */

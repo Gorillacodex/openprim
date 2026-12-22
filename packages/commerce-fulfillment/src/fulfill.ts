@@ -1,7 +1,7 @@
 import { fulfillmentLineStepId } from './line-step.js'
 import { sql } from 'drizzle-orm'
 import type { Order, OrderLine } from '@openprim/commerce-orders'
-import { recordStep } from '@openprim/commerce-orders'
+import { lineRefundStates, recordStep } from '@openprim/commerce-orders'
 import type { Transaction } from '@openprim/db'
 import { grantDigitalAccess } from './digital/grant.js'
 import {
@@ -271,9 +271,15 @@ function computeOverall(lines: LineFulfillmentOutcome[]): FulfillmentOverall {
   return 'partial'
 }
 
+/**
+ * Delivers every line that was not delivered yet, except lines that were refunded or whose full refund is pending. With
+ * `automatic`, a line with a refund of a part is left out as well, because somebody has to decide what the buyer still gets. To
+ * deliver the rest of such a line, pass the order with only that line and the quantity that is still owed.
+ */
 export async function fulfillOrder(
   ports: FulfillmentPorts,
   order: Order,
+  options: { automatic?: boolean } = {},
 ): Promise<FulfillmentResult> {
   const lineOutcomes: LineFulfillmentOutcome[] = []
 
@@ -282,6 +288,9 @@ export async function fulfillOrder(
 
     try {
       outcome = await ports.db.transaction(async (tx) => {
+        // Makes a refund that starts now wait until the line is delivered, or this see the refund. Taken before the step is
+        // recorded, because manual shipments lock in that order.
+        await tx.execute(sql`SELECT 1 FROM "order" WHERE id = ${order.id}::uuid FOR SHARE`)
         const fresh = await recordStep(tx, order.id, fulfillmentLineStepId(line.id), {
           kind: line.kind,
           lineId: line.id,
@@ -289,6 +298,11 @@ export async function fulfillOrder(
 
         if (!fresh) {
           return loadReplayOutcome(tx, order, line)
+        }
+
+        const refund = (await lineRefundStates(tx, order.id)).get(line.id)
+        if (refund === 'full' || refund === 'pending' || (options.automatic === true && refund === 'partial')) {
+          throw new FulfillmentValidationError(`refund of this line: ${refund}`)
         }
 
         return dispatchLine(tx, ports, order, line)

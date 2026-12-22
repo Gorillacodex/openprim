@@ -60,6 +60,11 @@ export async function recordVerifiedSellerDestination<S extends MarketplaceSettl
       provider: input.provider, currency: input.currency, recipientKind: input.recipient.kind, recipientId: input.recipient.id,
       verifiedOwnerUserId: input.verifiedOwnerUserId, verificationRef: input.verificationRef, verifiedAt: input.verifiedAt, createdAt: await now(scoped) }).returning()
     integrity(created !== undefined && created.id === id && created.requestHash === requestHash && created.verifiedOwnerUserId === seller.ownerUserId)
+    const [active] = await scoped.select({ verifiedAt: sellerDestination.verifiedAt }).from(sellerDestinationCurrent)
+      .innerJoin(sellerDestination, eq(sellerDestination.id, sellerDestinationCurrent.destinationId))
+      .where(and(eq(sellerDestinationCurrent.vendorId, seller.id), eq(sellerDestinationCurrent.currency, input.currency))).limit(1)
+    // Evidence that arrives late is kept as history; the seller has verified a newer destination since.
+    if (active && active.verifiedAt > input.verifiedAt) return destinationView(created)
     const [current] = await scoped.insert(sellerDestinationCurrent).values({ vendorId: seller.id, currency: input.currency, destinationId: id })
       .onConflictDoUpdate({ target: [sellerDestinationCurrent.vendorId, sellerDestinationCurrent.currency], set: { destinationId: id } }).returning()
     integrity(current?.destinationId === id)

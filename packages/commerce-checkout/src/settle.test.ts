@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as fulfillmentModule from '@openprim/commerce-fulfillment'
-import { claimForCharge, createOrder, isOrderChargeConflictError, order } from '@openprim/commerce-orders'
+import { claimForCharge, createOrder, isOrderChargeConflictError, order, refundIntent } from '@openprim/commerce-orders'
 import type { TransactionalDatabase } from '@openprim/db'
 import { buildChargeKey } from './charge-key.js'
 import { isFulfillmentIncompleteError, isOrderNotChargeableError } from './errors.js'
@@ -156,6 +156,67 @@ describe('settleCheckout (real Postgres)', () => {
 
     const [row] = await db.select().from(order).where(eq(order.id, charging.id))
     expect(row?.status).toBe('charging')
+  })
+
+  it('settle-replay — the host books an order once, however often the settlement arrives', async () => {
+    const charging = await createChargingOrder()
+    const deps = buildCheckoutDeps(db)
+    const onSettle = vi.fn(async () => undefined)
+    deps.onSettle = onSettle
+
+    await settleCheckout(deps, charging.id, 'pi_once')
+    await settleCheckout(deps, charging.id, 'pi_once')
+    expect(onSettle).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['is done with an order that was refunded', 'refunded', null, true],
+    ['reports a line whose full refund is pending', 'paid', 1000n, false],
+    ['reports a line that was refunded in part', 'partially_refunded', 100n, false],
+  ] as const)('settle-after-refund — a late settlement delivers nothing and %s', async (_name, status, amount, done) => {
+    const charging = await createChargingOrder()
+    const fulfillment = fakeFulfillmentPorts({
+      db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
+      resolveBlobKey: async () => '',
+    })
+    const deps = buildCheckoutDeps(db, { fulfillment })
+    await expect(settleCheckout(deps, charging.id, 'pi_late')).rejects.toSatisfy(isFulfillmentIncompleteError)
+    await setOrderStatus(db, charging.id, status, 'pi_late')
+    if (amount !== null) {
+      await db.insert(refundIntent).values({
+        orderId: charging.id, seq: 1, amount, status: status === 'paid' ? 'pending' : 'executed', refundKey: `refund:${charging.id}`,
+        lines: { [charging.lines[0]!.id]: { qty: 1, amount: amount.toString() } },
+      })
+    }
+
+    fulfillment.setResolveBlobKey(async (line) => `blob:${line.id}`)
+    const late = settleCheckout(deps, charging.id, 'pi_late')
+    if (done) expect((await late).status).toBe(status)
+    else await expect(late).rejects.toSatisfy(isFulfillmentIncompleteError)
+    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
+    if (status === 'paid') {
+      // The provider refused the refund, so the goods are owed after all.
+      await db.update(refundIntent).set({ status: 'failed' })
+      await settleCheckout(deps, charging.id, 'pi_late')
+      expect(await countGrantsForOrder(db, charging.id)).toBe(1)
+    }
+    if (status === 'partially_refunded') {
+      // Somebody decided that the buyer still gets it. After that the settlement is complete.
+      await fulfillmentModule.fulfillOrder(deps.fulfillment, { ...charging, status })
+      expect((await settleCheckout(deps, charging.id, 'pi_late')).status).toBe(status)
+      expect(await countGrantsForOrder(db, charging.id)).toBe(1)
+    }
+  })
+
+  it('fulfillOrder refuses an order that was refunded after it was read', async () => {
+    const charging = await createChargingOrder()
+    const deps = buildCheckoutDeps(db)
+    const paid = { ...charging, status: 'paid' as const }
+    await setOrderStatus(db, charging.id, 'refunded', 'pi_race')
+
+    const result = await fulfillmentModule.fulfillOrder(deps.fulfillment, paid)
+    expect(result.overall).toBe('unfulfillable')
+    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
   })
 
   it('settle-conflicting-charge — different providerRef throws conflict', async () => {

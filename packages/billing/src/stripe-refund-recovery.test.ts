@@ -25,6 +25,11 @@ describe('original Stripe refund recovery', () => {
     expect(list).toHaveBeenCalledTimes(2)
     expect(list).toHaveBeenNthCalledWith(1, { payment_intent: 'pi_original', limit: 100 })
   })
+  it('finds a refund whose id starts with pyr_', async () => {
+    const { provider } = fixture([{ data: [refund('pyr_original')], has_more: false }])
+    await expect(provider.reconcileRefund(request())).resolves.toMatchObject({ kind: 'confirmed', providerRefundId: 'pyr_original' })
+  })
+
   it.each(['pending', 'requires_action', null, 'future_status'])('retains uncertain original status %s without mutation', async status => {
     const { provider, create, list } = fixture([{ data: [refund('re_original', { status })], has_more: false }])
     expect(await provider.reconcileRefund(request())).toEqual({ kind: 'pending_or_unknown' })

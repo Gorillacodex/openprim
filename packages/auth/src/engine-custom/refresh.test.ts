@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createPgliteClient } from '@openprim/db/pglite'
 import { hashToken } from '@openprim/util/tokens'
 import { rotateRefreshToken, bumpSessionVersion, GRACE_WINDOW_MS } from './refresh.js'
+import { issueRefreshToken } from './refresh-token.js'
 import { customAuthSchema } from './schema.js'
 import { signSession } from './session.js'
 import { CREATE_AUTH_USERS, CREATE_USER_SESSIONS } from './test-ddl.js'
@@ -103,6 +104,94 @@ describe('rotateRefreshToken (P2)', () => {
     expect((await rotateRefreshToken(db, customAuthSchema, rt, [JWT_SECRET])).kind).toBe('reuse_detected')
     const rows = await db.select().from(customAuthSchema.userSessions).where(eq(customAuthSchema.userSessions.userId, userId))
     expect(rows.map((row) => [row.id, row.status]).sort()).toEqual([['session-1', 'revoked'], ['session-2', 'revoked']])
+  })
+
+  async function rotate(db: Awaited<ReturnType<typeof setupDb>>, token: string, secrets = [JWT_SECRET]) {
+    const result = await rotateRefreshToken(db, customAuthSchema, token, secrets)
+    if (result.kind !== 'rotated') throw new Error('expected a rotation, got ' + result.kind)
+    return result.refreshToken
+  }
+  const statusOf = async (db: Awaited<ReturnType<typeof setupDb>>) =>
+    (await db.select({ status: customAuthSchema.userSessions.status }).from(customAuthSchema.userSessions))[0]?.status
+
+  it('detects a token that was superseded several rotations ago', async () => {
+    const db = await setupDb()
+    const stolen = await issueRefreshToken('session-1', JWT_SECRET)
+    await seedSession(db, stolen)
+    let current = stolen
+    for (let i = 0; i < 3; i++) current = await rotate(db, current)
+
+    expect((await rotateRefreshToken(db, customAuthSchema, stolen, [JWT_SECRET])).kind).toBe('reuse_detected')
+    expect(await statusOf(db)).toBe('revoked')
+    expect((await rotateRefreshToken(db, customAuthSchema, current, [JWT_SECRET])).kind).toBe('invalid')
+  })
+
+  it('recognises an old token signed with a secret that is being rotated out', async () => {
+    const db = await setupDb()
+    const old = await issueRefreshToken('session-1', 'previous-secret')
+    await seedSession(db, old)
+    const secrets = [JWT_SECRET, 'previous-secret']
+    await rotate(db, await rotate(db, old, secrets), secrets)
+    expect((await rotateRefreshToken(db, customAuthSchema, old, secrets)).kind).toBe('reuse_detected')
+  })
+
+  it('does not let a forged token end a session', async () => {
+    const db = await setupDb()
+    const token = await issueRefreshToken('session-1', JWT_SECRET)
+    await seedSession(db, token)
+    const [version, session, random, signature] = token.split('.') as [string, string, string, string]
+    for (const forged of [
+      await issueRefreshToken('session-1', 'attacker-secret'),
+      [version, session, random + 'x', signature].join('.'),
+      [version, session, random, ''].join('.'),
+      [version, session, random].join('.'),
+      'r1...',
+    ]) {
+      expect((await rotateRefreshToken(db, customAuthSchema, forged, [JWT_SECRET])).kind).toBe('invalid')
+    }
+    expect(await statusOf(db)).toBe('active')
+  })
+
+  it('does not treat an expired current token as a replay', async () => {
+    const db = await setupDb()
+    const token = await issueRefreshToken('session-1', JWT_SECRET)
+    await seedSession(db, token)
+    await db.execute(sql`UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 minute'`)
+    expect((await rotateRefreshToken(db, customAuthSchema, token, [JWT_SECRET])).kind).toBe('invalid')
+    expect(await statusOf(db)).toBe('active')
+  })
+
+  it('does not sign other devices out over a token from a session that ran out', async () => {
+    const db = await setupDb()
+    const old = await issueRefreshToken('session-1', JWT_SECRET)
+    const { userId } = await seedSession(db, old)
+    await db.execute(sql`
+      INSERT INTO user_sessions (id, user_id, refresh_token_hash, expires_at, status)
+      VALUES ('session-2', ${userId}, 'other-device', NOW() + INTERVAL '30 days', 'active')
+    `)
+    const once = await rotate(db, old)
+    await rotate(db, once)
+    await db.execute(sql`UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 day', last_refreshed_at = NOW() - INTERVAL '31 days' WHERE id = 'session-1'`)
+    for (const token of [old, once]) {
+      expect((await rotateRefreshToken(db, customAuthSchema, token, [JWT_SECRET])).kind).toBe('invalid')
+    }
+    const [other] = await db.select().from(customAuthSchema.userSessions).where(eq(customAuthSchema.userSessions.id, 'session-2'))
+    expect(other?.status).toBe('active')
+  })
+
+  it('treats a missing token as invalid', async () => {
+    const db = await setupDb()
+    expect((await rotateRefreshToken(db, customAuthSchema, undefined as never, [JWT_SECRET])).kind).toBe('invalid')
+  })
+
+  it('refuses a disabled user, also inside the grace window', async () => {
+    const db = await setupDb()
+    const token = await issueRefreshToken('session-1', JWT_SECRET)
+    await seedSession(db, token)
+    const next = await rotate(db, token)
+    await db.execute(sql`UPDATE auth_users SET status = 'disabled'`)
+    expect((await rotateRefreshToken(db, customAuthSchema, next, [JWT_SECRET])).kind).toBe('invalid')
+    expect((await rotateRefreshToken(db, customAuthSchema, token, [JWT_SECRET])).kind).toBe('invalid')
   })
 
   it('does not family-revoke an ordinary expired current RT', async () => {

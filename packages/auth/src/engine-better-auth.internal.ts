@@ -2,7 +2,9 @@ import { eq } from 'drizzle-orm'
 import { boolean, pgTable, text, timestamp, varchar } from 'drizzle-orm/pg-core'
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { parseSetCookieHeader } from 'better-auth/cookies'
+import { makeSignature } from 'better-auth/crypto'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { createAuthMiddleware } from 'better-auth/api'
 import { jwt } from 'better-auth/plugins'
 import type { PostgresTransaction, TransactionalDatabase } from '@openprim/db'
 import { EngineMismatchError, type AuthEngine, type Principal, type SignInResult } from './index.js'
@@ -92,8 +94,10 @@ export type BetterAuthVerificationEmailInput = {
 
 export type BetterAuthEngineConfig<S extends typeof betterAuthSchema = typeof betterAuthSchema> = {
   db: TransactionalDatabase<S> | PostgresTransaction<S>
+  /** At least 32 random characters. */
   secret: string
-  baseURL?: string
+  /** The public URL of the auth handler. With https, session cookies are Secure. */
+  baseURL: string
   cookiePrefix?: string
   /** Suppress automatic get-session JWT headers; explicit token/JWKS endpoints remain enabled. Defaults to false. */
   disableSettingJwtHeader?: boolean
@@ -121,12 +125,22 @@ function readSessionCookieValue(setCookieHeader: string | null, sessionCookieNam
  */
 type RuntimeAuth = {
   handler(request: Request): Promise<Response>
-  api: Pick<ReturnType<typeof betterAuth>['api'], 'signInEmail' | 'getSession' | 'signUpEmail'>
+  api: Pick<ReturnType<typeof betterAuth>['api'], 'signInEmail' | 'getSession' | 'signUpEmail' | 'signOut'>
+  $context: Promise<{ secret: string; internalAdapter: { deleteUserSessions(userId: string): Promise<void> } }>
 }
 
 type RuntimeContribution = {
   schema: Record<string, unknown>
   create: (options: BetterAuthOptions) => RuntimeAuth
+  /** Ends what outlives the user's sessions, after the password was reset or changed. */
+  revokeUserTokens: (userId: string) => Promise<void>
+}
+
+function assertBaseURL(value: string): void {
+  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null
+  if (url?.protocol !== 'https:' && url?.protocol !== 'http:') {
+    throw new TypeError('baseURL must be the absolute http(s) URL of the auth handler')
+  }
 }
 
 /** Internal assembly seam; existing mappings and hardened engine bodies remain authoritative. */
@@ -134,12 +148,15 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
   config: BetterAuthEngineConfig<S>,
   contribution?: RuntimeContribution,
 ): BetterAuthRuntime {
+  // Better Auth would replace a missing secret with one that is public.
+  if (typeof config.secret !== 'string' || config.secret.trim() === '') throw new TypeError('secret must be set')
+  assertBaseURL(config.baseURL)
   const cookiePrefix = config.cookiePrefix ?? 'platform'
-  const secureCookiePrefix = config.baseURL?.startsWith('https://') ? '__Secure-' : ''
+  const secureCookiePrefix = config.baseURL.startsWith('https://') ? '__Secure-' : ''
   const sessionCookieName = `${secureCookiePrefix}${cookiePrefix}.session_token`
   const github = config.github
 
-  const auth = (contribution?.create ?? betterAuth)({
+  const auth: RuntimeAuth = (contribution?.create ?? betterAuth)({
     database: drizzleAdapter(config.db, {
       provider: 'pg',
       schema: {
@@ -152,10 +169,16 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
       },
     }),
     secret: config.secret,
-    baseURL: config.baseURL ?? 'http://localhost',
+    baseURL: config.baseURL,
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
+      // Better Auth ends the sessions only after this hook, so an error in it would leave them open. They go first here.
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }: { user: { id: string } }) => {
+        await (await auth.$context).internalAdapter.deleteUserSessions(user.id)
+        await contribution?.revokeUserTokens(user.id)
+      },
       ...(config.sendResetPassword
         ? {
             sendResetPassword: async ({ user, url, token }: {
@@ -197,6 +220,16 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
           },
         }
       : {}),
+    hooks: {
+      // Whoever changes a password expects everybody else to be signed out. Better Auth leaves that to the client.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/change-password') return { context: { body: { ...ctx.body, revokeOtherSessions: true } } }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const userId = ctx.path === '/change-password' ? ctx.context.newSession?.user.id : undefined
+        if (userId) await contribution?.revokeUserTokens(userId)
+      }),
+    },
     session: {
       strategy: 'jwt' as const,
       maxAge: 30 * 24 * 60 * 60,
@@ -236,13 +269,19 @@ export function createBetterAuthRuntimeWithContributions<S extends typeof better
       return {
         principal,
         accessToken: cookieValue,
-        refreshToken: session.session.token,
+        refreshToken: cookieValue,
       }
     },
 
     async signOut(sessionId: string): Promise<void> {
-      // auth.api.signOut needs the caller's cookie header — with none it revokes nothing
-      // (silent fail-open). Session-row delete is the authoritative revoke better-auth honors.
+      const [session] = await config.db.select({ token: baSession.token }).from(baSession).where(eq(baSession.id, sessionId))
+      if (session) {
+        // Plugins end what belongs to a session, such as its OIDC tokens, only when it ends inside a request.
+        const { secret } = await auth.$context
+        const cookie = encodeURIComponent(`${session.token}.${await makeSignature(session.token, secret)}`)
+        await auth.api.signOut({ headers: new Headers({ cookie: `${sessionCookieName}=${cookie}` }) })
+      }
+      // That endpoint only logs a failed delete, so deleting the row here is what guarantees the sign-out.
       await config.db.delete(baSession).where(eq(baSession.id, sessionId))
     },
 

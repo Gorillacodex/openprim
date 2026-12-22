@@ -76,9 +76,9 @@ export const oauthClientResource = pgTable('oauth_client_resource', {
 export const oauthRefreshToken = pgTable('oauth_refresh_token', {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('sessionId').references(() => baSession.id, { onDelete: 'set null' }),
-  userId: text('userId').notNull().references(() => platformAccounts.id),
+  userId: text('userId').notNull().references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   authorizationCodeId: text('authorizationCodeId'),
   resources: text('resources').array(),
@@ -102,14 +102,14 @@ export const oauthRefreshToken = pgTable('oauth_refresh_token', {
 export const oauthAccessToken = pgTable('oauth_access_token', {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('sessionId').references(() => baSession.id, { onDelete: 'set null' }),
-  userId: text('userId').references(() => platformAccounts.id),
+  userId: text('userId').references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   authorizationCodeId: text('authorizationCodeId'),
   resources: text('resources').array(),
   requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
-  refreshId: text('refreshId').references(() => oauthRefreshToken.id),
+  refreshId: text('refreshId').references(() => oauthRefreshToken.id, { onDelete: 'cascade' }),
   expiresAt: timestamp('expiresAt', { withTimezone: true }).notNull(),
   createdAt: timestamp('createdAt', { withTimezone: true }).notNull(),
   revoked: timestamp('revoked', { withTimezone: true }),
@@ -125,8 +125,8 @@ export const oauthAccessToken = pgTable('oauth_access_token', {
 
 export const oauthConsent = pgTable('oauth_consent', {
   id: text('id').primaryKey(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
-  userId: text('userId').references(() => platformAccounts.id),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+  userId: text('userId').references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   resources: text('resources').array(),
   requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
@@ -225,9 +225,9 @@ export const betterAuthOidcMigrations: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS "oauth_refresh_token" (
   "id" text PRIMARY KEY,
   "token" text NOT NULL UNIQUE,
-  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId"),
+  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId") ON DELETE CASCADE,
   "sessionId" text REFERENCES "session"("id") ON DELETE SET NULL,
-  "userId" text NOT NULL REFERENCES "platform_accounts"("id"),
+  "userId" text NOT NULL REFERENCES "platform_accounts"("id") ON DELETE CASCADE,
   "referenceId" text,
   "authorizationCodeId" text,
   "resources" text[],
@@ -249,14 +249,14 @@ export const betterAuthOidcMigrations: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS "oauth_access_token" (
   "id" text PRIMARY KEY,
   "token" text NOT NULL UNIQUE,
-  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId"),
+  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId") ON DELETE CASCADE,
   "sessionId" text REFERENCES "session"("id") ON DELETE SET NULL,
-  "userId" text REFERENCES "platform_accounts"("id"),
+  "userId" text REFERENCES "platform_accounts"("id") ON DELETE CASCADE,
   "referenceId" text,
   "authorizationCodeId" text,
   "resources" text[],
   "requestedUserInfoClaims" text[],
-  "refreshId" text REFERENCES "oauth_refresh_token"("id"),
+  "refreshId" text REFERENCES "oauth_refresh_token"("id") ON DELETE CASCADE,
   "expiresAt" timestamptz NOT NULL,
   "createdAt" timestamptz NOT NULL,
   "revoked" timestamptz,
@@ -270,8 +270,8 @@ export const betterAuthOidcMigrations: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "oauth_access_token_refresh_id_idx" ON "oauth_access_token" ("refreshId")`,
   `CREATE TABLE IF NOT EXISTS "oauth_consent" (
   "id" text PRIMARY KEY,
-  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId"),
-  "userId" text REFERENCES "platform_accounts"("id"),
+  "clientId" text NOT NULL REFERENCES "oauth_client"("clientId") ON DELETE CASCADE,
+  "userId" text REFERENCES "platform_accounts"("id") ON DELETE CASCADE,
   "referenceId" text,
   "resources" text[],
   "requestedUserInfoClaims" text[],
@@ -285,4 +285,26 @@ export const betterAuthOidcMigrations: readonly string[] = [
   "id" text PRIMARY KEY,
   "expiresAt" timestamptz NOT NULL
 )`,
+  // Tables made by earlier versions have plain references, which keep a client or user from being deleted.
+  ...([
+    ['oauth_refresh_token', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_refresh_token', 'userId', 'platform_accounts', 'id'],
+    ['oauth_access_token', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_access_token', 'userId', 'platform_accounts', 'id'],
+    ['oauth_access_token', 'refreshId', 'oauth_refresh_token', 'id'],
+    ['oauth_consent', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_consent', 'userId', 'platform_accounts', 'id'],
+  ] as const).flatMap(([table, column, target, key]) => [
+    `DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = '"${table}"'::regclass AND conname = '${table}_${column}_fkey' AND confdeltype = 'c'
+  ) THEN
+    ALTER TABLE "${table}"
+      DROP CONSTRAINT IF EXISTS "${table}_${column}_fkey",
+      ADD CONSTRAINT "${table}_${column}_fkey" FOREIGN KEY ("${column}") REFERENCES "${target}"("${key}") ON DELETE CASCADE NOT VALID;
+  END IF;
+END $$`,
+    // Separate, because checking the existing rows does not hold up sign-ins this way.
+    `ALTER TABLE "${table}" VALIDATE CONSTRAINT "${table}_${column}_fkey"`,
+  ]),
 ]

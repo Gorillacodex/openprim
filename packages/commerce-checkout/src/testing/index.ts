@@ -5,6 +5,7 @@ import type {
   ChargeRequest,
   ChargeResult,
   DedupStore,
+  WebhookClaim,
   IntentStore,
   PaymentProvider,
   RefundRequest,
@@ -183,21 +184,33 @@ export function createPgDedupStore(pool: PgDedupPool): PgDedupStore {
     claims,
     marked,
 
-    async claim(eventId: string): Promise<'won' | 'lost'> {
+    async claim(eventId: string, claimToken: string): Promise<WebhookClaim> {
       claims.push(eventId)
       const res = await pool.query(
         `
-        INSERT INTO webhook_events (event_id, claimed_at)
-        VALUES ($1, now())
-        ON CONFLICT (event_id) DO UPDATE SET claimed_at = now()
+        INSERT INTO webhook_events (event_id, claimed_at, claim_token)
+        VALUES ($1, now(), $2)
+        ON CONFLICT (event_id) DO UPDATE SET claimed_at = now(), claim_token = $2
           WHERE webhook_events.processed_at IS NULL
             AND (webhook_events.claimed_at IS NULL
                  OR webhook_events.claimed_at < now() - INTERVAL '5 min')
         RETURNING event_id
         `,
+        [eventId, claimToken],
+      )
+      if (res.rowCount && res.rowCount > 0) return 'won'
+      const done = await pool.query(
+        `SELECT event_id FROM webhook_events WHERE event_id = $1 AND processed_at IS NOT NULL`,
         [eventId],
       )
-      return res.rowCount && res.rowCount > 0 ? 'won' : 'lost'
+      return done.rowCount && done.rowCount > 0 ? 'processed' : 'in_flight'
+    },
+
+    async releaseClaim(eventId: string, claimToken: string): Promise<void> {
+      await pool.query(
+        `UPDATE webhook_events SET claimed_at = NULL WHERE event_id = $1 AND claim_token = $2 AND processed_at IS NULL`,
+        [eventId, claimToken],
+      )
     },
 
     async markProcessed(eventId: string): Promise<void> {

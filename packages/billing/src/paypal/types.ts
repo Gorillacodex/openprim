@@ -44,6 +44,7 @@ export type PaypalOrder = {
         status?: string
         amount?: PaypalMoney
       }>
+      refunds?: PaypalRefund[]
     }
   }>
 }
@@ -51,6 +52,7 @@ export type PaypalOrder = {
 export type PaypalCapture = {
   id?: string
   amount?: PaypalMoney
+  supplementary_data?: { related_ids?: { order_id?: string } }
 }
 
 export type PaypalRefund = {
@@ -58,6 +60,8 @@ export type PaypalRefund = {
   status?: string
   state?: string
   sale_id?: string
+  /** The refund key, for refunds this package created. */
+  custom_id?: string
   amount?: PaypalMoney
 }
 
@@ -104,7 +108,9 @@ export class PaypalPayloadError extends Error {
 }
 
 export function getPaypalFetch(creds: PaypalCreds): typeof fetch {
-  return creds.fetch ?? fetch
+  // Workers' fetch throws when it is called as a method of another object, also when a host passes it in.
+  const custom = creds.fetch
+  return custom ? (input, init) => custom(input, init) : (input, init) => fetch(input, init)
 }
 
 export function getPaypalApiBaseUrl(creds: PaypalCreds): string {
@@ -125,7 +131,16 @@ export function assertPositiveMinorUnits(amount: number, field: string): void {
   }
 }
 
-export function decimalToMinorUnits(value: string): bigint {
+/** Yen has no smaller unit. Every other currency PayPal settles has two decimals. */
+function decimalPlaces(currency: string | null): number {
+  return currency?.toUpperCase() === 'JPY' ? 0 : 2
+}
+
+/** PayPal refuses decimals for these, although the currencies have two. */
+const WHOLE_AMOUNTS_ONLY = new Set(['HUF', 'TWD'])
+
+export function decimalToMinorUnits(value: string, currency: string | null): bigint {
+  const places = decimalPlaces(currency)
   const trimmed = value.trim()
   if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
     throw new PaypalPayloadError(`invalid PayPal decimal amount "${value}"`)
@@ -138,24 +153,27 @@ export function decimalToMinorUnits(value: string): bigint {
   if (digitCount > MAX_DECIMAL_DIGITS) {
     throw new PaypalPayloadError(`PayPal decimal amount has too many digits: ${value}`)
   }
-  if (fractionPart.length > 2 && /[^0]/.test(fractionPart.slice(2))) {
+  if (/[^0]/.test(fractionPart.slice(places))) {
     throw new PaypalPayloadError(`unsupported sub-minor-unit precision in "${value}"`)
   }
 
-  const normalizedFraction = (fractionPart + '00').slice(0, 2)
-  const whole = BigInt(wholePart || '0')
-  const fraction = BigInt(normalizedFraction)
-  const minorUnits = whole * 100n + fraction
+  const minorUnits = BigInt((wholePart || '0') + fractionPart.padEnd(places, '0').slice(0, places))
   return negative ? -minorUnits : minorUnits
 }
 
-export function minorUnitsToDecimal(amount: number): string {
+export function minorUnitsToDecimal(amount: number, currency: string): string {
   if (!Number.isInteger(amount)) {
     throw new PaypalPayloadError(`PayPal amount must be integer minor units, got ${amount}`)
   }
 
+  if (decimalPlaces(currency) === 0) return String(amount)
+
   const negative = amount < 0
   const absolute = Math.abs(amount)
+  if (WHOLE_AMOUNTS_ONLY.has(currency.toUpperCase())) {
+    if (absolute % 100 !== 0) throw new PaypalPayloadError(`PayPal takes only whole ${currency} amounts`)
+    return String(amount / 100)
+  }
   const whole = Math.trunc(absolute / 100)
   const fraction = absolute % 100
   const sign = negative ? '-' : ''
@@ -183,7 +201,7 @@ export function parsePaypalMoney(money: PaypalMoney | undefined): {
         : null
 
   return {
-    amountMinor: decimalToMinorUnits(rawValue),
+    amountMinor: decimalToMinorUnits(rawValue, currency),
     currency,
   }
 }
@@ -245,7 +263,7 @@ export function buildOrderCreateBody(req: ChargeRequest) {
         custom_id: req.chargeKey,
         amount: {
           currency_code: req.currency.toUpperCase(),
-          value: minorUnitsToDecimal(req.amount),
+          value: minorUnitsToDecimal(req.amount, req.currency),
         },
       },
     ],

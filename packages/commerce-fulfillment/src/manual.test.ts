@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
 import { isTransactionCapabilityError, type PostgresTransaction } from '@openprim/db'
 import { createPgliteClient } from '@openprim/db/pglite'
-import { createOrder, claimForCharge, markPaid, pushSchema as pushOrdersSchema, recordStep, order, orderStep, type Actor, type BuyerRef, type NewOrder } from '@openprim/commerce-orders'
+import { createOrder, claimForCharge, markPaid, pushSchema as pushOrdersSchema, recordStep, order, orderStep, refundIntent, type Actor, type BuyerRef, type NewOrder } from '@openprim/commerce-orders'
 import { createManualShipment, advanceManualShipment, getManualShipment, issuePickupProof, pushManualSchema, manualFulfillmentDbSchema, manualShipment, manualShipmentEvent, ManualShipmentError, isManualShipmentError, type CreateManualShipmentInput, type ManualShipmentCommand, type ShipmentRequester } from './manual.js'
 import { pushSchema } from './migrate.js'
 import { shipment, carrierWebhookEvent } from './schema.js'
@@ -63,6 +63,15 @@ describe('manual fulfillment over actual paid orders', () => {
     expect(await db.select().from(orderStep)).toHaveLength(2)
     await rejected(db.transaction(tx => createManualShipment(tx, admin, { ...input, address: { ...address, line1: 'Changed' } })), 'SHIPMENT_CONFLICT')
     await rejected(db.transaction(tx => createManualShipment(tx, admin, { ...input, operationId: 'second-creation' })), 'SHIPMENT_CONFLICT')
+  })
+
+  it('does not ship a line whose refund is under way', async () => {
+    const bought = await paidOrder([vendorId, vendorId])
+    const [refunded, owed] = bought.lines.map(l => l.id)
+    await db.insert(refundIntent).values({ orderId: bought.id, seq: 1, amount: 100n, status: 'pending', refundKey: 'refund:manual', lines: { [refunded!]: { qty: 1, amount: '100' } } })
+    const ship = (lineId: string) => db.transaction(tx => createManualShipment(tx, admin, { orderId: bought.id, operationId: lineId, lineIds: [lineId], method: 'delivery', address }))
+    await rejected(ship(refunded!), 'SHIPMENT_NOT_PAID')
+    expect((await ship(owed!)).shipment.lineIds).toEqual([owed])
   })
 
   it('refuses unpaid orders, non-admin creation, wrong or mixed seller lines and partial allocation', async () => {

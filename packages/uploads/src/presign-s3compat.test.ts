@@ -30,6 +30,14 @@ describe('@openprim/uploads/presign-s3compat', () => {
     expect(presigned.headers['content-type']).toBe(contentType)
   })
 
+  it('rejects keys that would leave their folder or bucket', async () => {
+    for (const key of ['users/u1/../u2/a.png', '../other-bucket/a.png', 'users/./a.png', '..']) {
+      await expect(presignR2Put(CREDS, key, 'image/png', 60)).rejects.toBeInstanceOf(InvalidPresignKeyError)
+    }
+    const { url } = await presignR2Put(CREDS, 'users/u1/a..b/..hidden.png', 'image/png', 60)
+    expect(new URL(url).pathname.endsWith('/users/u1/a..b/..hidden.png')).toBe(true)
+  })
+
   it('rejects prefix/wildcard keys', async () => {
     await expect(presignR2Put(CREDS, 'users/*', 'image/png', 60)).rejects.toBeInstanceOf(
       InvalidPresignKeyError,

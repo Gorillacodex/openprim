@@ -1,5 +1,24 @@
 # @openprim/commerce-orders
 
+## 0.2.0
+
+### Minor Changes
+
+- Refund and access fixes. Run `pushSchema` before you deploy: `refund_intent` has the new nullable columns `lines`, `operation_id` and `result_key`.
+  
+  - A vendor can refund what was paid for their own lines, with their share of tax and discount. The vendor of a whole order can refund all of it.
+  - `executeRefund` accepts `operationId`. Pass one per refund, and repeating the call returns the first result. Without it, a repeat of the same lines continues the pending refund.
+  - A refund with an unknown outcome is not sent again after 23 hours. Pass your payment provider as `lookup` to `executeRefund` and `reconcileStuckRefunds` to settle it by reading it at the provider. `resolvePendingRefund` lets an administrator end one that the provider does not know.
+  - A refund the provider refused for good no longer counts against the order. `reconcileStuckRefunds` returns `next`; pass it as `after` to continue.
+  - `getOrderById` and `listOrders` show a vendor their own lines, splits, delivery steps and amounts.
+  - `markPaid` returns whether this call made the order paid.
+  - `lineRefundStates` tells for each line whether it was refunded in full, in part or not at all, or whether its full refund is pending.
+
+### Patch Changes
+
+- Updated dependencies
+  - @openprim/billing@0.2.0
+
 ## 0.1.3
 
 ### Patch Changes

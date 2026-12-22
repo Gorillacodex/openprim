@@ -476,6 +476,16 @@ describe('content visibility read floor (spec §8)', () => {
     expect(rows.map((e) => e.slug)).toEqual(['pub'])
   })
 
+  it('a password-protected body is empty for everyone but its author and editors', async () => {
+    const entry = await seedPublished(d, 'secret')
+    await d.execute(sql`INSERT INTO content_password_credentials (entry_id, credential_version, credential) VALUES (${entry.id}, 'v1', 'x')`)
+    const reads = async (viewer?: Actor) => [
+      (await list(d, {}, viewer))[0]!, (await getBySlug(d, 'post', 'secret', viewer))!, (await getById(d, entry.id, viewer))!,
+    ].map((read) => [read.passwordProtected, read.body])
+    for (const viewer of [undefined, plain, member]) expect(await reads(viewer)).toEqual(Array(3).fill([true, '']))
+    for (const viewer of [author, editor]) expect(await reads(viewer)).toEqual(Array(3).fill([true, 'b']))
+  })
+
   it('2 author list(viewer=self) => sees own draft + own private', async () => {
     const draft = await put(d, { slug: 'my-draft', type: 'post', title: 'd', body: '' }, author)
     await seedPublished(d, 'my-private', { visibility: 'private' })

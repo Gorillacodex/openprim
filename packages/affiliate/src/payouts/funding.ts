@@ -1,11 +1,9 @@
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, eq, isNull, type SQL } from 'drizzle-orm'
 import type { PostgresTransaction } from '@openprim/db'
 import { accountReservations, assertAccountPayoutReady, consumeAccountReservation, ledgerAccounts, reserveAccountFunds, restoreAccountFunds } from '@openprim/ledger/accounts'
-import { walletVesting } from '@openprim/ledger/vesting'
 import { PayoutError, payoutRequestKey } from '@openprim/billing/payouts'
-import { affiliateEntriesTable, affiliateEnrollmentsTable, affiliatePayoutsTable } from '../schema.js'
-import { computeOwnerEligibleAndPaid } from '../maturity-sweep.js'
-import { debitPayoutInTx, restorePayoutDebitInTx, verifyPayoutReadyForSettlement } from '../payout.js'
+import { affiliateEnrollmentsTable, affiliatePayoutsTable } from '../schema.js'
+import { debitPayoutInTx, payoutFundsChanged, restorePayoutDebitInTx, verifyPayoutReadyForSettlement } from '../payout.js'
 import { one, storedFunding, type PayoutRow, type RequestReviewedPayoutInput, type ReviewedPayoutFunding, type ReviewedPayoutsDbSchema } from './types.js'
 
 /** All lifecycle writes use the same source-before-intent lock order. Frozen sources may record outcomes. */
@@ -80,11 +78,7 @@ export async function assertFundingReady<S extends ReviewedPayoutsDbSchema>(tx: 
     return
   }
   await assertEnrollmentActive(tx, funding)
-  const [wallet] = await tx.select().from(walletVesting).where(eq(walletVesting.ownerId, funding.ownerId)).for('update')
-  const [unprocessedRefund] = await tx.select({ id: affiliateEntriesTable.entryId }).from(affiliateEntriesTable)
-    .where(and(eq(affiliateEntriesTable.ownerId, funding.ownerId), eq(affiliateEntriesTable.entryType, 'refund_clawback'), isNull(affiliateEntriesTable.consumedAt))).limit(1)
-  const eligible = await computeOwnerEligibleAndPaid(tx, funding.ownerId)
-  if (!wallet || wallet.carriedDebtMinor > 0n || unprocessedRefund || eligible.eligibleMinor < eligible.paidMinor) throw new PayoutError('PAYOUT_FUNDS_CHANGED')
+  if (await payoutFundsChanged(tx, funding.ownerId)) throw new PayoutError('PAYOUT_FUNDS_CHANGED')
   await verifyPayoutReadyForSettlement(tx, { id: row.payout.id, userId: funding.ownerId, amountAgorot: row.payout.amountAgorot, ledgerEntryId: row.payout.ledgerEntryId })
 }
 
@@ -107,11 +101,4 @@ export async function restoreFunding<S extends ReviewedPayoutsDbSchema>(tx: Post
     return
   }
   await restorePayoutDebitInTx(tx, funding.ownerId, row.payout.id, row.payout.amountAgorot)
-  // Preserve the reviewed legacy principal/debt normalization; account normalization lives in ledger/accounts.
-  one(await tx.update(walletVesting).set({
-    maturedMinor: sql`greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0)`,
-    carriedDebtMinor: sql`greatest(${walletVesting.carriedDebtMinor} - ${walletVesting.maturedMinor}, 0)`,
-    withdrawableMinor: sql`least(${walletVesting.withdrawableMinor}, greatest(${walletVesting.maturedMinor} - ${walletVesting.carriedDebtMinor}, 0))`,
-    updatedAt: new Date(),
-  }).where(eq(walletVesting.ownerId, funding.ownerId)).returning({ ownerId: walletVesting.ownerId }))
 }

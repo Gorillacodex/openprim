@@ -12,7 +12,7 @@ import {
 function makeMockStripe() {
   const paymentIntents = { create: vi.fn(), retrieve: vi.fn() }
   const refunds = { create: vi.fn() }
-  const webhooks = { constructEvent: vi.fn() }
+  const webhooks = { constructEventAsync: vi.fn() }
   const client = { paymentIntents, refunds, webhooks } as unknown as Stripe
   return { client, paymentIntents, refunds, webhooks }
 }
@@ -284,7 +284,7 @@ describe('stripe adapter', () => {
 
   it('parseWebhook rejects tampered bodies with WebhookVerificationError', async () => {
     const { client, webhooks } = makeMockStripe()
-    webhooks.constructEvent.mockImplementation(() => {
+    webhooks.constructEventAsync.mockImplementation(() => {
       throw new Error('bad signature')
     })
 
@@ -492,7 +492,7 @@ describe('stripe adapter', () => {
   it('lets paymentIntents.retrieve failures throw a non-WebhookVerificationError', async () => {
     const { client, paymentIntents, webhooks } = makeMockStripe()
     paymentIntents.retrieve.mockRejectedValue(new Error('network timeout'))
-    webhooks.constructEvent.mockReturnValue({
+    webhooks.constructEventAsync.mockReturnValue({
       id: 'evt_refund_retrieve_fail',
       type: 'refund.updated',
       data: {
@@ -605,11 +605,11 @@ describe('stripe adapter', () => {
     ).rejects.toThrow(RefundFailedError)
   })
 
-  it('refund maps requires_action to pending (the refund.updated webhook confirms it)', async () => {
+  it.each(['requires_action', 'a_future_status', null])('refund maps %s to pending (the refund.updated webhook confirms it)', async (status) => {
     const { client, refunds } = makeMockStripe()
     refunds.create.mockResolvedValue({
       id: 're_ra',
-      status: 'requires_action',
+      status,
       amount: 300,
     } as never)
 
