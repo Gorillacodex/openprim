@@ -143,6 +143,11 @@
       "types": "./dist/template/text.d.ts",
       "import": "./dist/template/text.js",
       "default": "./dist/template/text.js"
+    },
+    "./visible-poll": {
+      "types": "./dist/visible-poll.d.ts",
+      "import": "./dist/visible-poll.js",
+      "default": "./dist/visible-poll.js"
     }
   },
   "files": [
