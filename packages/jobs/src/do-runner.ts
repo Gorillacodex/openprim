@@ -6,22 +6,21 @@ export type DurableObjectAlarmContext = {
   getAlarm(): Promise<number | null>
 }
 
-/** The delay before the next tick while backlog remains. The default back-off starts from it. */
+/** The delay before the next tick while backlog remains. A back-off set with `maxIdleDelayMs()` starts from it. */
 export const REARM_DELAY_MS = 1500
-
-/** The longest delay of the default back-off, while tick after tick finds nothing ready. */
-export const REARM_MAX_DELAY_MS = 60_000
 
 /**
  * Alarm-driven job runner. `nudge()` ensures an alarm is pending. `alarm()` drains one unit per tick and re-arms in
- * `finally` using `nextDueAt()`. By default this is `REARM_DELAY_MS` from now while backlog remains, backing off to
- * `REARM_MAX_DELAY_MS` while nothing is ready. Subclasses can return the earliest due time to wake exactly then, or
- * null when no follow-up alarm is needed. A wake that `nudge()` displaced is armed again whatever `nextDueAt()` returns.
+ * `finally` using `nextDueAt()`. By default this is `REARM_DELAY_MS` from now while backlog remains. Subclasses can
+ * return the earliest due time to wake exactly then, or null when no follow-up alarm is needed. One that cannot read a due
+ * time can set `maxIdleDelayMs()` to wake less often while nothing is ready.
  */
 export abstract class JobRunnerDO<E> {
   #alarmUpdates = Promise.resolve()
-  /** Ticks in a row whose `pullNext()` returned null. In memory only, so eviction restarts the back-off. */
+  /** Ticks in a row that found nothing. In memory only, so eviction restarts the back-off. */
   #idleTicks = 0
+  /** Whether `pullNext()` found work in this tick; undefined until it has answered. */
+  #foundWork: boolean | undefined
   /**
    * Times of the alarms that a no-argument `nudge()`, or arming one of these times again, displaced. `alarm()` arms the
    * earliest again until it has passed. In memory only: an eviction while an earlier alarm is pending falls back to
@@ -44,10 +43,10 @@ export abstract class JobRunnerDO<E> {
    * With no argument, ensure an alarm is pending. With `at`, ensure it is pending by that time.
    * Use `nudge(Date.now())` to advance a future alarm when newly queued work is ready immediately.
    *
-   * With the default `nextDueAt()` and `runNext()`, no argument also brings a backed-off alarm forward to now, or to
+   * When `maxIdleDelayMs()` is above `REARM_DELAY_MS`, no argument also brings a backed-off alarm forward to now, or to
    * `REARM_DELAY_MS` after the last tick when that is later, so frequent calls wake no more often than a flat re-arm. The
-   * stored alarm does not say who set it, so any alarm more than `REARM_DELAY_MS` and at most `REARM_MAX_DELAY_MS`
-   * away counts as backed off, one from `nudge(at)` included. Unless this instance re-armed it itself, the tick then arms
+   * stored alarm does not say who set it, so any alarm more than `REARM_DELAY_MS` and at most `maxIdleDelayMs()` away
+   * counts as backed off, one from `nudge(at)` included. Unless this instance re-armed it itself, the tick then arms
    * the displaced time again, also when `hasBacklog()` is false, which costs at most one extra wake. That time is held in
    * memory: an eviction while an earlier alarm is pending falls back to `hasBacklog()`.
    */
@@ -72,15 +71,16 @@ export abstract class JobRunnerDO<E> {
     return update
   }
 
-  /** Whether the default back-off applies. An own `runNext()` does not report idle ticks; an own `nextDueAt()` decides itself. */
-  #backsOff(): boolean {
-    return this.nextDueAt === JobRunnerDO.prototype.nextDueAt && this.runNext === JobRunnerDO.prototype.runNext
+  #maxIdleDelay(): number {
+    const ms = this.maxIdleDelayMs()
+    if (!Number.isFinite(ms) || ms <= 0) throw new RangeError('maxIdleDelayMs() must return a positive finite number')
+    return ms
   }
 
   /** Judged from the stored time alone, so it also holds on a new instance after eviction. */
   #isBackedOff(pending: number): boolean {
     const wait = pending - Date.now()
-    return this.#backsOff() && wait > REARM_DELAY_MS && wait <= REARM_MAX_DELAY_MS
+    return wait > REARM_DELAY_MS && wait <= this.#maxIdleDelay()
   }
 
   /** The next unit of work that is ready, or null when none is. */
@@ -89,37 +89,53 @@ export abstract class JobRunnerDO<E> {
   protected abstract hasBacklog(): Promise<boolean>
 
   /**
+   * The longest wait between ticks while backlog remains and nothing is ready, in ms. The default is `REARM_DELAY_MS`, a
+   * flat tick. A higher value makes the wait double from `REARM_DELAY_MS` up to it with each tick in a row that found
+   * nothing; a lower one makes every tick that short.
+   *
+   * It is also how late a job scheduled for later can start with the default `nextDueAt()`, so choose it for the most
+   * punctual job of the runner: a minute can suit jobs scheduled to the minute, not jobs scheduled to the second. It is
+   * asked on every tick, so it may depend on what is queued.
+   */
+  protected maxIdleDelayMs(): number {
+    return REARM_DELAY_MS
+  }
+
+  /**
    * When the next alarm is due (epoch ms), or null for none. Default, while any backlog remains: `REARM_DELAY_MS` from
-   * now, doubled for each tick in a row that found nothing ready, up to `REARM_MAX_DELAY_MS`. So work due later can
-   * start that much late. Override it with the earliest due time to be exact.
+   * now, or the back-off that `maxIdleDelayMs()` allows. Override it with the earliest due time to be exact and to wake
+   * only then.
    */
   protected async nextDueAt(): Promise<number | null> {
     if (!(await this.hasBacklog())) {
       this.#idleTicks = 0
       return null
     }
-    const delay = this.#backsOff() ? Math.min(REARM_DELAY_MS * 2 ** this.#idleTicks, REARM_MAX_DELAY_MS) : REARM_DELAY_MS
-    return Date.now() + delay
+    return Date.now() + Math.min(REARM_DELAY_MS * 2 ** this.#idleTicks, this.#maxIdleDelay())
   }
 
-  /** Execute one unit of work. Override when the worker manages its own claim and result. */
+  /**
+   * Execute one unit of work. Override when the worker manages its own claim and result; without a call to this one, a tick
+   * never counts as idle.
+   */
   protected async runNext(): Promise<void> {
-    const idleTicks = this.#idleTicks
-    this.#idleTicks = 0 // work that is found, and a throw, end the run of idle ticks
     const work = await this.pullNext()
+    this.#foundWork ||= Boolean(work)
     if (work) {
       await this.registry.dispatch(this.env, work, this.dispatchOpts)
-    } else {
-      this.#idleTicks = idleTicks + 1
     }
   }
 
   async alarm(): Promise<void> {
     // Only what has passed before the tick: work due while it runs still needs its wake.
     for (const at of this.#displaced) if (at <= Date.now()) this.#displaced.delete(at)
+    this.#foundWork = undefined
+    let idle = false
     try {
       await this.runNext()
+      idle = this.#foundWork === false
     } finally {
+      this.#idleTicks = idle ? this.#idleTicks + 1 : 0
       this.#lastTickAt = Date.now()
       // Before nextDueAt(), which may throw. An alarm set during this tick is displaced in turn.
       if (this.#displaced.size > 0) await this.#scheduleAlarm(Math.min(...this.#displaced), true)

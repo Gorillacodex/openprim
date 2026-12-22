@@ -79,29 +79,49 @@ the job commits, so it needs a durable notification or catch-up path.
 
 `JobRunnerDO` runs one unit of work per alarm, then re-arms at `nextDueAt()`. Override `nextDueAt()`
 with the earliest due time of the remaining work whenever the host can read it, and call `nudge(at)`
-when earlier work arrives. The runner then sleeps until exactly that moment.
+when earlier work arrives. The runner then sleeps until exactly that moment, so jobs scheduled to the
+second start on time and an idle runner costs nothing. `nextWakeAt` below works that time out.
 
-The default `nextDueAt()` only knows that `hasBacklog()` is true. It re-arms after `REARM_DELAY_MS`
-(1.5 s) while ticks find work, and doubles that delay for each tick in a row whose `pullNext()`
-returned null, up to `REARM_MAX_DELAY_MS` (60 s). The trade-off: **a job scheduled for later may start
-up to 60 s after it is due**, and so may work added without a `nudge()`. A tick that finds work, or
-that throws, goes back to 1.5 s. The count is kept in memory, so an eviction starts it again. The
-default is best effort; an own `nextDueAt()` is exact.
+The default `nextDueAt()` only knows that `hasBacklog()` is true, and re-arms after `REARM_DELAY_MS` (1.5 s)
+while it is. That is prompt, but a backlog that holds only later work wakes the object up to 57,600 times
+a day. A host that cannot read the due time can trade promptness for fewer wakes with `maxIdleDelayMs()`:
 
-With the default, call `nudge()` after queuing work that is ready now. It brings a backed-off alarm
-forward to now, or to 1.5 s after the last tick when that is later, so calling it on every request wakes
-the runner no more often than a flat 1.5 s re-arm. After an eviction it brings the alarm forward too. The
-stored alarm does not say who set it, so every alarm more than 1.5 s and at most 60 s away counts as
-backed off, one set by `nudge(at)` included. Unless the runner re-armed that alarm itself, it remembers the
-displaced time and arms it again after the early tick, also when `hasBacklog()` is false. This costs at
+```ts
+class DigestRunner extends JobRunnerDO<Env> {
+  // These jobs are scheduled to the minute, so starting up to a minute late is fine.
+  protected override maxIdleDelayMs() { return 60_000 }
+}
+```
+
+With it, the delay doubles from 1.5 s up to that limit for each tick in a row that found nothing. A tick
+that finds work, or that throws, goes back to 1.5 s. The limit is also how late a job can start, and so can
+work added without a `nudge()`:
+
+| `maxIdleDelayMs()` | A job scheduled for later starts at most | Wakes a day while nothing is ready, about |
+| --- | --- | --- |
+| not set | 1.5 s late | 57,600 |
+| 10,000 | 10 s late | 8,640 |
+| 60,000 | 60 s late | 1,440 |
+
+Choose it for the most punctual job of the runner. It is asked on every tick, so it may depend on what is
+queued, and a value under 1.5 s makes every tick that short. A value that is not positive and finite is a
+`RangeError`. The count of idle ticks is kept in memory, so an eviction starts it again.
+
+When the limit is above 1.5 s, call `nudge()` after queuing work that is ready now. It brings a backed-off
+alarm forward to now, or to 1.5 s after the last tick when that is later, so calling it on every request
+wakes the runner no more often than a flat 1.5 s re-arm. After an eviction it brings the alarm forward too.
+The stored alarm does not say who set it, so every alarm more than 1.5 s and at most the limit away counts
+as backed off, one set by `nudge(at)` included. Unless the runner re-armed that alarm itself, it remembers
+the displaced time and arms it again after the early tick, also when `hasBacklog()` is false. This costs at
 most one extra wake. The time is held in memory: after an eviction while an earlier alarm is pending,
-the next alarm depends on `hasBacklog()`. An alarm further away was set by `nudge(at)` and stays; `nudge(Date.now())` advances any alarm.
+the next alarm depends on `hasBacklog()`. An alarm further away was set by `nudge(at)` and stays;
+`nudge(Date.now())` advances any alarm.
 
 `hasBacklog()` should be true while any work remains, work due later included. The default re-arm stops
 once it is false, and only one alarm is stored: `nudge(at)` does nothing while an earlier one is pending.
 
-A runner that overrides `runNext()` or `nextDueAt()` gets no back-off: the default re-arm stays at
-1.5 s for it, and `nudge()` without an argument leaves a pending alarm where it is.
+A runner with its own `runNext()` backs off only if that calls `super.runNext()`, because nothing else tells
+that a tick found nothing.
 
 ## Waking only when there is work
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createJobRegistry } from './index.js'
-import { JobRunnerDO, REARM_DELAY_MS, REARM_MAX_DELAY_MS, type DurableObjectAlarmContext } from './do-runner.js'
+import { JobRunnerDO, REARM_DELAY_MS, type DurableObjectAlarmContext } from './do-runner.js'
 import type { JobEnvelope } from './index.js'
 
 type Env = Record<string, never>
@@ -206,8 +206,9 @@ it('a due time already past re-arms at once', async () => {
   expect(ctx.alarmAt()).toBeLessThan(before + REARM_DELAY_MS)
 })
 
-describe('default back-off while nothing is ready', () => {
+describe('back-off while nothing is ready, with maxIdleDelayMs()', () => {
   const START = Date.UTC(2026, 0, 1)
+  const MINUTE = 60_000
   const HOUR = 3_600_000
   type Queued = { dueAt: number; job: JobEnvelope }
 
@@ -252,6 +253,8 @@ describe('default back-off while nothing is ready', () => {
   }
 
   class QueueRunner extends JobRunnerDO<Env> {
+    /** What maxIdleDelayMs() returns; undefined keeps the default. */
+    maxIdle: number | undefined = MINUTE
     constructor(ctx: DurableObjectAlarmContext, protected readonly queue: Queued[], handler: () => Promise<void> = async () => {}) {
       const registry = createJobRegistry<Env>()
       registry.register('a', okSchema(), handler)
@@ -263,6 +266,9 @@ describe('default back-off while nothing is ready', () => {
     }
     protected async hasBacklog(): Promise<boolean> {
       return this.queue.length > 0
+    }
+    protected override maxIdleDelayMs(): number {
+      return this.maxIdle ?? super.maxIdleDelayMs()
     }
   }
 
@@ -278,24 +284,63 @@ describe('default back-off while nothing is ready', () => {
     return seen
   }
 
-  it('doubles the delay on each idle tick in a row, up to REARM_MAX_DELAY_MS', async () => {
+  it('without it, ticks stay REARM_DELAY_MS apart and nudge() leaves a pending alarm', async () => {
     const alarm = storedAlarm()
-    const runner = new QueueRunner(alarm.ctx, [queued(START + 24 * HOUR)])
+    const runner = new QueueRunner(alarm.ctx, [queued(START + HOUR)])
+    runner.maxIdle = undefined
     await runner.nudge()
-    expect(REARM_MAX_DELAY_MS).toBe(60_000)
-    expect(await delays(alarm, runner, 7)).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000])
+    expect(await delays(alarm, runner, 3)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS, REARM_DELAY_MS])
+    await alarm.ctx.setAlarm(Date.now() + 30_000)
+    await runner.nudge()
+    expect(alarm.delay()).toBe(30_000)
   })
 
-  it('starts a job scheduled for later within REARM_MAX_DELAY_MS of its due time', async () => {
+  it.each([
+    [MINUTE, [3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000]],
+    [10_000, [3_000, 6_000, 10_000, 10_000]],
+    [500, [500, 500, 500]],
+  ])('doubles the delay on each idle tick in a row, up to the %i ms the runner sets', async (maxIdle, expected) => {
     const alarm = storedAlarm()
-    const dueAt = START + HOUR
+    const runner = new QueueRunner(alarm.ctx, [queued(START + 24 * HOUR)])
+    runner.maxIdle = maxIdle
+    await runner.nudge()
+    expect(await delays(alarm, runner, expected.length)).toEqual(expected)
+  })
+
+  it('asks for the limit on every tick, so it can follow the jobs that are queued', async () => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    await delays(alarm, runner, 5)
+    runner.maxIdle = 5_000
+    expect(await delays(alarm, runner, 1)).toEqual([5_000])
+  })
+
+  it.each([500, 10_000, MINUTE])('starts a job scheduled for later at most %i ms after it is due', async (maxIdle) => {
+    const alarm = storedAlarm()
+    const dueAt = START + 100_001
     let startedAt = 0
     const runner = new QueueRunner(alarm.ctx, [queued(dueAt)], async () => { startedAt = Date.now() })
+    runner.maxIdle = maxIdle
     await runner.nudge()
-    const wakes = await drain(alarm, runner)
+    while (startedAt === 0) await alarm.fire(runner)
     expect(startedAt).toBeGreaterThanOrEqual(dueAt)
-    expect(startedAt - dueAt).toBeLessThanOrEqual(REARM_MAX_DELAY_MS)
-    expect(wakes.length).toBeLessThan(70)
+    expect(startedAt - dueAt).toBeLessThanOrEqual(maxIdle)
+  })
+
+  it('a limit of a minute turns 2,400 wakes an hour into fewer than 70', async () => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [queued(START + HOUR)])
+    await runner.nudge()
+    expect((await drain(alarm, runner)).length).toBeLessThan(70)
+  })
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('refuses the limit %s', async (maxIdle) => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [queued(START + HOUR)])
+    runner.maxIdle = maxIdle
+    await runner.nudge()
+    await expect(alarm.fire(runner)).rejects.toThrow(RangeError)
   })
 
   it('a tick that found work goes back to REARM_DELAY_MS', async () => {
@@ -354,22 +399,25 @@ describe('default back-off while nothing is ready', () => {
     expect(await delays(alarm, runner, 1)).toEqual([3_000])
   })
 
-  it('a runner with its own runNext keeps REARM_DELAY_MS, also when it calls the default one', async () => {
+  it('a runner with its own runNext backs off only when the default one found nothing in the whole tick', async () => {
     const alarm = storedAlarm()
+    const queue = [queued(START + HOUR)]
+    let calls = 2
     class OwnRunNext extends QueueRunner {
       protected override async runNext() {
-        await super.runNext()
+        for (let i = 0; i < calls; i++) await super.runNext()
       }
     }
-    const runner = new OwnRunNext(alarm.ctx, [queued(START + HOUR)])
+    const runner = new OwnRunNext(alarm.ctx, queue)
     await runner.nudge()
-    expect(await delays(alarm, runner, 3)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS, REARM_DELAY_MS])
-    await alarm.ctx.setAlarm(Date.now() + 30_000)
-    await runner.nudge()
-    expect(alarm.delay()).toBe(30_000)
+    expect(await delays(alarm, runner, 2)).toEqual([3_000, 6_000])
+    queue.push(queued(START)) // found by the first call; the second finds nothing
+    expect(await delays(alarm, runner, 1)).toEqual([REARM_DELAY_MS])
+    calls = 0 // says nothing about the backlog
+    expect(await delays(alarm, runner, 2)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS])
   })
 
-  it('a runner with its own nextDueAt keeps REARM_DELAY_MS from super and its pending alarm on nudge()', async () => {
+  it('a runner with its own nextDueAt gets the back-off from super', async () => {
     const alarm = storedAlarm()
     class OwnNextDueAt extends QueueRunner {
       protected override async nextDueAt() {
@@ -378,10 +426,7 @@ describe('default back-off while nothing is ready', () => {
     }
     const runner = new OwnNextDueAt(alarm.ctx, [queued(START + HOUR)])
     await runner.nudge()
-    expect(await delays(alarm, runner, 3)).toEqual([REARM_DELAY_MS, REARM_DELAY_MS, REARM_DELAY_MS])
-    await alarm.ctx.setAlarm(Date.now() + 30_000)
-    await runner.nudge()
-    expect(alarm.delay()).toBe(30_000)
+    expect(await delays(alarm, runner, 3)).toEqual([3_000, 6_000, 12_000])
   })
 
   it('nudge() brings a backed-off alarm forward to now, so new work starts at once', async () => {
@@ -420,7 +465,7 @@ describe('default back-off while nothing is ready', () => {
     }
     expect(wakes).toEqual(Array.from({ length: 11 }, (_, tick) => tick * REARM_DELAY_MS))
     // Then only the last nudge() and the back-off are left.
-    expect([await alarm.fire(runner) - START, await alarm.fire(runner) - START]).toEqual([16_500, 16_500 + REARM_MAX_DELAY_MS])
+    expect([await alarm.fire(runner) - START, await alarm.fire(runner) - START]).toEqual([16_500, 16_500 + MINUTE])
   })
 
   it('nudge() during an idle tick is not pushed back by the back-off', async () => {
@@ -440,9 +485,9 @@ describe('default back-off while nothing is ready', () => {
   it('nudge() leaves an alarm that the back-off cannot have set', async () => {
     const alarm = storedAlarm()
     const runner = new QueueRunner(alarm.ctx, [])
-    await runner.nudge(START + REARM_MAX_DELAY_MS + 1)
+    await runner.nudge(START + MINUTE + 1)
     await runner.nudge()
-    expect(alarm.delay()).toBe(REARM_MAX_DELAY_MS + 1)
+    expect(alarm.delay()).toBe(MINUTE + 1)
     await runner.nudge(START + REARM_DELAY_MS)
     await runner.nudge()
     expect(alarm.delay()).toBe(REARM_DELAY_MS)
@@ -589,7 +634,7 @@ describe('default back-off while nothing is ready', () => {
       await evicted.nudge()
       await drain(alarm, new QueueRunner(alarm.ctx, queue, async () => { startedAt = Date.now() }))
       expect(startedAt).toBeGreaterThanOrEqual(dueAt)
-      expect(startedAt - dueAt).toBeLessThanOrEqual(REARM_MAX_DELAY_MS)
+      expect(startedAt - dueAt).toBeLessThanOrEqual(MINUTE)
     })
   })
 })

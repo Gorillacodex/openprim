@@ -17,29 +17,30 @@ Two pieces of code kept working with nothing to do: the unread-count poll of `@o
 
 ## Default alarm of `JobRunnerDO`
 
-`nextDueAt()` overridden with the exact due time stays the recommended way and is unchanged. The default knows only that `hasBacklog()` is true, and re-arming every `REARM_DELAY_MS` (1.5 s) over a backlog that holds only later work is up to 57,600 wakes a day. It now backs off, to about 1,440 a day.
+`nextDueAt()` overridden with the exact due time stays the recommended way and is unchanged. The default knows only that `hasBacklog()` is true, and re-arming every `REARM_DELAY_MS` (1.5 s) over a backlog that holds only later work is up to 57,600 wakes a day.
 
-| The tick | Default re-arm while `hasBacklog()` is true |
+How long a runner may wait instead is host policy, because the wait is also how late a job can start: a minute can suit jobs scheduled to the minute and is wrong for jobs scheduled to the second. So the runner sets it with `maxIdleDelayMs()`, and the default is `REARM_DELAY_MS`: a runner that sets nothing behaves as before, `nudge()` included.
+
+| The tick | Default re-arm while `hasBacklog()` is true, never more than `maxIdleDelayMs()` |
 | --- | --- |
 | found work | `REARM_DELAY_MS` |
-| `pullNext()` or the handler threw | `REARM_DELAY_MS` |
-| `pullNext()` returned null, the nth such tick in a row | `REARM_DELAY_MS * 2^n`, at most `REARM_MAX_DELAY_MS` (60,000): 3, 6, 12, 24, 48, 60, 60 s |
-| ran an overridden `runNext()` | `REARM_DELAY_MS` |
+| threw | `REARM_DELAY_MS` |
+| found nothing, the nth such tick in a row | `REARM_DELAY_MS * 2^n`; with a limit of 60,000: 3, 6, 12, 24, 48, 60, 60 s |
+| ran an own `runNext()` that did not call the default one | `REARM_DELAY_MS` |
 
-An empty backlog arms nothing, as before, apart from a displaced wake (see below). It ends the run of idle ticks.
-
-The cost: a job scheduled for later, or work added without a `nudge()`, may start up to 60 s after it is due. The count is in memory, so an eviction starts it again and the default is best effort.
-
-The back-off applies only when neither `runNext()` nor `nextDueAt()` is overridden. An own `runNext()` gives no signal that nothing was found, even when it calls the default one several times in a tick. An own `nextDueAt()` that falls back to `super.nextDueAt()` gets `REARM_DELAY_MS`, because `nudge()` leaves the alarms of such a runner alone and could not bring a backed-off one forward.
+- The limit is asked on every tick, so it may depend on what is queued. A value under `REARM_DELAY_MS` shortens every tick. A value that is not positive and finite is a `RangeError`.
+- An empty backlog arms nothing, as before, apart from a displaced wake (see below). It ends the run of idle ticks.
+- The count is in memory, so an eviction starts it again.
+- An own `runNext()` that calls the default one several times in a tick is idle only if none of the calls found work.
 
 ### `nudge()` without an argument
 
-It ensures that an alarm is pending. Where the back-off applies it also brings a backed-off alarm forward to now, or new work would wait for it. The runner has only the stored alarm to go by after an eviction, so the rule reads nothing else: an alarm more than `REARM_DELAY_MS` and at most `REARM_MAX_DELAY_MS` away is a backed-off one.
+It ensures that an alarm is pending. With a limit above `REARM_DELAY_MS` it also brings a backed-off alarm forward to now, or new work would wait for it. The runner has only the stored alarm to go by after an eviction, so the rule reads nothing else: an alarm more than `REARM_DELAY_MS` and at most `maxIdleDelayMs()` away is a backed-off one.
 
 The new time is never less than `REARM_DELAY_MS` after the last tick. Otherwise a host that calls `nudge()` on every request would wake the runner once per request while nothing is ready, where the flat re-arm woke it every 1.5 s. The time of the last tick is held in memory, so the first `nudge()` after an eviction is not held back.
 
 - An alarm at most `REARM_DELAY_MS` away stays, as before.
-- An alarm further than `REARM_MAX_DELAY_MS` away cannot come from the back-off. It was set by `nudge(at)` and stays, as before; `nudge(Date.now())` advances it.
+- An alarm further away than the limit does not come from the back-off, unless the limit was lowered since. It was set by `nudge(at)` and stays, as before; `nudge(Date.now())` advances it.
 - An alarm in between that `nudge(at)` set is brought forward too. Its wake is kept, as follows.
 
 ### Displaced wakes
