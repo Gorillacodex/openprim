@@ -1151,7 +1151,7 @@
       ]
     },
     "@openprim/ledger": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/ledger",
       "deps": [
         "@openprim/db"
@@ -1521,7 +1521,7 @@
       ]
     },
     "@openprim/tenancy": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/tenancy",
       "deps": [
         "@openprim/db"

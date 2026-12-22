@@ -78,12 +78,15 @@ export async function guardedDebitUpdate<S extends LedgerSchema>(
     .set({
       [balanceKey]: sql`${target.balanceColumn} - ${amount}`,
     } as Record<string, unknown>)
-    .where(and(target.where, gte(target.balanceColumn, amount)))
+    // The brackets keep an `or` in the host's raw SQL from binding looser than the balance guard.
+    .where(and(sql`(${target.where})`, gte(target.balanceColumn, amount)))
     .returning({ balance: target.balanceColumn })
 
   // 0 rows ⇒ guard failed (insufficient) ⇒ null. A returned row is a genuine
   // success — coerce its balance across drivers, never treat a string-typed
   // (neon-http) bigint as a guard failure.
   if (updated.length === 0) return null
+  // One journal entry covers one row. The throw rolls the caller's transaction back.
+  if (updated.length > 1) throw new Error('debit: the column target matches more than one row')
   return coerceBalance(updated[0]?.balance)
 }
