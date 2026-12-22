@@ -443,6 +443,8 @@ describe('settlePayout — claim → execute OUTSIDE tx → persist/restore', ()
 
     const sweeping: PayoutExecutor = {
       execute: async () => {
+        // The transfer hangs for longer than a day.
+        await testDb.update(affiliatePayoutsTable).set({ processingAt: new Date(Date.now() - 25 * 60 * 60 * 1000) }).where(eq(affiliatePayoutsTable.id, payout.id))
         await resolveStuckPayout(testDb, { payoutId: payout.id, outcome: { status: 'not_sent', reason: 'looked up by hand' } })
         return { ok: true, externalRefs: { transferId: 'tr_swept', payoutId: 'po_swept' } }
       },

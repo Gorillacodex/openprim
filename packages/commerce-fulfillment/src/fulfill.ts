@@ -1,7 +1,7 @@
 import { fulfillmentLineStepId } from './line-step.js'
 import { sql } from 'drizzle-orm'
 import type { Order, OrderLine } from '@openprim/commerce-orders'
-import { recordStep } from '@openprim/commerce-orders'
+import { recordStep, refundedLineIds } from '@openprim/commerce-orders'
 import type { Transaction } from '@openprim/db'
 import { grantDigitalAccess } from './digital/grant.js'
 import {
@@ -282,6 +282,9 @@ export async function fulfillOrder(
 
     try {
       outcome = await ports.db.transaction(async (tx) => {
+        // Makes a refund that starts now wait until the line is delivered, or this see the refund. Taken before the step is
+        // recorded, because manual shipments lock in that order.
+        await tx.execute(sql`SELECT 1 FROM "order" WHERE id = ${order.id}::uuid FOR SHARE`)
         const fresh = await recordStep(tx, order.id, fulfillmentLineStepId(line.id), {
           kind: line.kind,
           lineId: line.id,
@@ -291,9 +294,7 @@ export async function fulfillOrder(
           return loadReplayOutcome(tx, order, line)
         }
 
-        // The lock makes a refund that starts now wait until the line is delivered, or this see the refund.
-        const current = firstRow(await tx.execute(sql`SELECT status FROM "order" WHERE id = ${order.id}::uuid FOR SHARE`))
-        if (current?.status === 'refunded') throw new FulfillmentValidationError('order was refunded')
+        if ((await refundedLineIds(tx, order.id)).has(line.id)) throw new FulfillmentValidationError('the line was refunded')
 
         return dispatchLine(tx, ports, order, line)
       })

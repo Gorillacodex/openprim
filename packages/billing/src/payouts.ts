@@ -6,6 +6,7 @@ export type PayoutErrorCode =
   | 'PAYOUT_UNSUPPORTED_RECIPIENT' | 'PAYOUT_NOT_FOUND' | 'PAYOUT_INACTIVE_ENROLLMENT'
   | 'PAYOUT_BELOW_THRESHOLD' | 'PAYOUT_APPROVAL_REQUIRED' | 'PAYOUT_AUTOMATION_DISABLED'
   | 'PAYOUT_ALREADY_SENT' | 'PAYOUT_FUNDS_CHANGED' | 'PAYOUT_PROVIDER_MISMATCH' | 'PAYOUT_INVALID_STATE'
+  | 'PAYOUT_SENT_AFTER_RELEASE'
 
 export class PayoutError extends Error {
   readonly _payoutError = 'PayoutError' as const
@@ -32,7 +33,7 @@ export type PayoutOutcome =
 export interface PayoutProvider {
   readonly provider: string
   /** Throws if this provider can never make the payout. Runs before the submission is claimed, so the payout can still be cancelled. */
-  checkPayout?(request: PayoutRequest): void
+  checkPayout?(request: PayoutRequest): void | Promise<void>
   /** One submission only. Host durably claims before this call and never retries an uncertain submission. */
   submitPayout(request: PayoutRequest): Promise<PayoutOutcome>
   /** Read-only reconciliation; MUST NOT create a payout on any branch. */

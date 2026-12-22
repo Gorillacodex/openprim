@@ -70,7 +70,10 @@ export interface OidcClient {
     context?: string
   }): Promise<{
     authorizationUrl: string
-    /** Set it as a short-lived HttpOnly, Secure, SameSite=Lax cookie in the response that starts the login. */
+    /**
+     * Set it as a cookie in the response that starts the login, under the name `browserBindingCookie(authorizationUrl)`:
+     * HttpOnly, Secure, SameSite=Lax, Path=/, without a Domain, for five minutes.
+     */
     browserBinding: string
   }>
   /**
@@ -86,6 +89,15 @@ export interface OidcClient {
   clientCredentials(): Promise<OidcTokenSet>
   introspect(token: string): Promise<OidcIntrospection>
   revoke(token: string, tokenTypeHint?: 'access_token' | 'refresh_token'): Promise<void>
+}
+
+/**
+ * The name of the cookie for `browserBinding`, from the authorization URL or the callback URL of one login. The `__Host-`
+ * prefix keeps other subdomains from setting it, and a name of its own keeps logins in two tabs apart.
+ */
+export function browserBindingCookie(url: string | URL): string {
+  const state = new URL(String(url)).searchParams.get('state') ?? ''
+  return '__Host-oidc-' + state.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16)
 }
 
 /** Public native applications cannot keep a client secret. */

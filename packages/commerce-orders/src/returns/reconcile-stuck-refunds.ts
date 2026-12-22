@@ -2,10 +2,38 @@ import { and, eq, lt, sql } from 'drizzle-orm'
 import type { TransactionalDatabase } from '@openprim/db'
 import { OrderNotChargeableError, OrderValidationError } from '../errors.js'
 import { order, refundIntent, type OrdersSchema } from '../schema.js'
+import { assertUuid } from '../types.js'
 import { callRefundPort, settleRefundIntentInTx } from './execute-refund.js'
-import type { RefundPort } from './types.js'
+import type { RefundLookup, RefundPort } from './types.js'
 
 const DEFAULT_LIMIT = 100
+
+/** Longer than a refund is sent again, so that none can be under way when it is declared not sent. */
+const NOT_SENT_AFTER_MS = 24 * 60 * 60 * 1000
+
+/**
+ * An administrator's answer for a refund that stays pending, after looking it up at the provider. `not_sent` frees its amount,
+ * and is `too_early` until a day after the refund started. `not_waiting`: the refund has ended.
+ */
+export async function resolvePendingRefund(
+  db: TransactionalDatabase<OrdersSchema>,
+  input: { intentId: string; outcome: { status: 'refunded'; providerRef: string; refundKey?: string } | { status: 'not_sent' } },
+): Promise<'resolved' | 'too_early' | 'not_waiting'> {
+  const { intentId, outcome } = input
+  assertUuid(intentId, 'intentId')
+  return db.transaction(async (tx) => {
+    const pending = and(eq(refundIntent.id, intentId), eq(refundIntent.status, 'pending'), eq(refundIntent.financeManaged, false))
+    const [intent] = await tx.select({ orderId: refundIntent.orderId, createdAt: refundIntent.createdAt }).from(refundIntent).where(pending)
+    if (!intent) return 'not_waiting'
+    if (outcome.status === 'refunded') {
+      const settled = await settleRefundIntentInTx(tx, intentId, intent.orderId, outcome.providerRef, outcome.refundKey ?? null)
+      return settled ? 'resolved' : 'not_waiting'
+    }
+    if (Date.now() - intent.createdAt.getTime() < NOT_SENT_AFTER_MS) return 'too_early'
+    const freed = await tx.update(refundIntent).set({ status: 'failed', updatedAt: new Date() }).where(pending).returning({ id: refundIntent.id })
+    return freed.length > 0 ? 'resolved' : 'not_waiting'
+  })
+}
 
 export type RefundSweepFailure = {
   intentId: string
@@ -26,7 +54,7 @@ export type RefundSweepResult = {
 export async function reconcileStuckRefunds(
   db: TransactionalDatabase<OrdersSchema>,
   refund: RefundPort,
-  opts?: { olderThan?: Date; limit?: number; after?: string | null; lookup?: RefundPort },
+  opts?: { olderThan?: Date; limit?: number; after?: string | null; lookup?: RefundLookup },
 ): Promise<RefundSweepResult> {
   const limit = opts?.limit ?? DEFAULT_LIMIT
 
@@ -57,7 +85,7 @@ export async function reconcileStuckRefunds(
   for (const intent of pendingIntents) {
     try {
       const [orderRow] = await db
-        .select({ chargeRef: order.chargeRef })
+        .select({ chargeRef: order.chargeRef, currency: order.currency })
         .from(order)
         .where(eq(order.id, intent.orderId))
 
@@ -84,7 +112,7 @@ export async function reconcileStuckRefunds(
         chargeKey: orderRow.chargeRef,
         refundId: intent.id,
         amount: Number(intent.amount),
-      }, intent.createdAt)
+      }, { claimedAt: intent.createdAt, currency: orderRow.currency })
 
       if (res.kind === 'pending') {
         stillPending++

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { appendEntry } from '@openprim/ledger'
 import { ledgerEntryVesting, walletVesting, settleClawback } from '@openprim/ledger/vesting'
 import { PayoutError, type PayoutProvider } from '@openprim/billing/payouts'
 import { makeTestDb, closeTestDb, resetTables, type TestDb } from './test/pglite-db.js'
@@ -30,6 +31,13 @@ function provider(outcome: 'submitted' | 'paid' | 'failed' | 'unknown' = 'submit
     readPayout: vi.fn(async () => ({ status: 'paid' as const, providerRef: 'TEST_BATCH' })) }
 }
 async function balance() { const [row] = await db.select().from(walletVesting).where(eq(walletVesting.ownerId, ownerId)); return row! }
+
+/** The refund of a commission, as a host records it. */
+async function clawback(tx: Parameters<Parameters<TestDb['transaction']>[0]>[0], owner: string, earnedSourceId: string, part?: string): Promise<void> {
+  const sourceId = ['clawback', earnedSourceId, ...(part ? [part] : [])].join(':')
+  const { id } = await appendEntry(tx, { key: `refund_clawback:purchase:${sourceId}`, delta: -700n, reason: 'refund_clawback', ref: { userId: owner, sourceType: 'purchase', sourceId } })
+  await tx.insert(affiliateEntriesTable).values({ entryId: id!, ownerId: owner, entryType: 'refund_clawback', sourceType: 'purchase', sourceId })
+}
 
 describe('secaudit-reviewed-payout SQL lifecycle', () => {
   it('reserves matured funds once, retains the tuple and rejects conflicting replay', async () => {
@@ -100,9 +108,33 @@ describe('secaudit-reviewed-payout SQL lifecycle', () => {
     const sourceId = crypto.randomUUID(), matureAt = new Date(Date.now() + 86_400_000)
     await db.transaction(async tx => {
       await accrueCommission(tx, { userId: ownerId, amountMinor: 700n, entryType: 'affiliate_commission', sourceType: 'purchase', sourceId, matureAt })
-      await accrueCommission(tx, { userId: ownerId, amountMinor: -700n, entryType: 'refund_clawback', sourceType: 'purchase', sourceId: `clawback:${sourceId}`, matureAt })
+      await clawback(tx, ownerId, sourceId)
     })
+    // The same purchase paid somebody else, too. Their open clawback stays theirs.
+    const other = (await createUser(db)).id
+    await db.transaction(tx => clawback(tx, other, sourceId, 'other'))
     expect((await sendReviewedPayout(db, provider(), { payoutId: req.payoutId, approval })).state).toBe('submitted')
+  })
+
+  it('is held up by an open refund of its owner, although the purchase has not matured for somebody else', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const sourceId = crypto.randomUUID(), other = (await createUser(db)).id
+    await db.transaction(async tx => {
+      await accrueCommission(tx, { userId: other, amountMinor: 700n, entryType: 'referral_reward', sourceType: 'purchase', sourceId, matureAt: new Date(Date.now() + 86_400_000) })
+      await clawback(tx, ownerId, sourceId)
+    })
+    await expect(sendReviewedPayout(db, provider(), { payoutId: req.payoutId, approval })).rejects.toMatchObject({ code: 'PAYOUT_FUNDS_CHANGED' })
+  })
+
+  it('puts it on record when a released payout turns out to have been sent', async () => {
+    const req = input(); await requestReviewedPayout(db, req)
+    const rail = provider('unknown')
+    await sendReviewedPayout(db, rail, { payoutId: req.payoutId, approval })
+    await db.update(affiliatePayoutTransfersTable).set({ attemptedAt: new Date(0) }).where(eq(affiliatePayoutTransfersTable.payoutId, req.payoutId))
+    await releaseUnsentPayout(db, { payoutId: req.payoutId })
+    const found = () => reconcileReviewedPayout(db, rail, { payoutId: req.payoutId, providerRef: 'TEST_BATCH' })
+    await expect(found()).rejects.toMatchObject({ code: 'PAYOUT_SENT_AFTER_RELEASE' })
+    expect(await found()).toMatchObject({ state: 'failed', providerRef: 'TEST_BATCH', errorCode: 'PAYOUT_SENT_AFTER_RELEASE' })
   })
 
   it('leaves a payout the provider cannot make unsent, so that it can be cancelled', async () => {

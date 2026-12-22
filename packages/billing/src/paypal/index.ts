@@ -116,7 +116,9 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
 
   async refund(req: RefundRequest): Promise<RefundResult> {
     const refund = await this.client.refundCapture(req)
-    if (refund.status === 'PENDING' || !refund.status) {
+    const refused = refund.status === 'DENIED' || refund.status === 'FAILED' || refund.status === 'CANCELLED'
+    // An unknown status may still move money.
+    if (!refund.status || (refund.status !== 'COMPLETED' && !refused)) {
       return { kind: 'pending' }
     }
 
@@ -124,16 +126,15 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     if (!refundId) throw new PaypalPayloadError('PayPal refund response has no refund ID')
     // Completed, but the amount could not be read: reconcileRefund confirms it later.
     if (refund.status === 'COMPLETED' && !refund.amount) return { kind: 'pending' }
-    const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
-    const amount = normalizeMinorUnits(amountMinor)
-
-    if (refund.status && refund.status !== 'COMPLETED') {
+    if (refused) {
       throw new RefundFailedError({
         chargeKey: req.chargeKey,
         providerRef: refundId,
         status: refund.status,
       })
     }
+    const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
+    const amount = normalizeMinorUnits(amountMinor)
 
     return {
       kind: 'refunded',
@@ -145,7 +146,7 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
   }
 
-  /** Looks up the refund made under `refundKey`. It only reads, and finds refunds sent by version 0.2 or later. */
+  /** Looks up the refund made under `refundKey`. It only reads, and finds refunds sent by version 0.2.0 or later. */
   async reconcileRefund(
     req: RefundReconciliationRequest,
   ): Promise<RefundReconciliationResult> {

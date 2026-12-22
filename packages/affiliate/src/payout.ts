@@ -343,6 +343,7 @@ export async function payoutFundsChanged<S extends AffiliateSchema & LedgerSchem
         SELECT 1 FROM affiliate_entries earned
         JOIN ledger_entry_vesting vesting ON vesting.entry_id = earned.entry_id
         WHERE vesting.swept_at IS NULL
+          AND earned.owner_id = ${affiliateEntriesTable.ownerId}
           AND earned.source_type = ${affiliateEntriesTable.sourceType}
           AND (${affiliateEntriesTable.sourceId} = 'clawback:' || earned.source_id
             OR starts_with(${affiliateEntriesTable.sourceId}, 'clawback:' || earned.source_id || ':'))
@@ -672,6 +673,8 @@ export async function cancelPayout<S extends AffiliateSchema & LedgerSchema & Ve
       })
     if (!cancelled || cancelled.userId === null) return false
     if (cancelled.ledgerEntryId !== null) {
+      // Checks that the debit is of this payout and amount before giving it back.
+      await verifyPayoutReadyForSettlement(tx, { ...cancelled, id: input.payoutId, userId: cancelled.userId })
       await restorePayoutDebitInTx(tx, cancelled.userId, input.payoutId, cancelled.amountAgorot)
     }
     return true
@@ -768,11 +771,13 @@ export async function resolveStuckPayout<S extends AffiliateSchema & LedgerSchem
   input: { payoutId: string; outcome: { status: 'paid'; externalRefs: Record<string, string> } | { status: 'not_sent'; reason: string } },
 ): Promise<'resolved' | 'too_early' | 'not_waiting'> {
   const { payoutId, outcome } = input
-  const [waiting] = await db.select({ processingAt: affiliatePayoutsTable.processingAt }).from(affiliatePayoutsTable)
+  const [waiting] = await db.select({
+    // Rows a host wrote itself may lack the later times.
+    since: sql<string>`coalesce(${affiliatePayoutsTable.processingAt}, ${affiliatePayoutsTable.approvedAt}, ${affiliatePayoutsTable.requestedAt})`,
+  }).from(affiliatePayoutsTable)
     .where(and(eq(affiliatePayoutsTable.id, payoutId), legacyProcessing()))
   if (!waiting) return 'not_waiting'
-  if (outcome.status === 'not_sent'
-    && (waiting.processingAt === null || Date.now() - waiting.processingAt.getTime() < NOT_SENT_AFTER_MS)) return 'too_early'
+  if (outcome.status === 'not_sent' && Date.now() - new Date(waiting.since).getTime() < NOT_SENT_AFTER_MS) return 'too_early'
   const done = outcome.status === 'paid'
     ? await persistPaid(db, payoutId, outcome.externalRefs)
     : await failProcessingPayout(db, payoutId, outcome.reason)

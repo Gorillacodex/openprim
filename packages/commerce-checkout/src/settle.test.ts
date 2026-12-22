@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as fulfillmentModule from '@openprim/commerce-fulfillment'
-import { claimForCharge, createOrder, isOrderChargeConflictError, order } from '@openprim/commerce-orders'
+import { claimForCharge, createOrder, isOrderChargeConflictError, order, refundIntent } from '@openprim/commerce-orders'
 import type { TransactionalDatabase } from '@openprim/db'
 import { buildChargeKey } from './charge-key.js'
 import { isFulfillmentIncompleteError, isOrderNotChargeableError } from './errors.js'
@@ -169,7 +169,11 @@ describe('settleCheckout (real Postgres)', () => {
     expect(onSettle).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['refunded', 'partially_refunded'] as const)('settle-after-refund — a late settlement delivers nothing when the order is %s', async (status) => {
+  it.each([
+    ['nothing after a refund', 'refunded', null, 0],
+    ['nothing while a full refund is pending', 'paid', 1000n, 0],
+    ['the goods after a refund of a part of the price', 'partially_refunded', 100n, 1],
+  ] as const)('settle-after-refund — a late settlement delivers %s', async (_name, status, amount, delivered) => {
     const charging = await createChargingOrder()
     const fulfillment = fakeFulfillmentPorts({
       db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
@@ -178,10 +182,16 @@ describe('settleCheckout (real Postgres)', () => {
     const deps = buildCheckoutDeps(db, { fulfillment })
     await expect(settleCheckout(deps, charging.id, 'pi_late')).rejects.toSatisfy(isFulfillmentIncompleteError)
     await setOrderStatus(db, charging.id, status, 'pi_late')
+    if (amount !== null) {
+      await db.insert(refundIntent).values({
+        orderId: charging.id, seq: 1, amount, status: status === 'paid' ? 'pending' : 'executed', refundKey: `refund:${charging.id}`,
+        lines: { [charging.lines[0]!.id]: amount.toString() },
+      })
+    }
 
     fulfillment.setResolveBlobKey(async (line) => `blob:${line.id}`)
     expect((await settleCheckout(deps, charging.id, 'pi_late')).status).toBe(status)
-    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
+    expect(await countGrantsForOrder(db, charging.id)).toBe(delivered)
   })
 
   it('fulfillOrder refuses an order that was refunded after it was read', async () => {

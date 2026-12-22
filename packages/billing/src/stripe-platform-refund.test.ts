@@ -76,6 +76,9 @@ describe('explicit server-owned Stripe refund routing', () => {
     expect(submitted).toMatchObject({ refundKey: 'refund:original-charge:re_original' })
     expect(await provider.reconcileRefund({ providerChargeId: pi, amountMinor: 1000n, currency: 'USD', refundKey }))
       .toEqual({ kind: 'confirmed', providerRefundId: refund.id, amountMinor: 1000n, currency: 'USD' })
-    expect(methods).toEqual(['POST', 'GET'])
+    // With the charge key, the lookup names the refund as the submission did.
+    expect(await provider.reconcileRefund({ providerChargeId: pi, amountMinor: 1000n, currency: 'USD', refundKey, chargeKey: source.chargeKey }))
+      .toMatchObject({ refundKey: 'refund:original-charge:re_original' })
+    expect(methods).toEqual(['POST', 'GET', 'GET'])
   })
 })

@@ -2,11 +2,13 @@ export { decideReturn } from './returns/machine.js'
 export { executeRefund } from './returns/execute-refund.js'
 export {
   reconcileStuckRefunds,
+  resolvePendingRefund,
   type RefundSweepFailure,
   type RefundSweepResult,
 } from './returns/reconcile-stuck-refunds.js'
 export type {
   RefundLine,
+  RefundLookup,
   RefundPort,
   RefundRequest,
   RefundResult,

@@ -4,6 +4,7 @@ import {
   getOrderById,
   order as orderTable,
   markPaid,
+  refundedLineIds,
   type Order,
   type OrdersSchema,
 } from '@openprim/commerce-orders'
@@ -74,10 +75,12 @@ export async function settleCheckout<S extends OrdersSchema>(
     })
   }
 
-  // The money went back, so a late or repeated settlement delivers nothing any more.
-  if (paidOrder.status === 'refunded' || paidOrder.status === 'partially_refunded') return paidOrder
+  // A late or repeated settlement delivers only what was not refunded in the meantime.
+  const refunded = await refundedLineIds(deps.db, orderId)
+  const owed = paidOrder.lines.filter((line) => !refunded.has(line.id))
+  if (owed.length === 0 && paidOrder.lines.length > 0) return paidOrder
 
-  const result = await fulfillOrder(deps.fulfillment, paidOrder)
+  const result = await fulfillOrder(deps.fulfillment, { ...paidOrder, lines: owed })
   if (result.overall !== 'fulfilled') {
     throw new FulfillmentIncompleteError({
       orderId,

@@ -605,11 +605,11 @@ describe('stripe adapter', () => {
     ).rejects.toThrow(RefundFailedError)
   })
 
-  it('refund maps requires_action to pending (the refund.updated webhook confirms it)', async () => {
+  it.each(['requires_action', 'a_future_status', null])('refund maps %s to pending (the refund.updated webhook confirms it)', async (status) => {
     const { client, refunds } = makeMockStripe()
     refunds.create.mockResolvedValue({
       id: 're_ra',
-      status: 'requires_action',
+      status,
       amount: 300,
     } as never)
 

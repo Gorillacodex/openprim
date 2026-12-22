@@ -22,9 +22,23 @@ their documented PostgreSQL transaction.
 
 ## Signing in through an identity provider
 
-`startAuthorization` of `createOidcClient` returns `authorizationUrl` and `browserBinding`. Set `browserBinding` as a cookie
-that is HttpOnly, Secure and SameSite=Lax and lasts five minutes. In the callback, pass the cookie to
-`finishAuthorization(callbackUrl, cookie)` and delete it. This refuses a callback that another browser started.
+`startAuthorization` of `createOidcClient` returns `authorizationUrl` and `browserBinding`. Keep `browserBinding` in a cookie, so
+that only the browser that started a login can finish it:
+
+```ts
+const { authorizationUrl, browserBinding } = await client.startAuthorization()
+setCookie(browserBindingCookie(authorizationUrl), browserBinding, {
+  httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: 300,
+})
+
+// In the callback:
+const name = browserBindingCookie(callbackUrl)
+const { identity } = await client.finishAuthorization(callbackUrl, getCookie(name))
+deleteCookie(name, { secure: true, path: '/' })
+```
+
+The name starts with `__Host-`, which needs `Path=/` and no `Domain`. Each login has a name of its own, so two tabs do not
+disturb each other.
 
 ## What a password reset ends
 

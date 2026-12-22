@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createOidcClient, isOidcAuthenticationError, isOidcUnavailableError, type OidcClient, type OidcAuthorizationTransaction, type OidcTransactionStore } from './oidc-client.js'
+import { browserBindingCookie, createOidcClient, isOidcAuthenticationError, isOidcUnavailableError, type OidcClient, type OidcAuthorizationTransaction, type OidcTransactionStore } from './oidc-client.js'
 
 const issuer = 'https://identity.example/oidc'
 const redirectUri = 'https://product.example/auth/callback'
@@ -123,6 +123,16 @@ describe('secaudit: maintained OIDC relying party', () => {
     }
     expect(fixture.tokenCalls()).toBe(0)
     expect((await fixture.finish(callback)).identity.subject).toBe('stable-subject')
+  })
+
+  it('names the cookie after the login, the same at the start and in the callback', async () => {
+    const { client } = await setup()
+    const [one, two] = [await client.startAuthorization(), await client.startAuthorization()]
+    const callback = redirectUri + '?code=x&state=' + new URL(one.authorizationUrl).searchParams.get('state')
+    expect(browserBindingCookie(callback)).toBe(browserBindingCookie(one.authorizationUrl))
+    expect(browserBindingCookie(one.authorizationUrl)).toMatch(/^__Host-oidc-[A-Za-z0-9_-]{16}$/)
+    expect(browserBindingCookie(two.authorizationUrl)).not.toBe(browserBindingCookie(one.authorizationUrl))
+    expect(browserBindingCookie(redirectUri + '?state=%0d%0aSet-Cookie:x')).toBe('__Host-oidc-Set-Cookiex')
   })
 
   it('rejects expired state before sending the code or verifier', async () => {

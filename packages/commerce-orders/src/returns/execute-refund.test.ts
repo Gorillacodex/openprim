@@ -16,6 +16,7 @@ import { pushSchema } from '../migrate.js'
 import { order, ordersSchema, refundIntent } from '../schema.js'
 import type { NewOrder } from '../types.js'
 import { executeRefund } from './execute-refund.js'
+import { refundedLineIds } from './refunded-lines.js'
 import type { RefundPort } from './types.js'
 
 const VARIANT_A = '11111111-1111-4111-8111-111111111111'
@@ -367,6 +368,25 @@ describe('executeRefund', () => {
     await asVendor(VENDOR_B, [50n])
     const [row] = await db.select().from(order).where(eq(order.id, created.id))
     expect(row?.status).toBe('refunded')
+  })
+
+  it('names the lines nothing is owed for any more, from the moment their refund starts', async () => {
+    const db = await freshDb()
+    const created = await paidOrder(db, {
+      ...multiVendorOrder(), tax: 20n, shipping: 10n, total: 130n,
+      splits: [{ vendorId: VENDOR_A, amount: 65n, funder: 'vendor' }, { vendorId: VENDOR_B, amount: 65n, funder: 'vendor' }],
+    })
+    const [first, second] = created.lines.map((line) => line.id)
+    const pending: RefundPort = async () => ({ kind: 'pending' })
+    const refund = (lineId: string, amount: bigint) => executeRefund(db, created.id, [refundLine(lineId, amount)], pending, ADMIN)
+
+    expect(await refundedLineIds(db, created.id)).toEqual(new Set())
+    await refund(first!, 30n)
+    expect(await refundedLineIds(db, created.id)).toEqual(new Set())
+    await refund(first!, 31n)
+    expect(await refundedLineIds(db, created.id)).toEqual(new Set([first]))
+    await refund(second!, 69n)
+    expect(await refundedLineIds(db, created.id)).toEqual(new Set([first, second]))
   })
 
   it('a repeated refund returns the key the provider gave the first time', async () => {

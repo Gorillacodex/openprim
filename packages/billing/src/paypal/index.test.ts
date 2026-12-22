@@ -240,6 +240,20 @@ describe('billing/paypal', () => {
     })
   })
 
+  it.each([
+    ['FAILED', 'throws'], ['CANCELLED', 'throws'], ['DENIED', 'throws'], ['PENDING', 'pending'], ['A_FUTURE_STATUS', 'pending'],
+  ])('a refund with status %s: %s', async (status, expected) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
+      if (init?.method === 'POST') return jsonResponse(201, { id: 'RFND-1', status })
+      return jsonResponse(200, { id: 'CAPTURE-1', amount: { currency_code: 'USD', value: '12.00' } })
+    }) as unknown as typeof fetch
+    const refund = createProvider(fetchMock).refund({ refundKey: 'k', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 })
+    if (expected === 'throws') await expect(refund).rejects.toMatchObject({ code: 'REFUND_FAILED', context: { status } })
+    else await expect(refund).resolves.toEqual({ kind: 'pending' })
+  })
+
   it('confirms a completed refund when PayPal answers without the amount', async () => {
     let asked: Headers | undefined
     let sent: { custom_id?: string } = {}

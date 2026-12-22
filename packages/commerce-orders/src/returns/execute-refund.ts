@@ -7,6 +7,7 @@ import {
   OrderNotFoundError,
   OrderValidationError,
   RefundExceedsPaidError,
+  RefundRefusedError,
 } from '../errors.js'
 import { loadOrderChildren } from '../order-assembly.js'
 import { order, orderLine, refundIntent, type OrdersSchema } from '../schema.js'
@@ -16,7 +17,7 @@ import {
   type OrderLine,
   type OrderStatus,
 } from '../types.js'
-import type { RefundLine, RefundPort } from './types.js'
+import type { RefundLine, RefundLookup, RefundPort } from './types.js'
 
 const REFUNDABLE_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'paid',
@@ -335,7 +336,7 @@ export async function settleRefundIntentInTx<S extends OrdersSchema>(
   return true
 }
 
-/** @openprim/billing's RefundFailedError: the provider refused for good. Timeouts and unknown answers never carry this code. */
+/** @openprim/billing's RefundFailedError and RefundRefusedError: the provider refused for good. Timeouts and unknown answers never carry this code. */
 const refusedForGood = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === 'REFUND_FAILED'
 
 /** Stripe keeps an idempotency key for at least 24 hours. After that, sending again could refund twice. */
@@ -347,13 +348,22 @@ const RESEND_WINDOW_MS = 23 * 60 * 60 * 1000
  */
 export async function callRefundPort(
   db: TransactionalDatabase<OrdersSchema>,
-  ports: { refund: RefundPort; lookup?: RefundPort | undefined },
+  ports: { refund: RefundPort; lookup?: RefundLookup | undefined },
   request: Parameters<RefundPort>[0],
-  claimedAt: Date,
+  claim: { claimedAt: Date; currency: string },
 ): Promise<RefundResult> {
   try {
-    if (Date.now() - claimedAt.getTime() < RESEND_WINDOW_MS) return await ports.refund(request)
-    return ports.lookup ? await ports.lookup(request) : { kind: 'pending' }
+    if (Date.now() - claim.claimedAt.getTime() < RESEND_WINDOW_MS) return await ports.refund(request)
+    const found = await ports.lookup?.reconcileRefund({
+      providerChargeId: request.chargeKey, chargeKey: request.chargeKey, refundKey: request.refundKey,
+      amountMinor: BigInt(request.amount), currency: claim.currency,
+    })
+    if (found?.kind === 'definite_failure') throw new RefundRefusedError({ intentId: request.refundId, status: found.code })
+    if (found?.kind !== 'confirmed') return { kind: 'pending' }
+    return {
+      kind: 'refunded', refundKey: found.refundKey ?? request.refundKey, chargeKey: request.chargeKey,
+      providerRef: found.providerRefundId, amount: Number(found.amountMinor), currency: found.currency,
+    }
   } catch (error) {
     if (refusedForGood(error)) {
       await db.update(refundIntent).set({ status: 'failed', updatedAt: new Date() })
@@ -367,8 +377,8 @@ export async function callRefundPort(
  * Refunds order lines through the provider. Pass `operationId`, one per refund the user asked for, so that repeating the call
  * returns the first result. Without it, only a repeat made while the first outcome is unknown is recognised.
  *
- * An unknown outcome from almost a day ago or more is not sent again. Pass `lookup`, which must only read the refund at the
- * provider, to settle it then; without it the result stays `pending`.
+ * An unknown outcome from almost a day ago or more is not sent again. Pass the payment provider as `lookup` to settle it by
+ * reading it then; without it the result stays `pending`. `resolvePendingRefund` ends one that the provider does not know.
  */
 export async function executeRefund(
   db: TransactionalDatabase<OrdersSchema>,
@@ -376,7 +386,7 @@ export async function executeRefund(
   lines: RefundLine[],
   refund: RefundPort,
   actor: Actor,
-  options: { operationId?: string; lookup?: RefundPort } = {},
+  options: { operationId?: string; lookup?: RefundLookup } = {},
 ): Promise<RefundResult> {
   assertUuid(orderId, 'orderId')
   const { operationId } = options
@@ -444,7 +454,7 @@ export async function executeRefund(
     chargeKey: claimed.chargeRef,
     refundId: claimed.intentId,
     amount: Number(thisRefund),
-  }, claimed.claimedAt)
+  }, { claimedAt: claimed.claimedAt, currency: orderRow.currency })
 
   if (res.kind === 'refunded') {
     await db.transaction((tx) =>

@@ -2,4 +2,4 @@
 "@openprim/commerce-fulfillment": patch
 ---
 
-`fulfillOrder` delivers no line of an order that was refunded.
+`fulfillOrder` does not deliver a line that was refunded in full or whose full refund is pending.

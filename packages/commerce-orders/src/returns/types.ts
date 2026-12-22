@@ -1,4 +1,4 @@
-import type { RefundRequest, RefundResult } from '@openprim/billing'
+import type { PaymentProvider, RefundRequest, RefundResult } from '@openprim/billing'
 import type { Actor } from '../types.js'
 
 export type ReturnStatus =
@@ -41,5 +41,8 @@ export type ReturnEvent =
   | { type: 'return.overridden'; to: ReturnStatus }
 
 export type RefundPort = (req: RefundRequest) => Promise<RefundResult>
+
+/** Reads a refund at the provider without sending one. The payment provider itself fits. */
+export type RefundLookup = Pick<PaymentProvider, 'reconcileRefund'>
 
 export type { RefundRequest, RefundResult }

@@ -67,10 +67,19 @@ export type RefundReconciliationRequest = {
   amountMinor: bigint
   currency: string
   refundKey: string
+  /** The charge key the refund was requested with, if the result should name the refund as `refund` would have. */
+  chargeKey?: string
 }
 
 export type RefundReconciliationResult =
-  | { kind: 'confirmed'; providerRefundId: string; amountMinor: bigint; currency: string }
+  | {
+      kind: 'confirmed'
+      providerRefundId: string
+      amountMinor: bigint
+      currency: string
+      /** The `refundKey` that `refund` returns for it, where that is not the key that was sent. */
+      refundKey?: string
+    }
   | { kind: 'pending_or_unknown' }
   | { kind: 'definite_failure'; code: string }
 
