@@ -1,5 +1,11 @@
 # @openprim/notifications
 
+## 0.2.3
+
+### Patch Changes
+
+- Web push sends only to public HTTPS addresses. Pass `allowEndpoint: isKnownPushService` to accept only the push services of the common browsers.
+
 ## 0.2.2
 
 ### Patch Changes

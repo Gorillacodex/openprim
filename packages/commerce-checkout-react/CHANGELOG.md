@@ -1,5 +1,14 @@
 # @openprim/commerce-checkout-react
 
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies
+  - @openprim/commerce-checkout@0.2.0
+  - @openprim/billing-react@0.1.2
+  - @openprim/commerce-orders-react@0.1.2
+
 ## 0.1.3
 
 ### Patch Changes

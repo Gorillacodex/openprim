@@ -1,5 +1,11 @@
 # @openprim/realtime
 
+## 0.1.2
+
+### Patch Changes
+
+- The check of the internal secret fails when the configured secret is missing or empty.
+
 ## 0.1.1
 
 ### Patch Changes

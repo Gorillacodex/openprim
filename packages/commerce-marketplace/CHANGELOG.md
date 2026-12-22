@@ -1,5 +1,17 @@
 # @openprim/commerce-marketplace
 
+## 0.1.4
+
+### Patch Changes
+
+- - Older payout details that arrive late do not replace newer ones.
+  - Approving and suspending a seller at the same moment cannot overwrite each other.
+  - `getVendorOrders` shows a vendor their own part of each order.
+- Updated dependencies
+- Updated dependencies
+  - @openprim/commerce-fulfillment@0.1.4
+  - @openprim/commerce-orders@0.2.0
+
 ## 0.1.3
 
 ### Patch Changes

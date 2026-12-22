@@ -1,5 +1,23 @@
 # @openprim/commerce-checkout
 
+## 0.2.0
+
+### Minor Changes
+
+- - `onSettle` runs once per order, however often the settlement arrives.
+  - A settlement that arrives after a refund, or while one is pending, delivers only the lines that were not refunded in full.
+  - A payment is accepted when the provider reports its time in whole seconds.
+  - The webhook store for tests uses a `claim_token` column.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @openprim/billing@0.2.0
+  - @openprim/commerce-fulfillment@0.1.4
+  - @openprim/commerce-orders@0.2.0
+
 ## 0.1.3
 
 ### Patch Changes
