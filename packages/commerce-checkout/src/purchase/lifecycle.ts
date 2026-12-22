@@ -131,7 +131,8 @@ export async function recordPurchaseOutcome<S extends PurchaseDbSchema>(tx: Post
     }
     if (row.state === 'cancelled') throw new PurchaseError('PURCHASE_CONFLICT')
     if (outcome.evidence.kind === 'provider' && (row.providerRef !== null && row.providerRef !== outcome.evidence.providerRef
-      || row.committedAt === null || outcome.evidence.settledAt < row.committedAt)) throw new PurchaseError('PURCHASE_CONFLICT')
+      // Providers report whole seconds, so a payment made in the second of the commit counts as after it.
+      || row.committedAt === null || outcome.evidence.settledAt.getTime() < Math.floor(row.committedAt.getTime() / 1000) * 1000)) throw new PurchaseError('PURCHASE_CONFLICT')
     if (row.state === 'paid') {
       await recordOrderPayment(scoped, row.orderId!, outcome.evidence)
       return view(scoped, row)

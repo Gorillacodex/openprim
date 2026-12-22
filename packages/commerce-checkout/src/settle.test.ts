@@ -158,6 +158,43 @@ describe('settleCheckout (real Postgres)', () => {
     expect(row?.status).toBe('charging')
   })
 
+  it('settle-replay — the host books an order once, however often the settlement arrives', async () => {
+    const charging = await createChargingOrder()
+    const deps = buildCheckoutDeps(db)
+    const onSettle = vi.fn(async () => undefined)
+    deps.onSettle = onSettle
+
+    await settleCheckout(deps, charging.id, 'pi_once')
+    await settleCheckout(deps, charging.id, 'pi_once')
+    expect(onSettle).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['refunded', 'partially_refunded'] as const)('settle-after-refund — a late settlement delivers nothing when the order is %s', async (status) => {
+    const charging = await createChargingOrder()
+    const fulfillment = fakeFulfillmentPorts({
+      db: db as unknown as TransactionalDatabase<import('@openprim/commerce-fulfillment').FulfillmentDbSchema>,
+      resolveBlobKey: async () => '',
+    })
+    const deps = buildCheckoutDeps(db, { fulfillment })
+    await expect(settleCheckout(deps, charging.id, 'pi_late')).rejects.toSatisfy(isFulfillmentIncompleteError)
+    await setOrderStatus(db, charging.id, status, 'pi_late')
+
+    fulfillment.setResolveBlobKey(async (line) => `blob:${line.id}`)
+    expect((await settleCheckout(deps, charging.id, 'pi_late')).status).toBe(status)
+    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
+  })
+
+  it('fulfillOrder refuses an order that was refunded after it was read', async () => {
+    const charging = await createChargingOrder()
+    const deps = buildCheckoutDeps(db)
+    const paid = { ...charging, status: 'paid' as const }
+    await setOrderStatus(db, charging.id, 'refunded', 'pi_race')
+
+    const result = await fulfillmentModule.fulfillOrder(deps.fulfillment, paid)
+    expect(result.overall).toBe('unfulfillable')
+    expect(await countGrantsForOrder(db, charging.id)).toBe(0)
+  })
+
   it('settle-conflicting-charge — different providerRef throws conflict', async () => {
     const charging = await createChargingOrder()
     const deps = buildCheckoutDeps(db)

@@ -7,7 +7,7 @@ import { isOutboundFetchError, outboundFetch, readBoundedBytes, remainingMs } fr
 const NULL_BODY = new Set([101, 103, 204, 205, 304])
 
 const CURRENCIES = new Set(['AUD', 'BRL', 'CAD', 'CHF', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'ILS', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'THB', 'USD'])
-const REJECTED = new Set(['SENDER_EMAIL_UNCONFIRMED', 'AUTHORIZATION_ERROR', 'PERMISSION_DENIED', 'NOT_AUTHORIZED', 'INSUFFICIENT_FUNDS'])
+const REJECTED = new Set(['VALIDATION_ERROR', 'SENDER_EMAIL_UNCONFIRMED', 'AUTHORIZATION_ERROR', 'PERMISSION_DENIED', 'NOT_AUTHORIZED', 'INSUFFICIENT_FUNDS'])
 const TERMINAL = new Set(['FAILED', 'RETURNED', 'REFUNDED', 'DENIED', 'CANCELED', 'CANCELLED'])
 const PENDING = new Set(['PENDING', 'UNCLAIMED', 'ONHOLD', 'HELD', 'BLOCKED', 'PROCESSING'])
 function record(value: unknown): Record<string, unknown> {
@@ -18,7 +18,7 @@ function reference(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9]{5,64}$/.test(value)) throw new PayoutError('PAYOUT_INVALID_INPUT')
   return value
 }
-function validate(input: PayoutRequest): void {
+export function assertPaypalPayout(input: PayoutRequest): void {
   assertPayoutRequest(input)
   if (!CURRENCIES.has(input.currency)) throw new PayoutError('PAYOUT_UNSUPPORTED_CURRENCY')
   if (input.recipient.kind === 'account' && !/^[A-Z0-9]{13}$/.test(input.recipient.id)) throw new PayoutError('PAYOUT_UNSUPPORTED_RECIPIENT')
@@ -32,7 +32,7 @@ function matchingHeader(body: Record<string, unknown>, input: PayoutRequest, exp
 }
 
 export async function submitPaypalPayout(client: PaypalClient, input: PayoutRequest): Promise<PayoutOutcome> {
-  validate(input)
+  assertPaypalPayout(input)
   const key = payoutRequestKey(input.payoutId)
   let providerRef: string | undefined
   try {
@@ -57,7 +57,7 @@ export async function submitPaypalPayout(client: PaypalClient, input: PayoutRequ
 }
 
 export async function readPaypalPayout(client: PaypalClient, input: PayoutRequest, providerRef: string): Promise<PayoutOutcome> {
-  validate(input)
+  assertPaypalPayout(input)
   reference(providerRef)
   try {
     const body = record(await client.getPayout(providerRef))

@@ -294,6 +294,17 @@ describe('seller original earnings and reviewed payouts', () => {
     expect(await db.select().from(sellerDestination)).toHaveLength(2)
   })
 
+  it('keeps the newest verified destination when older evidence arrives late', async () => {
+    const seller = await listing(db)
+    const late = destination(seller)
+    const newer = { ...destination(seller, 'verified-v2', 'another_destination'), verifiedAt: new Date(late.verifiedAt.getTime() + 60_000) }
+    const current = await db.transaction(tx => recordVerifiedSellerDestination(tx, newer))
+    const recorded = await db.transaction(tx => recordVerifiedSellerDestination(tx, late))
+    expect(recorded.recipient.id).toBe('verified_destination')
+    expect(await getSellerDestinations(db, seller.actor)).toEqual([current])
+    expect(await db.select().from(sellerDestination)).toHaveLength(2)
+  })
+
   it('reserves one real seller payout under original minimum and destination with no affiliate identity', async () => {
     const { seller, earning, payout, verified } = await readyPayout()
     expect(payout).toMatchObject({ vendorId: seller.vendorId, destinationId: verified.id, state: 'ready', amountMinor: 500n, currency: 'EUR',

@@ -1,8 +1,8 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, lt, sql } from 'drizzle-orm'
 import type { TransactionalDatabase } from '@openprim/db'
 import { OrderNotChargeableError, OrderValidationError } from '../errors.js'
 import { order, refundIntent, type OrdersSchema } from '../schema.js'
-import { settleRefundIntentInTx } from './execute-refund.js'
+import { callRefundPort, settleRefundIntentInTx } from './execute-refund.js'
 import type { RefundPort } from './types.js'
 
 const DEFAULT_LIMIT = 100
@@ -18,28 +18,35 @@ export type RefundSweepResult = {
   settled: number
   stillPending: number
   failures: RefundSweepFailure[]
+  /** Pass it as `after` to continue behind the refunds of this sweep; null when there are no more. */
+  next: string | null
 }
 
 export async function reconcileStuckRefunds(
   db: TransactionalDatabase<OrdersSchema>,
   refund: RefundPort,
-  opts?: { olderThan?: Date; limit?: number },
+  opts?: { olderThan?: Date; limit?: number; after?: string | null },
 ): Promise<RefundSweepResult> {
   const limit = opts?.limit ?? DEFAULT_LIMIT
 
   const conditions = [and(eq(refundIntent.status, 'pending'), eq(refundIntent.financeManaged, false))]
   if (opts?.olderThan !== undefined) {
-    conditions.push(sql`${refundIntent.createdAt} < ${opts.olderThan}`)
+    conditions.push(lt(refundIntent.createdAt, opts.olderThan))
+  }
+  if (opts?.after) {
+    // Compared in the database, whose timestamps are finer than a Date.
+    conditions.push(sql`(${refundIntent.createdAt}, ${refundIntent.id}) > (
+      SELECT seen.created_at, seen.id FROM refund_intent seen WHERE seen.id = ${opts.after}::uuid)`)
   }
 
-  // Headless core: never write to console for unknown adopters. A caller that
-  // passes `limit` paginates by re-sweeping while `scanned === limit` — the
-  // backlog signal is in the return shape, not a stdout log.
+  // Headless core: never write to console for unknown adopters. A caller works
+  // through a backlog with `after: next`; sweeping again from the start would
+  // meet the refunds that are still pending first.
   const pendingIntents = await db
     .select()
     .from(refundIntent)
     .where(and(...conditions))
-    .orderBy(refundIntent.createdAt)
+    .orderBy(refundIntent.createdAt, refundIntent.id)
     .limit(limit)
 
   let settled = 0
@@ -71,7 +78,7 @@ export async function reconcileStuckRefunds(
         continue
       }
 
-      const res = await refund({
+      const res = await callRefundPort(db, refund, {
         refundKey: intent.refundKey,
         chargeKey: orderRow.chargeRef,
         refundId: intent.id,
@@ -95,5 +102,6 @@ export async function reconcileStuckRefunds(
     }
   }
 
-  return { scanned: pendingIntents.length, settled, stillPending, failures }
+  const next = pendingIntents.length === limit ? pendingIntents.at(-1)?.id ?? null : null
+  return { scanned: pendingIntents.length, settled, stillPending, failures, next }
 }

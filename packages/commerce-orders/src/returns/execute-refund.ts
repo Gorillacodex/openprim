@@ -318,6 +318,26 @@ export async function settleRefundIntentInTx<S extends OrdersSchema>(
   return true
 }
 
+/** @openprim/billing's RefundFailedError: the provider refused for good. Timeouts and unknown answers never carry this code. */
+const refusedForGood = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === 'REFUND_FAILED'
+
+/** Asks the provider. A refund it refused for good stops counting against what may still be refunded. */
+export async function callRefundPort(
+  db: TransactionalDatabase<OrdersSchema>,
+  refund: RefundPort,
+  request: Parameters<RefundPort>[0],
+): Promise<RefundResult> {
+  try {
+    return await refund(request)
+  } catch (error) {
+    if (refusedForGood(error)) {
+      await db.update(refundIntent).set({ status: 'failed', updatedAt: new Date() })
+        .where(and(eq(refundIntent.id, request.refundId), eq(refundIntent.status, 'pending')))
+    }
+    throw error
+  }
+}
+
 /**
  * Refunds order lines through the provider. Pass `operationId`, one per refund the user asked for, so that repeating the call
  * returns the first result. Without it, only a repeat made while the first outcome is unknown is recognised.
@@ -391,8 +411,7 @@ export async function executeRefund(
     }
   }
 
-  let res: RefundResult
-  res = await refund({
+  const res = await callRefundPort(db, refund, {
     refundKey: claimed.refundKey,
     chargeKey: claimed.chargeRef,
     refundId: claimed.intentId,

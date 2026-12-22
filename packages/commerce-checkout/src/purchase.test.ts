@@ -95,6 +95,17 @@ describe('complete physical purchase composition', () => {
     expect(await db.select().from(outboxTable)).toHaveLength(1)
   })
 
+  it('accepts a payment whose provider reports the time in whole seconds, but not one from before the commit', async () => {
+    const view = await prepare()
+    await claim(view)
+    const [session] = await db.select().from(purchaseSession).where(eq(purchaseSession.id, view.id))
+    const second = Math.floor(session!.committedAt!.getTime() / 1000) * 1000
+    const paidAt = (ms: number) => db.transaction(tx => recordPurchaseOutcome(tx, deps(), view.id,
+      { kind: 'paid', evidence: { ...proof(view), settledAt: new Date(ms) } as OrderPaymentEvidence }))
+    await expect(paidAt(second - 1000)).rejects.toMatchObject({ code: 'PURCHASE_CONFLICT' })
+    expect((await paidAt(second)).state).toBe('paid')
+  })
+
   it('keeps the same operation name distinct across actual buyers and supports caller transaction visibility', async () => {
     const input = request('shared-label'), first = await prepare(deps(), input)
     const second = await db.transaction(async tx => {

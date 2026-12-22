@@ -1,4 +1,4 @@
-import { payoutFetch, readPaypalPayout, submitPaypalPayout } from './payouts.js'
+import { assertPaypalPayout, payoutFetch, readPaypalPayout, submitPaypalPayout } from './payouts.js'
 import type { PayoutOutcome, PayoutProvider, PayoutRequest } from '../payouts.js'
 import { type PaypalSubscriptionStateInput, subscriptionFetch, subscriptionRequest, type PaypalSubscriptionCheckoutInput, type PaypalSubscriptionCheckout, type PaypalSubscriptionSnapshot, type PaypalSubscriptionRevisionInput, type PaypalSubscriptionRevision, type PaypalSubscriptionTransactionQuery, type PaypalSubscriptionTransaction } from './subscription-management.js'
 import {
@@ -40,6 +40,10 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
   private payoutClient(): PaypalClient {
     const base = this.creds.apiBaseUrl ?? 'https://api-m.paypal.com'
     return this.outgoingClient ??= new PaypalClient({ ...this.creds, fetch: payoutFetch(base, this.creds.fetch ?? fetch) })
+  }
+
+  checkPayout(input: PayoutRequest): void {
+    assertPaypalPayout(input)
   }
 
   submitPayout(input: PayoutRequest): Promise<PayoutOutcome> {

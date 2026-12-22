@@ -291,6 +291,10 @@ export async function fulfillOrder(
           return loadReplayOutcome(tx, order, line)
         }
 
+        // The lock makes a refund that starts now wait until the line is delivered, or this see the refund.
+        const current = firstRow(await tx.execute(sql`SELECT status FROM "order" WHERE id = ${order.id}::uuid FOR SHARE`))
+        if (current?.status === 'refunded') throw new FulfillmentValidationError('order was refunded')
+
         return dispatchLine(tx, ports, order, line)
       })
     } catch (error) {

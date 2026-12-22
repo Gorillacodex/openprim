@@ -4,11 +4,12 @@ import { OrderChargeConflictError, OrderNotChargeableError } from './errors.js'
 import { order, type OrdersSchema } from './schema.js'
 import { assertUuid } from './types.js'
 
+/** True if this call made the order paid; false if the same charge had already done so. */
 export async function markPaid<S extends OrdersSchema>(
   tx: PostgresTransaction<S>,
   orderId: string,
   chargeRef: string,
-): Promise<void> {
+): Promise<boolean> {
   assertUuid(orderId, 'orderId')
 
   const now = new Date()
@@ -19,7 +20,7 @@ export async function markPaid<S extends OrdersSchema>(
     .returning({ id: order.id })
 
   if (updated) {
-    return
+    return true
   }
 
   const [existing] = await tx.select().from(order).where(eq(order.id, orderId))
@@ -36,7 +37,7 @@ export async function markPaid<S extends OrdersSchema>(
   // different ref ⇒ two charges hit one order — a money anomaly.
   if (existing.chargeRef !== null && existing.chargeRef !== '') {
     if (existing.chargeRef === chargeRef) {
-      return
+      return false
     }
     throw new OrderChargeConflictError({
       orderId,

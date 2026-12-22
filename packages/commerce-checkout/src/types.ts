@@ -25,6 +25,7 @@ export type CheckoutDeps<S extends OrdersSchema = OrdersSchema> = Omit<
 > & {
   db: TransactionalDatabase<S>
   fulfillment: FulfillmentPorts
+  /** Runs once per order, in the transaction that marks it paid. */
   onSettle?: (tx: Transaction<S>, order: Order) => Promise<void>
 }
 

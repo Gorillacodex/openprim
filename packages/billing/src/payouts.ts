@@ -31,6 +31,8 @@ export type PayoutOutcome =
   | { readonly status: 'failed' | 'unknown'; readonly providerRef?: string; readonly code: string }
 export interface PayoutProvider {
   readonly provider: string
+  /** Throws if this provider can never make the payout. Runs before the submission is claimed, so the payout can still be cancelled. */
+  checkPayout?(request: PayoutRequest): void
   /** One submission only. Host durably claims before this call and never retries an uncertain submission. */
   submitPayout(request: PayoutRequest): Promise<PayoutOutcome>
   /** Read-only reconciliation; MUST NOT create a payout on any branch. */

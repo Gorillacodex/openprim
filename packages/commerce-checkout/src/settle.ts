@@ -63,15 +63,19 @@ export async function settleCheckout<S extends OrdersSchema>(
           throw new OrderNotChargeableError(orderId)
         }
       }
-      await markPaid(ordersTx, orderId, providerRef)
+      const nowPaid = await markPaid(ordersTx, orderId, providerRef)
       const order = await getOrderById(ordersTx, orderId, { isAdmin: true })
       if (!order) {
         throw new OrderNotChargeableError(orderId)
       }
-      await deps.onSettle?.(tx, order)
+      // A repeated settlement changes nothing, so the host must not book it again.
+      if (nowPaid) await deps.onSettle?.(tx, order)
       return order
     })
   }
+
+  // The money went back, so a late or repeated settlement delivers nothing any more.
+  if (paidOrder.status === 'refunded' || paidOrder.status === 'partially_refunded') return paidOrder
 
   const result = await fulfillOrder(deps.fulfillment, paidOrder)
   if (result.overall !== 'fulfilled') {
