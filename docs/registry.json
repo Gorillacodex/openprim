@@ -810,6 +810,9 @@
           "name": "postgres/postgres-js"
         },
         {
+          "name": "set-based"
+        },
+        {
           "name": "sqlite/d1"
         },
         {

@@ -33,6 +33,49 @@ Invalid constructor pool/schema shapes throw `NodePgConfigurationError`; its str
 `isNodePgConfigurationError` guard distinguishes known configuration failures without exposing
 connection secrets. Network/query errors remain the driver's actual failures.
 
+## Set-based reads and writes
+
+`@openprim/db/set-based` handles a whole set of keys or rows in one statement instead of one round trip per item.
+
+```ts
+import { and, eq } from 'drizzle-orm'
+import { anyOf, tuplesIn, insertMany, upsertMany } from '@openprim/db/set-based'
+
+await db.select().from(orders).where(and(eq(orders.shopId, shopId), anyOf(orders.id, ids, 'uuid')))
+await db.select().from(stock).where(tuplesIn([stock.warehouse, stock.sku], [warehouses, skus]))
+
+await db.transaction(async (tx) => {
+  await insertMany(tx, orders, newOrders)
+  await upsertMany(tx, stock, levels, { target: [stock.warehouse, stock.sku], set: ['quantity'] })
+})
+```
+
+> **Open the transaction yourself.** A large set is written in several statements. They are atomic only inside a
+> transaction the caller opened. On a plain database handle each one commits by itself, so a failure leaves the earlier
+> ones in place. Neon HTTP has no interactive transaction, so a set that needs more than one statement is never atomic there.
+
+- `anyOf(column, values, type?)` is `column = any($1::type[])`, with all the values in one bound parameter.
+  `tuplesIn(columns, valueLists, types?)` compares composite keys: tuple *i* is made of value *i* of each list. **An empty
+  set matches nothing.** The type defaults to `text` and must be one of `text`, `uuid`, `smallint`, `integer`, `bigint`,
+  `numeric`, `boolean`, `date`, `timestamp` and `timestamptz`. A `Date` is sent in UTC, as Drizzle's own date columns do.
+  Null, undefined, NaN, infinite numbers, integers outside the safe range and invalid dates are rejected.
+- `insertMany(tx, table, rows, { maxParams? })` and `upsertMany(tx, table, rows, { target, set, targetWhere?, setWhere?, maxParams? })`
+  return the number of rows written, and send nothing for an empty list. `set` lists the columns an existing row takes from
+  the incoming one, or is a Drizzle update set such as ``{ quantity: sql`${stock.quantity} + excluded.quantity` }``. A row
+  that leaves out a listed column sets it to the column's default.
+- A statement carries at most `maxParams` bind parameters, counted after Drizzle compiled it. The default is 32767, which
+  every supported driver can send. The protocol allows 65535, but postgres-js refuses 65534 or more, and PGlite drops a
+  statement over 32767 without an error.
+- Two rows with the same conflict target are refused before anything is sent. `targetWhere` is not evaluated, so this
+  includes rows that a partial unique index would leave out: write those in a separate call. Values that only the database finds equal,
+  such as `1` and `1.0` in a numeric column, are refused by Postgres within one statement, but not across two.
+- Refusals are `SetBasedError`, with a `reason` of `invalid-input`, `duplicate-target` or `row-too-large`: nothing was
+  sent. The fourth reason, `unknown-row-count`, comes after a statement was sent, so outside a transaction rows may have
+  been written. Recognize them with `isSetBasedError`. Database errors pass through unchanged.
+
+This subpath is for Postgres only. **SQLite and D1 are not supported**: D1 allows 100 bound parameters per query, so
+multi-row writes would need a different design, and SQLite has no array parameters.
+
 ## Catching N+1 queries in tests
 
 `@openprim/db/testing` checks that an operation sends the same number of queries whatever the number
