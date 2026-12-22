@@ -1,5 +1,13 @@
 # @openprim/ledger
 
+## 0.1.3
+
+### Patch Changes
+
+- `debit` with a column target now applies its balance check in a case where it did not, and throws `InsufficientBalanceError` when the balance is too low. Upgrade if you use column targets. Wallet targets were not affected.
+
+  A column target must match one row. `debit` throws when it would charge several.
+
 ## 0.1.2
 
 ### Patch Changes

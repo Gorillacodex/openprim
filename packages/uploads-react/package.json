@@ -1,11 +1,11 @@
 {
   "name": "@openprim/uploads-react",
   "version": "0.1.0",
-  "description": "Upload hooks and a media library for React.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Upload hooks and a media library for React.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -1,11 +1,11 @@
 {
   "name": "@openprim/content-react",
   "version": "0.1.1",
-  "description": "A content editor for React with autosave, plus a consent banner.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "A content editor for React with autosave, plus a consent banner.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

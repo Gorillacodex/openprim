@@ -1,11 +1,11 @@
 {
   "name": "@openprim/billing-react",
   "version": "0.1.0",
-  "description": "Stripe's payment form for React, with hooks to confirm the payment.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Stripe's payment form for React, with hooks to confirm the payment.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

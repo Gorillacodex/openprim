@@ -1,11 +1,11 @@
 {
   "name": "@openprim/seo",
   "version": "0.2.0",
-  "description": "Sitemaps, robots.txt, canonical URLs, hreflang and structured data.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Sitemaps, robots.txt, canonical URLs, hreflang and structured data.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

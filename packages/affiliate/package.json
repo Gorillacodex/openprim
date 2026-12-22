@@ -1,11 +1,11 @@
 {
   "name": "@openprim/affiliate",
   "version": "0.1.2",
-  "description": "Referral links, commissions, fraud checks and payouts for a partner program.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Referral links, commissions, fraud checks and payouts for a partner program.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

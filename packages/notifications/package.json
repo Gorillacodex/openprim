@@ -1,11 +1,11 @@
 {
   "name": "@openprim/notifications",
   "version": "0.2.1",
-  "description": "Reach people by email, web push or in-app inbox, whichever they've chosen.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Reach people by email, web push or in-app inbox, whichever they've chosen.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

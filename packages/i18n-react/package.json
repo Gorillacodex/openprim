@@ -1,11 +1,11 @@
 {
   "name": "@openprim/i18n-react",
   "version": "0.1.1",
-  "description": "Translations and text direction in your React components.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Translations and text direction in your React components.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

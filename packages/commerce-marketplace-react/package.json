@@ -1,11 +1,11 @@
 {
   "name": "@openprim/commerce-marketplace-react",
   "version": "0.1.0",
-  "description": "React hooks for a seller dashboard: products, orders and earnings.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "React hooks for a seller dashboard: products, orders and earnings.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

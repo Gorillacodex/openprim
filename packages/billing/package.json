@@ -1,11 +1,11 @@
 {
   "name": "@openprim/billing",
   "version": "0.1.2",
-  "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

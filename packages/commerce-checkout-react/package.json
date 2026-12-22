@@ -1,11 +1,11 @@
 {
   "name": "@openprim/commerce-checkout-react",
   "version": "0.1.2",
-  "description": "React hooks for starting and confirming checkout.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "React hooks for starting and confirming checkout.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

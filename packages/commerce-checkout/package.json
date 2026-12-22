@@ -1,11 +1,11 @@
 {
   "name": "@openprim/commerce-checkout",
   "version": "0.1.2",
-  "description": "Turns a cart into a paid order, and finds payments that got stuck.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Turns a cart into a paid order, and finds payments that got stuck.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

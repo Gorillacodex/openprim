@@ -1,11 +1,11 @@
 {
   "name": "@openprim/ui-tokens",
   "version": "0.1.0",
-  "description": "Colors, corners, shadows and type for your whole app, as CSS variables.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Colors, corners, shadows and type for your whole app, as CSS variables.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

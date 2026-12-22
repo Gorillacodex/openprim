@@ -1,11 +1,11 @@
 {
   "name": "@openprim/tax",
   "version": "0.1.2",
-  "description": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

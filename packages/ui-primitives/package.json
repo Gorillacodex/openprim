@@ -1,11 +1,11 @@
 {
   "name": "@openprim/ui-primitives",
   "version": "0.2.0",
-  "description": "Accessible React components you can theme, from buttons to data tables.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Accessible React components you can theme, from buttons to data tables.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -1,11 +1,11 @@
 {
   "name": "@openprim/commerce-cart-react",
   "version": "0.1.0",
-  "description": "A cart provider and hooks for React.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "A cart provider and hooks for React.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

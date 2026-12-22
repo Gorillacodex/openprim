@@ -1192,7 +1192,7 @@
       ]
     },
     "@openprim/ledger": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/ledger",
       "description": "Track balances in any currency, with a full history and checks against overspending.",
       "deps": [
@@ -1578,7 +1578,7 @@
       ]
     },
     "@openprim/tenancy": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "directory": "packages/tenancy",
       "description": "Teams, members and roles for apps with many customers.",
       "deps": [

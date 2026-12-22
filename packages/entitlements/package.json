@@ -1,11 +1,11 @@
 {
   "name": "@openprim/entitlements",
   "version": "0.1.2",
-  "description": "Keeps track of who's on which plan, until when, and what it includes.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "Keeps track of who's on which plan, until when, and what it includes.",
   "license": "Apache-2.0",
   "type": "module",
   "files": [

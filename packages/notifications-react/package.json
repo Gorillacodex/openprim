@@ -1,11 +1,11 @@
 {
   "name": "@openprim/notifications-react",
   "version": "0.1.2",
-  "description": "A notification bell and list for React.",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "description": "A notification bell and list for React.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
