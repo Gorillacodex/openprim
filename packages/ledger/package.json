@@ -1,6 +1,6 @@
 {
   "name": "@openprim/ledger",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -58,12 +58,16 @@
   "devDependencies": {
     "@openprim/db": "workspace:*",
     "@electric-sql/pglite": "catalog:",
+    "@tooling/pg-template": "workspace:^",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "drizzle-orm": "catalog:",
+    "embedded-postgres": "18.4.0-beta.17",
+    "pg": "^8.23.0",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "@types/node": "22.20.1",
+    "@types/pg": "^8.23.1",
     "vitest": "catalog:"
   }
 }

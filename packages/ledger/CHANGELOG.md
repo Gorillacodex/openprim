@@ -1,5 +1,11 @@
 # @openprim/ledger
 
+## 0.1.5
+
+### Patch Changes
+
+- A column target has to match exactly one row. `debit` throws when it matches several, whatever their balances. Match by the primary key or by columns with a unique index.
+
 ## 0.1.4
 
 ### Patch Changes
