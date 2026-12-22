@@ -15,13 +15,14 @@ An alarm that re-arms itself at a fixed short interval runs all day for an owner
 - `empty`: the source holds nothing.
 - `undefined`: the source cannot say. It counts as pending work. At run time `null` and a hole in the list are read the same way. The type leaves `null` out, because elsewhere in this package null means that nothing is due.
 
-The first rule that applies decides:
+The answer is the earliest of the times that apply:
 
-1. A source is active or cannot say, or there are no sources: `now + periodMs`. An empty list says nothing about the work, so it is not taken for idleness, even with `maxIdleMs`.
-2. A source is scheduled: the earliest `dueAt`, or `now` when that has passed.
-3. Every source is empty: `now + maxIdleMs`, or null without `maxIdleMs`.
+- A source is active or cannot say, or there are no sources: `now + periodMs`. An empty list says nothing about the work, so it is not taken for idleness, even with `maxIdleMs`.
+- A source is scheduled: its `dueAt`, or `now` when that has passed.
 
-`periodMs` is the pace of whole passes, so under rule 1 an item due sooner than the next pass waits for it, at most `periodMs`. `maxIdleMs` applies to rule 3 only and does not shorten the wait for a scheduled item.
+When every source is empty no time applies, and the answer is `now + maxIdleMs`, or null without `maxIdleMs`. `maxIdleMs` does not shorten the wait for a scheduled item.
+
+So a source that is busy, or whose read failed, never delays an item that another source has due sooner.
 
 ## Blocked work
 

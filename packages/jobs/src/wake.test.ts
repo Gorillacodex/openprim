@@ -55,11 +55,15 @@ describe('nextWakeAt', () => {
     expect(next([scheduled(NOW)])).toBe(NOW)
   })
 
-  it('wakes after the period while any source is active, whatever the others report', () => {
+  it('wakes after the period while any source is active and nothing is due sooner', () => {
     expect(next([active])).toBe(NOW + MINUTE)
     expect(next([scheduled(NOW + HOUR), active, empty])).toBe(NOW + MINUTE)
-    expect(next([active, scheduled(NOW + 1_000)])).toBe(NOW + MINUTE)
-    expect(next([scheduled(NOW + 1_000), active])).toBe(NOW + MINUTE)
+  })
+
+  it.each([['is active', active], ['cannot say', undefined]])('does not hold a due time back while another source %s', (_name, other) => {
+    expect(next([other, scheduled(NOW + 1_000)])).toBe(NOW + 1_000)
+    expect(next([scheduled(NOW + 1_000), other])).toBe(NOW + 1_000)
+    expect(next([other, scheduled(NOW - HOUR)])).toBe(NOW)
   })
 
   it('counts a source that cannot say as pending work, never as idle', () => {

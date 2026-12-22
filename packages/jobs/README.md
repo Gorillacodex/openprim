@@ -90,9 +90,9 @@ epoch milliseconds, or null when no wake is needed:
 | `{ state: 'scheduled', dueAt }` | The first pending item is due at `dueAt` | The earliest `dueAt`, never before `now` |
 | `{ state: 'empty' }` | Holds nothing | None |
 
-One active or unknown source sets the pace for the whole pass, even when another item is due a little
-sooner. An empty `sources` list is not proof of idleness, so it also wakes after `periodMs`. When every
-source is empty the result is null. Pass `maxIdleMs` for a safety wake in that case only.
+The earliest of these times wins, so a busy or unreadable source never delays an item that another source
+has due sooner. An empty `sources` list is not proof of idleness, so it also wakes after `periodMs`. When
+every source is empty the result is null. Pass `maxIdleMs` for a safety wake in that case only.
 
 Return the result from `JobRunnerDO.nextDueAt()`. An idle runner then sets no alarm, and a job due in an
 hour causes one wake.

@@ -17,7 +17,7 @@ export type WakeReport =
 
 export interface NextWakeInput {
   readonly now: WakeTime
-  /** The pace of the passes while there is work, or while a source cannot say. */
+  /** The longest wait while there is work, or while a source cannot say. */
   readonly periodMs: number
   /** One entry per source of work. */
   readonly sources: readonly (WakeReport | undefined)[]
@@ -70,8 +70,8 @@ const FIRST_ALARM_MS = 1
 const LAST_ALARM_MS = Date.UTC(2189, 0, 1)
 
 /**
- * The next wake in epoch milliseconds, or null when none is needed. Any source that is active or cannot say, or a list
- * with no sources, wakes after `periodMs`. Otherwise the earliest `dueAt` wins, never before `now`. When every source
+ * The next wake in epoch milliseconds, or null when none is needed. It is the earliest `dueAt`, never before `now`, and
+ * at most `periodMs` away while any source is active or cannot say, or when the list has no sources. When every source
  * is empty the answer is `now + maxIdleMs`, or null without it.
  */
 export function nextWakeAt(input: NextWakeInput): number | null {
@@ -109,8 +109,9 @@ export function nextWakeAt(input: NextWakeInput): number | null {
     }
   }
 
-  if (pending) return alarmTime(now + periodMs)
-  if (earliest !== undefined) return alarmTime(Math.max(now, earliest))
+  const due = earliest === undefined ? Infinity : Math.max(now, earliest)
+  if (pending) return alarmTime(Math.min(now + periodMs, due))
+  if (due !== Infinity) return alarmTime(due)
   return maxIdleMs === undefined ? null : alarmTime(now + maxIdleMs)
 }
 
