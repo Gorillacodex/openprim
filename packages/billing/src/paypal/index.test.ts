@@ -35,6 +35,7 @@ function createProvider(
 ): PaypalProvider {
   vi.stubGlobal('crypto', {
     subtle: {
+      digest: crypto.subtle.digest.bind(crypto.subtle),
       importKey: vi.fn(async () => ({ key: 'paypal-cert' } as unknown as CryptoKey)),
       verify: vi.fn(async () => true),
       ...subtleOverrides,
