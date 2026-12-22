@@ -284,6 +284,15 @@
         },
         {
           "name": "shared"
+        },
+        {
+          "name": "snapshot"
+        },
+        {
+          "name": "snapshot/durable-object"
+        },
+        {
+          "name": "snapshot/memory"
         }
       ]
     },

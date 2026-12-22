@@ -41,6 +41,18 @@
     "./shared": {
       "types": "./dist/shared.d.ts",
       "import": "./dist/shared.js"
+    },
+    "./snapshot": {
+      "types": "./dist/snapshot.d.ts",
+      "import": "./dist/snapshot.js"
+    },
+    "./snapshot/durable-object": {
+      "types": "./dist/snapshot/durable-object.d.ts",
+      "import": "./dist/snapshot/durable-object.js"
+    },
+    "./snapshot/memory": {
+      "types": "./dist/snapshot/memory.d.ts",
+      "import": "./dist/snapshot/memory.js"
     }
   },
   "files": [
@@ -48,7 +60,7 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.cloudflare.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -67,6 +79,7 @@
     }
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "ioredis": "catalog:",
