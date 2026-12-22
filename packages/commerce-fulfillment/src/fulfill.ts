@@ -273,7 +273,8 @@ function computeOverall(lines: LineFulfillmentOutcome[]): FulfillmentOverall {
 
 /**
  * Delivers every line that was not delivered yet, except lines that were refunded or whose full refund is pending. With
- * `automatic`, a line with a refund of a part is left out as well, because somebody has to decide what the buyer still gets.
+ * `automatic`, a line with a refund of a part is left out as well, because somebody has to decide what the buyer still gets. To
+ * deliver the rest of such a line, pass the order with only that line and the quantity that is still owed.
  */
 export async function fulfillOrder(
   ports: FulfillmentPorts,

@@ -10,7 +10,7 @@ export type LineRefundState = 'none' | 'partial' | 'pending' | 'full'
 
 /** Read it under a lock on the order before delivering something, because a refund starts by locking the order. */
 export async function lineRefundStates<S extends OrdersSchema>(q: Querier<S>, orderId: string): Promise<Map<string, LineRefundState>> {
-  const [row] = await q.select({ status: order.status, total: order.total, subtotal: order.subtotal, shipping: order.shipping })
+  const [row] = await q.select({ status: order.status, total: order.total, subtotal: order.subtotal, discount: order.discount, shipping: order.shipping })
     .from(order).where(eq(order.id, orderId))
   if (!row) return new Map()
   const lines = await q.select({ id: orderLine.id, qty: orderLine.qty, lineTotal: orderLine.lineTotal }).from(orderLine).where(eq(orderLine.orderId, orderId))
@@ -22,8 +22,9 @@ export async function lineRefundStates<S extends OrdersSchema>(q: Querier<S>, or
     if (row.total > 0n && refunds.reduce((sum, refund) => sum + refund.amount, 0n) >= row.total) return true
     const parts = refunds.flatMap((refund) => refund.lines?.[line.id] ?? [])
     const amount = parts.reduce((sum, part) => sum + BigInt(part.amount), 0n)
-    // The price with its share of order-level tax and discount. Hosts round tax in their own way, so this is not exact.
-    const paid = row.subtotal === 0n ? 0n : line.lineTotal * (row.total - row.shipping) / row.subtotal
+    // The price with its share of order-level tax. Hosts round tax in their own way, so this is not exact. The discount is left
+    // out, because it may have been for another line.
+    const paid = row.subtotal === 0n ? 0n : line.lineTotal * (row.total - row.shipping + row.discount) / row.subtotal
     return amount > 0n && parts.reduce((sum, part) => sum + part.qty, 0) >= line.qty && amount * 10n >= paid * 9n
   }
   return new Map(lines.map((line): [string, LineRefundState] => {

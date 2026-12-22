@@ -764,7 +764,7 @@ export async function sweepStuckPayouts<S extends AffiliateSchema & LedgerSchema
 /**
  * An administrator's answer for a payout whose outcome was unknown, after looking it up at the provider. `not_sent` gives
  * the balance back, and is `too_early` until a day after the payout started, because it may be sent again until then.
- * `not_waiting`: the payout has ended, or was never sent.
+ * `not_waiting`: the payout had ended before or was never sent, so nothing was recorded.
  */
 export async function resolveStuckPayout<S extends AffiliateSchema & LedgerSchema & VestingSchema>(
   db: TransactionalDatabase<S>,
