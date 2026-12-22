@@ -28,6 +28,39 @@ call's budget). Deadlines take any positive finite number of milliseconds, round
 against a transport or body source that ignores cancellation. The
 leaf is tested under Node and inside workerd (`vitest.cloudflare.config.ts`).
 
+## Polling from a browser tab
+
+`@openprim/util/visible-poll` exports `createVisiblePoll(run, { intervalMs, immediate, onError })`, which returns
+`{ refresh(), stop() }`. It runs nothing while the tab is hidden and never runs twice at the same time.
+
+```ts
+import { createVisiblePoll } from '@openprim/util/visible-poll'
+
+const poll = createVisiblePoll(async (signal) => {
+  const response = await fetch('/api/unread', { signal })
+  if (!response.ok) throw new Error('unread count unavailable')
+  showUnread(await response.json())
+}, { intervalMs: 30_000, immediate: true, onError: reportError })
+
+poll.refresh() // after the user did something that changes the answer
+poll.stop() // when the view goes away
+```
+
+- `run` may be sync or async. The next wait starts when a run settles. A run that never settles ends the polling, so give
+  it a deadline of its own, for example `AbortSignal.any([signal, AbortSignal.timeout(10_000)])`.
+- A run that comes due while the tab is hidden happens once, as soon as the tab is shown. If none came due, the rest of the
+  interval is waited out. A run in flight when the tab hides is left to finish.
+- `immediate` (default false) makes the first run due at once instead of after one interval.
+- `refresh()` runs now and restarts the interval. During a run it shares that run, whose answer may predate the call. This
+  includes a call from `onError`, which is therefore not a retry. In a hidden tab with no run in flight, it runs once when
+  the tab is shown.
+- `stop()` is final: it aborts `signal`, and nothing runs or is reported afterwards.
+- A run that throws or rejects goes to `onError`, and polling goes on at the same interval. Without `onError` the failure
+  is ignored, and so is a failure of `onError` itself.
+- `intervalMs` is a positive finite number of milliseconds, rounded up, at most 2^31 - 1, otherwise a `RangeError`:
+  browsers and Node fire a longer timer at once.
+- Without a `document` (server rendering, workers) the handle is inert: no timer and no run, not even for `refresh()`.
+
 ## Budget of costly actions per request
 
 `@openprim/util/budget` caps how many costly actions (database connections, storage writes, mails, calls to

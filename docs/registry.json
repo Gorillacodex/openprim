@@ -1954,6 +1954,9 @@
         },
         {
           "name": "tokens"
+        },
+        {
+          "name": "visible-poll"
         }
       ]
     }
