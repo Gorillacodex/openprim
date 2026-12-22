@@ -15,8 +15,6 @@ export default defineConfig(
       'react',
       'react-dom',
       '@tanstack/react-query',
-      '@tanstack/react-query-persist-client',
-      '@tanstack/query-sync-storage-persister',
     ],
   }),
 )

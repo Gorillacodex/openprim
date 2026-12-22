@@ -46,26 +46,14 @@
   },
   "peerDependencies": {
     "@tanstack/react-query": "catalog:",
-    "@tanstack/react-query-persist-client": "catalog:",
-    "@tanstack/query-sync-storage-persister": "catalog:",
     "react": ">=18",
     "react-dom": ">=18"
-  },
-  "peerDependenciesMeta": {
-    "@tanstack/react-query-persist-client": {
-      "optional": true
-    },
-    "@tanstack/query-sync-storage-persister": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@testing-library/react": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "@tanstack/react-query": "catalog:",
-    "@tanstack/react-query-persist-client": "catalog:",
-    "@tanstack/query-sync-storage-persister": "catalog:",
     "react": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

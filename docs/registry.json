@@ -1153,7 +1153,8 @@
       "directory": "packages/jobs",
       "description": "Background jobs with retries, on Postgres or Cloudflare Queues.",
       "deps": [
-        "@openprim/db"
+        "@openprim/db",
+        "@standard-schema/spec"
       ],
       "peer": [
         "@cloudflare/workers-types",
@@ -1426,15 +1427,9 @@
         "@openprim/util"
       ],
       "peer": [
-        "@tanstack/query-sync-storage-persister",
         "@tanstack/react-query",
-        "@tanstack/react-query-persist-client",
         "react",
         "react-dom"
-      ],
-      "optional_peers": [
-        "@tanstack/query-sync-storage-persister",
-        "@tanstack/react-query-persist-client"
       ],
       "subpaths": [
         {
