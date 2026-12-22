@@ -1375,15 +1375,9 @@
         "@openprim/util"
       ],
       "peer": [
-        "@tanstack/query-sync-storage-persister",
         "@tanstack/react-query",
-        "@tanstack/react-query-persist-client",
         "react",
         "react-dom"
-      ],
-      "optional_peers": [
-        "@tanstack/query-sync-storage-persister",
-        "@tanstack/react-query-persist-client"
       ],
       "subpaths": [
         {

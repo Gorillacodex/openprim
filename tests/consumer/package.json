@@ -37,8 +37,6 @@
     "@openprim/ui-tokens": "workspace:*",
     "@radix-ui/react-radio-group": "catalog:",
     "@tanstack/react-query": "catalog:",
-    "@tanstack/react-query-persist-client": "catalog:",
-    "@tanstack/query-sync-storage-persister": "catalog:",
     "astro": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

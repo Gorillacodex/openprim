@@ -49,6 +49,7 @@ function createPersistedBlob(
   queryKey: readonly unknown[],
   data: unknown,
   envelope: Record<string, unknown> = { version: 1 },
+  state: Record<string, unknown> = {},
 ): string {
   return JSON.stringify({
     ...envelope,
@@ -73,6 +74,7 @@ function createPersistedBlob(
             isInvalidated: false,
             status: 'success',
             fetchStatus: 'idle',
+            ...state,
           },
         },
       ],
@@ -119,8 +121,8 @@ function savedState(storage: SyncStorageLike, key = USER_KEY): DehydratedState {
   return (JSON.parse(raw) as { clientState: DehydratedState }).clientState
 }
 
-function savedNames(storage: SyncStorageLike): unknown[] {
-  return savedState(storage).queries.map((query) => query.queryKey[0])
+function savedNames(storage: SyncStorageLike, key = USER_KEY): unknown[] {
+  return savedState(storage, key).queries.map((query) => query.queryKey[0])
 }
 
 /** Starts a mutation while offline, so that TanStack pauses it. */
@@ -151,6 +153,17 @@ describe('persist', () => {
     expect(persistKeyForUser(null)).toBe('pq:anon')
   })
 
+  it('builds the key installPersistence uses with a custom prefix', async () => {
+    const storage = new MemoryStorage()
+    const queryClient = new QueryClient()
+    install(queryClient, storage, { keyPrefix: ' shop ' })
+    await load(queryClient, 'profile', { persist: true })
+    await waitForSave()
+
+    expect(persistKeyForUser('user-1', ' shop ')).toBe('shop:user-1')
+    expect(savedNames(storage, persistKeyForUser('user-1', ' shop '))).toEqual(['profile'])
+  })
+
   it('hydrates synchronously during install so first render sees cached data', () => {
     const storage = new MemoryStorage()
     const queryClient = new QueryClient()
@@ -178,7 +191,7 @@ describe('persist', () => {
       throttleMs: 50,
     })
 
-    queryClient.setQueryData(['todos'], ['a'])
+    await load(queryClient, 'todos', { persist: true })
     unsubscribe()
     await vi.advanceTimersByTimeAsync(60)
 
@@ -212,6 +225,47 @@ describe('persist', () => {
     expect(storage.getItem('pq:user-a')).toBeNull()
     expect(storage.getItem('pq:user-b')).toBeNull()
     expect(storage.getItem('other:key')).toBe('c')
+  })
+
+  describe('clearing one user', () => {
+    const KEYS = ['pq:user-1', 'pq:user-2', 'pq:anon', 'shop:user-1']
+    const clear = (options: Parameters<typeof clearPersistedCache>[0]) => {
+      const storage = new MemoryStorage()
+      for (const key of KEYS) storage.setItem(key, 'x')
+      clearPersistedCache({ ...options, storage })
+      return KEYS.filter((key) => storage.getItem(key) === null)
+    }
+
+    it('removes the entry of the given user only', () => {
+      expect(clear({ userId: 'user-1' })).toEqual(['pq:user-1'])
+      expect(clear({ userId: 'user-1', keyPrefix: 'shop' })).toEqual(['shop:user-1'])
+      expect(clear({ userId: null })).toEqual(['pq:anon'])
+    })
+
+    it('removes every entry when the user is not known, or when asked to', () => {
+      const all = ['pq:user-1', 'pq:user-2', 'pq:anon']
+      expect(clear({ userId: undefined })).toEqual(all)
+      expect(clear({ userId: 'user-1', allUsers: true })).toEqual(all)
+    })
+
+    it('removes the anonymous entry with allUsers: false alone', () => {
+      expect(clear({ allUsers: false })).toEqual(['pq:anon'])
+    })
+
+    it('says so when the storage cannot list the entries of all users', () => {
+      const values = new MemoryStorage()
+      values.setItem('pq:user-1', 'x')
+      const storage: SyncStorageLike = {
+        getItem: (key) => values.getItem(key),
+        setItem: (key, value) => values.setItem(key, value),
+        removeItem: (key) => values.removeItem(key),
+      }
+
+      expect(() => clearPersistedCache({ storage })).toThrow(/userId/)
+      expect(values.getItem('pq:user-1')).toBe('x')
+      clearPersistedCache({ storage, userId: 'user-1' })
+      expect(values.getItem('pq:user-1')).toBeNull()
+    })
   })
 
   describe('which queries are saved', () => {
@@ -303,6 +357,248 @@ describe('persist', () => {
 
       expect(observer.getCurrentResult().data).toBe('profile-data')
       expect(storage.getItem(USER_KEY)).toBeNull()
+    })
+  })
+
+  describe('pending queries', () => {
+    it('are not saved, also when the filter of the host accepts them', async () => {
+      const storage = new MemoryStorage()
+      const first = new QueryClient()
+      const uninstall = install(first, storage, { maxAgeMs: Infinity, shouldDehydrateQuery: () => true })
+      await load(first, 'profile')
+      void first.fetchQuery({ queryKey: ['pending'], queryFn: () => new Promise<never>(() => undefined) })
+      await waitForSave()
+      uninstall()
+
+      expect(savedNames(storage)).toEqual(['profile'])
+      const next = new QueryClient()
+      install(next, storage)
+      expect(next.getQueryData(['profile'])).toBe('profile-data')
+    })
+
+    it('are skipped in an entry that has them, and the rest is restored', () => {
+      const storage = new MemoryStorage()
+      const entry = JSON.parse(createPersistedBlob(['profile'], 'profile-data')) as {
+        clientState: { queries: unknown[] }
+      }
+      const pending = JSON.parse(createPersistedBlob(['pending'], undefined, {}, { status: 'pending' })) as typeof entry
+      entry.clientState.queries.unshift({ ...(pending.clientState.queries[0] as object), promise: {} })
+      storage.setItem(USER_KEY, JSON.stringify(entry))
+      const queryClient = new QueryClient()
+
+      install(queryClient, storage)
+
+      expect(queryClient.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([['profile']])
+    })
+  })
+
+  describe('maxAgeMs', () => {
+    const MAX_AGE_MS = 1000
+
+    it('counts from when the data was fetched, however often it is saved', async () => {
+      const storage = new MemoryStorage()
+      const queryClient = new QueryClient()
+      install(queryClient, storage, { maxAgeMs: MAX_AGE_MS })
+      await load(queryClient, 'old', { persist: true })
+      for (let elapsed = 0; elapsed < MAX_AGE_MS; elapsed += 100) {
+        await waitForSave()
+        expect(savedNames(storage)).toContain('old')
+        await vi.advanceTimersByTimeAsync(100 - SAVE_MS * 2)
+        await load(queryClient, 'fresh', { persist: true })
+      }
+
+      await vi.advanceTimersByTimeAsync(1)
+      await load(queryClient, 'fresh', { persist: true })
+      await waitForSave()
+
+      expect(savedNames(storage)).toEqual(['fresh'])
+      expect(queryClient.getQueryData(['old'])).toBe('old-data')
+    })
+
+    it.each([
+      [MAX_AGE_MS, 'data'],
+      [MAX_AGE_MS + 1, undefined],
+    ])('restores data of %d ms as %s from an entry that was saved just now', (age, data) => {
+      const storage = new MemoryStorage()
+      const state = { dataUpdatedAt: Date.now() - age }
+      storage.setItem(USER_KEY, createPersistedBlob(['profile'], 'data', undefined, state))
+      const queryClient = new QueryClient()
+
+      install(queryClient, storage, { maxAgeMs: MAX_AGE_MS })
+
+      expect(queryClient.getQueryData(['profile'])).toBe(data)
+      expect(storage.length).toBe(data === undefined ? 0 : 1)
+    })
+
+    it('removes an entry that nobody has saved for longer, with its mutations', async () => {
+      const storage = new MemoryStorage()
+      const options = { maxAgeMs: MAX_AGE_MS, shouldDehydrateMutation: () => true }
+      const first = new QueryClient()
+      const uninstall = install(first, storage, options)
+      await pauseMutation(first, () => Promise.resolve())
+      await waitForSave()
+      uninstall()
+      expect(savedState(storage).mutations).toHaveLength(1)
+
+      await vi.advanceTimersByTimeAsync(MAX_AGE_MS)
+      const next = new QueryClient()
+      install(next, storage, options)
+
+      expect(next.getMutationCache().getAll()).toEqual([])
+      expect(storage.length).toBe(0)
+    })
+
+    it('does not drop a selected mutation that has waited longer, while the tab keeps saving', async () => {
+      const storage = new MemoryStorage()
+      const options = { maxAgeMs: MAX_AGE_MS, shouldDehydrateMutation: () => true }
+      const first = new QueryClient()
+      const uninstall = install(first, storage, options)
+      await pauseMutation(first, () => Promise.resolve())
+      await vi.advanceTimersByTimeAsync(MAX_AGE_MS * 2)
+      first.setQueryData(['unrelated'], 1)
+      await waitForSave()
+      uninstall()
+
+      const next = new QueryClient()
+      install(next, storage, options)
+
+      expect(next.getMutationCache().getAll()).toHaveLength(1)
+    })
+  })
+
+  describe('throttleMs', () => {
+    it('saves while events keep coming, at most once in that time', async () => {
+      const storage = new MemoryStorage()
+      const write = vi.spyOn(storage, 'setItem')
+      const queryClient = new QueryClient()
+      install(queryClient, storage)
+      await load(queryClient, 'profile', { persist: true })
+      for (let elapsed = 0; elapsed < SAVE_MS * 10; elapsed += 1) {
+        queryClient.setQueryData(['ticker'], elapsed)
+        await vi.advanceTimersByTimeAsync(1)
+      }
+
+      expect(savedNames(storage)).toEqual(['profile'])
+      expect(write.mock.calls.length).toBeGreaterThanOrEqual(9)
+      expect(write.mock.calls.length).toBeLessThanOrEqual(10)
+    })
+  })
+
+  describe('failures', () => {
+    const full = new Error('quota exceeded')
+
+    it('reports a failed write, removes the older entry, and saves again when there is room', async () => {
+      const storage = new MemoryStorage()
+      const queryClient = new QueryClient()
+      const onError = vi.fn()
+      install(queryClient, storage, { onError })
+      await load(queryClient, 'profile', { persist: true })
+      await waitForSave()
+      expect(onError).not.toHaveBeenCalled()
+
+      const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw full })
+      await load(queryClient, 'large', { persist: true })
+      await waitForSave()
+      expect(onError.mock.calls).toEqual([[full]])
+      expect(storage.getItem(USER_KEY)).toBeNull()
+
+      write.mockRestore()
+      queryClient.setQueryData(['unrelated'], 1)
+      await waitForSave()
+      expect(savedNames(storage)).toEqual(['profile', 'large'])
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['the storage has no room for the queries', 'profile-data'],
+      ['JSON cannot hold the data of a query', 1n],
+    ])('keeps a selected mutation when %s', async (_name, data) => {
+      const storage = new MemoryStorage()
+      const queryClient = new QueryClient()
+      const onError = vi.fn()
+      install(queryClient, storage, { onError, shouldDehydrateMutation: () => true })
+      await load(queryClient, 'profile', { persist: true })
+      await pauseMutation(queryClient, () => Promise.resolve())
+      await waitForSave()
+      expect(savedNames(storage)).toEqual(['profile'])
+
+      const setItem = storage.setItem.bind(storage)
+      vi.spyOn(storage, 'setItem').mockImplementation((key, value) => {
+        if (value.includes('profile-data')) throw full
+        setItem(key, value)
+      })
+      queryClient.setQueryData(['profile'], data)
+      await waitForSave()
+
+      expect(savedState(storage).mutations.map(({ state }) => state.variables)).toEqual(['mutation-variables'])
+      expect(savedNames(storage)).toEqual([])
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith(typeof data === 'bigint' ? expect.any(TypeError) : full)
+    })
+
+    it('removes the older entry when the mutations do not fit either', async () => {
+      const storage = new MemoryStorage()
+      const queryClient = new QueryClient()
+      const onError = vi.fn()
+      install(queryClient, storage, { onError, shouldDehydrateMutation: () => true })
+      await pauseMutation(queryClient, () => Promise.resolve())
+      await waitForSave()
+      expect(savedState(storage).mutations).toHaveLength(1)
+
+      vi.spyOn(storage, 'setItem').mockImplementation(() => { throw full })
+      queryClient.setQueryData(['unrelated'], 1)
+      await waitForSave()
+
+      expect(storage.getItem(USER_KEY)).toBeNull()
+      expect(onError.mock.calls).toEqual([[full]])
+    })
+
+    it('reports a host filter that throws', async () => {
+      const failure = new Error('filter failed')
+      const storage = new MemoryStorage()
+      const queryClient = new QueryClient()
+      const onError = vi.fn()
+      install(queryClient, storage, { onError, shouldDehydrateQuery: () => { throw failure } })
+      await load(queryClient, 'profile')
+      await waitForSave()
+      expect(onError.mock.calls).toEqual([[failure]])
+    })
+
+    it('contains a storage that fails at everything and a hook that throws', async () => {
+      const fail = () => { throw full }
+      const onError = vi.fn(fail)
+      const queryClient = new QueryClient()
+      install(queryClient, { getItem: fail, setItem: fail, removeItem: fail }, { onError })
+      expect(onError).toHaveBeenCalledTimes(1)
+      await load(queryClient, 'profile', { persist: true })
+      await waitForSave()
+      expect(onError).toHaveBeenCalledTimes(2)
+      expect(queryClient.getQueryData(['profile'])).toBe('profile-data')
+    })
+
+    it.each([
+      ['is not JSON', '{not-json'],
+      ['has the wrong shape', JSON.stringify({ version: 1, buster: 'build-1', timestamp: Date.now(), clientState: { queries: 1 } })],
+    ])('removes and reports an entry that %s', (_name, entry) => {
+      const storage = new MemoryStorage()
+      storage.setItem(USER_KEY, entry)
+      const onError = vi.fn()
+      const queryClient = new QueryClient()
+      install(queryClient, storage, { onError })
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(storage.getItem(USER_KEY)).toBeNull()
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+    })
+
+    it('works without storage when the browser blocks localStorage', async () => {
+      vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('denied') })
+      const queryClient = new QueryClient()
+      const uninstall = installPersistence(queryClient, { userId: 'user-1', buster: 'build-1', throttleMs: SAVE_MS })
+      await load(queryClient, 'profile', { persist: true })
+      await waitForSave()
+      uninstall()
+      expect(() => clearPersistedCache()).not.toThrow()
+      expect(queryClient.getQueryData(['profile'])).toBe('profile-data')
     })
   })
 
@@ -453,6 +749,17 @@ describe('persist', () => {
       expect(storage.getItem(USER_KEY)).toBeNull()
     })
 
+    it('discards an entry of another buster on install', () => {
+      const storage = new MemoryStorage()
+      storage.setItem(USER_KEY, createPersistedBlob(['old'], 'old-data'))
+      const queryClient = new QueryClient()
+
+      install(queryClient, storage, { buster: 'build-2' })
+
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+      expect(storage.getItem(USER_KEY)).toBeNull()
+    })
+
     it("leaves other users' old data until they sign in or the host clears it", () => {
       const storage = new MemoryStorage()
       for (const user of ['user-1', 'user-2', 'user-3']) {
@@ -569,16 +876,13 @@ describe('persist', () => {
     expect(storage.length).toBe(0)
   })
 
-  it('drops a save that is already under way at sign-out', async () => {
+  it('writes during the save itself, so nothing is written after sign-out', async () => {
     const storage = new MemoryStorage()
     const queryClient = new QueryClient()
     const uninstall = install(queryClient, storage)
     await load(queryClient, 'profile', { persist: true })
-    const write = vi.spyOn(storage, 'setItem')
-    const dehydrated = vi.spyOn(JSON, 'stringify')
-    await vi.advanceTimersByTimeAsync(SAVE_MS)
-    expect(dehydrated).toHaveBeenCalled() // the save has started
-    expect(write).not.toHaveBeenCalled() // and has not reached storage
+    vi.advanceTimersByTime(SAVE_MS)
+    expect(savedNames(storage)).toEqual(['profile'])
 
     uninstall()
     queryClient.clear()
