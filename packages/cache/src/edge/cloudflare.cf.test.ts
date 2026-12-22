@@ -1,3 +1,4 @@
+/// <reference types="@cloudflare/vitest-pool-workers/types" />
 // Runs inside workerd (vitest.cloudflare.config.ts), on the runtime's own Cache API, Response and ExecutionContext. The cache
 // behind that API is the local one of the test runtime, not Cloudflare's network.
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'

@@ -283,6 +283,9 @@
           "name": "kv"
         },
         {
+          "name": "local"
+        },
+        {
           "name": "memory"
         },
         {
@@ -290,6 +293,15 @@
         },
         {
           "name": "shared"
+        },
+        {
+          "name": "snapshot"
+        },
+        {
+          "name": "snapshot/durable-object"
+        },
+        {
+          "name": "snapshot/memory"
         }
       ]
     },

@@ -34,6 +34,10 @@
       "types": "./dist/health.d.ts",
       "import": "./dist/health.js"
     },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "import": "./dist/local.js"
+    },
     "./memory": {
       "types": "./dist/memory.d.ts",
       "import": "./dist/memory.js"
@@ -49,6 +53,18 @@
     "./shared": {
       "types": "./dist/shared.d.ts",
       "import": "./dist/shared.js"
+    },
+    "./snapshot": {
+      "types": "./dist/snapshot.d.ts",
+      "import": "./dist/snapshot.js"
+    },
+    "./snapshot/durable-object": {
+      "types": "./dist/snapshot/durable-object.d.ts",
+      "import": "./dist/snapshot/durable-object.js"
+    },
+    "./snapshot/memory": {
+      "types": "./dist/snapshot/memory.d.ts",
+      "import": "./dist/snapshot/memory.js"
     }
   },
   "files": [
