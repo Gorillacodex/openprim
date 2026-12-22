@@ -22,7 +22,7 @@ import {
   revokeServiceToken,
   revokeServiceTokensForUser,
 } from './service-token.js'
-import { authUsers, customAuthSchema, serviceTokens, userSessions, authUsersCreationSql, userSessionsCreationSql, authUsersStatusMigrationSql, serviceTokensCreationSql } from './schema.js'
+import { authUsers, customAuthSchema, serviceTokens, userSessions, authUsersCreationSql, userSessionsCreationSql, authUsersStatusMigrationSql, userSessionsIndexesSql, serviceTokensCreationSql } from './schema.js'
 import {
   ACCESS_TOKEN_TTL_SECS,
   REFRESH_TOKEN_TTL_SECS,
@@ -472,7 +472,8 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
           .set({ status: 'revoked' })
           .where(eq(tables.userSessions.userId, userId))
         await bumpSessionVersion(tx, tables.authUsers, userId)
-      })
+        // The session query has to see a sign-in that finished while the first update waited.
+      }, { isolationLevel: 'read committed' })
     },
 
     async verifyPassword(password: string, storedHash: string): Promise<boolean> {
@@ -569,6 +570,7 @@ export {
   authUsersCreationSql,
   userSessionsCreationSql,
   authUsersStatusMigrationSql,
+  userSessionsIndexesSql,
   serviceTokensCreationSql,
   hashPassword,
   verifyPassword,

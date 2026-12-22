@@ -76,13 +76,17 @@ async function setup(fault?: 'nonce' | 'audience' | 'issuer' | 'signature' | 'al
     scopes: ['openid', 'email', 'product:access'], transactions: store, fetch: transport,
     now: () => now,
   })
+  // The browser that started each login, by its state.
+  const bindings = new Map<string, string>()
   return {
+    finish: (callback: URL) => client.finishAuthorization(callback, bindings.get(callback.searchParams.get('state') ?? '')),
     client, pending, tokenCalls: () => tokenCalls,
     failTransport: (failure: typeof transportFailure) => { transportFailure = failure },
     advance: (seconds: number) => { now += seconds },
     callback: async () => {
       const result = await client.startAuthorization({ context: '/projects', prompt: 'create' })
       const authorization = new URL(result.authorizationUrl)
+      bindings.set(authorization.searchParams.get('state')!, result.browserBinding)
       expect(authorization.searchParams.get('code_challenge_method')).toBe('S256')
       expect(authorization.searchParams.get('code_challenge')).toMatch(/^[a-zA-Z0-9_-]{43}$/)
       expect(authorization.searchParams.get('prompt')).toBe('create')
@@ -95,26 +99,37 @@ describe('secaudit: maintained OIDC relying party', () => {
   it('verifies a signed ID token, PKCE and single-use state; keeps token material server-side', async () => {
     const fixture = await setup()
     const callback = await fixture.callback()
-    const result = await fixture.client.finishAuthorization(callback)
+    const result = await fixture.finish(callback)
     expect(result.identity).toEqual({ issuer, subject: 'stable-subject', email: 'member@example.test', emailVerified: true })
     expect(result.context).toBe('/projects')
     expect(result.tokens.accessToken).toBe('server-only-access')
     expect(result.tokens.tokenType).toBe('Bearer')
-    await expect(fixture.client.finishAuthorization(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
+    await expect(fixture.finish(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
     expect(fixture.tokenCalls()).toBe(1)
   })
 
   it.each(['nonce', 'audience', 'issuer', 'signature', 'algorithm', 'userinfo_subject'] as const)('rejects wrong %s without establishing identity', async fault => {
     const fixture = await setup(fault)
     const callback = await fixture.callback()
-    await expect(fixture.client.finishAuthorization(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'authorization' })
+    await expect(fixture.finish(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'authorization' })
+  })
+
+  it('rejects a login that another browser started, without using it up', async () => {
+    const fixture = await setup()
+    const callback = await fixture.callback()
+    const other = (await fixture.client.startAuthorization()).browserBinding
+    for (const binding of [undefined, '', other, callback.searchParams.get('state')!]) {
+      await expect(fixture.client.finishAuthorization(callback, binding)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
+    }
+    expect(fixture.tokenCalls()).toBe(0)
+    expect((await fixture.finish(callback)).identity.subject).toBe('stable-subject')
   })
 
   it('rejects expired state before sending the code or verifier', async () => {
     const fixture = await setup()
     const callback = await fixture.callback()
     fixture.advance(301)
-    await expect(fixture.client.finishAuthorization(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
+    await expect(fixture.finish(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
     expect(fixture.tokenCalls()).toBe(0)
   })
 
@@ -123,7 +138,7 @@ describe('secaudit: maintained OIDC relying party', () => {
     const callback = await fixture.callback()
     const foreign = new URL(callback)
     foreign.hostname = 'attacker.example'
-    await expect(fixture.client.finishAuthorization(foreign)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
+    await expect(fixture.finish(foreign)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
     expect(fixture.pending.size).toBe(1)
     expect(fixture.tokenCalls()).toBe(0)
   })
@@ -133,7 +148,7 @@ describe('secaudit: maintained OIDC relying party', () => {
     const callback = await fixture.callback()
     const state = callback.searchParams.get('state')!
     fixture.pending.set(state, { ...fixture.pending.get(state)!, clientId: 'other-client' })
-    await expect(fixture.client.finishAuthorization(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
+    await expect(fixture.finish(callback)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
     expect(fixture.tokenCalls()).toBe(0)
   })
 
@@ -150,7 +165,7 @@ describe('secaudit: maintained OIDC relying party', () => {
     const callback = await fixture.callback()
     const transaction = fixture.pending.get(callback.searchParams.get('state')!)!
     Reflect.set(transaction, field, value)
-    await expect(fixture.client.finishAuthorization(callback)).rejects.toMatchObject({
+    await expect(fixture.finish(callback)).rejects.toMatchObject({
       code: 'oidc_authentication_failed', operation: 'authorization',
     })
     expect(fixture.tokenCalls()).toBe(0)

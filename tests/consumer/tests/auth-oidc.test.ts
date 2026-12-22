@@ -30,12 +30,12 @@ describe('independent reporting service OIDC adoption', () => {
         throw new Error('Unexpected token exchange')
       },
     })
-    const { authorizationUrl } = await client.startAuthorization({ context: '/reports', prompt: 'create' })
+    const { authorizationUrl, browserBinding } = await client.startAuthorization({ context: '/reports', prompt: 'create' })
     const params = new URL(authorizationUrl).searchParams
     expect(params.get('code_challenge_method')).toBe('S256')
     expect(params.get('prompt')).toBe('create')
     expect(pending.size).toBe(1)
-    const error = await client.finishAuthorization('https://reports.example.test/callback?state=unknown&code=untrusted')
+    const error = await client.finishAuthorization('https://reports.example.test/callback?state=unknown&code=untrusted', browserBinding)
       .catch((value: unknown) => value)
     expect(isOidcAuthenticationError(error)).toBe(true)
     expect(exchanges).toBe(0)

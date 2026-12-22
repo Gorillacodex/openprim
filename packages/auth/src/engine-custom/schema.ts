@@ -1,4 +1,4 @@
-import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 /** Engine-owned identity row — `sessionVersion` drives `sv` revocation. */
 export const authUsers = pgTable('auth_users', {
@@ -35,6 +35,13 @@ export const userSessionsCreationSql = () =>
     status text NOT NULL DEFAULT 'active'
   )`
 
+/** Idempotent DDL for the lookups of every refresh and sign-out (neon-http: run them one by one). For new and existing tables. */
+export const userSessionsIndexesSql = (): readonly string[] => [
+  'CREATE INDEX IF NOT EXISTS user_sessions_refresh_token_hash_idx ON user_sessions (refresh_token_hash)',
+  'CREATE INDEX IF NOT EXISTS user_sessions_previous_refresh_token_hash_idx ON user_sessions (previous_refresh_token_hash)',
+  'CREATE INDEX IF NOT EXISTS user_sessions_user_id_idx ON user_sessions (user_id)',
+]
+
 /** Idempotent DDL for adopters migrating existing auth_users tables (neon-http: one statement). */
 export const authUsersStatusMigrationSql = () =>
   `ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'`
@@ -63,7 +70,11 @@ export const userSessions = pgTable('user_sessions', {
   lastRefreshedAt: timestamp('last_refreshed_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   status: text('status').notNull().default('active'),
-})
+}, (table) => [
+  index('user_sessions_refresh_token_hash_idx').on(table.refreshTokenHash),
+  index('user_sessions_previous_refresh_token_hash_idx').on(table.previousRefreshTokenHash),
+  index('user_sessions_user_id_idx').on(table.userId),
+])
 
 /** Opaque machine/agent credential (PAT shape) — independent of userSessions; not rotating. */
 export const serviceTokens = pgTable('service_tokens', {

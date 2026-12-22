@@ -20,6 +20,23 @@ revocation in one native binding batch. The batch rechecks the active session an
 version together with all session revocations. Password reset and account activation still require
 their documented PostgreSQL transaction.
 
+## Signing in through an identity provider
+
+`startAuthorization` of `createOidcClient` returns `authorizationUrl` and `browserBinding`. Set `browserBinding` as a cookie
+that is HttpOnly, Secure and SameSite=Lax and lasts five minutes. In the callback, pass the cookie to
+`finishAuthorization(callbackUrl, cookie)` and delete it. This refuses a callback that another browser started.
+
+## API keys
+
+`revokeApiKey(db, { id, owner })` ends one key, `revokeApiKeysForOwner(db, owner)` all of an account. The custom engine does
+not know which keys belong to a user, so call the second one next to `disableUser`, or pass `isOwnerActive` to
+`verifyApiKey`.
+
+## Indexes for sessions
+
+Run `userSessionsIndexesSql()` once on an existing PostgreSQL database, one statement at a time. On a large table, create the
+same indexes with `CREATE INDEX CONCURRENTLY` instead, which does not hold up sign-ins.
+
 ## Codes by email
 
 `createOtpEmail` from `@openprim/auth/otp-email` needs a store with four operations. `chargeAttempt` and `consume`

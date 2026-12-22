@@ -6,9 +6,9 @@ export class SizeLimitExceededError extends Error {
   }
 }
 
-/** Throws when `bytes` is strictly greater than `limit`. */
+/** Throws unless `bytes` is a size from 0 up to and including `limit`. */
 export function assertSizeLimit(bytes: number, limit: number): void {
-  if (bytes > limit) {
+  if (!(bytes >= 0 && bytes <= limit)) {
     throw new SizeLimitExceededError(bytes, limit)
   }
 }

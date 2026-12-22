@@ -1,8 +1,10 @@
 import { eq, sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { authorize, exchangeToken, getClient, registerClient } from './index.js'
+import {
+  authorize, exchangeToken, getClient, InvalidOAuthRedirectUrisError, OAuthRedirectUriMismatchError, registerClient,
+} from './index.js'
 import { deriveCodeChallengeS256 } from './pkce.js'
-import { oauthCodes } from './schema.js'
+import { oauthClients, oauthCodes } from './schema.js'
 import type { ExchangeTokenInput } from './types.js'
 import {
   createLegacyTestDb,
@@ -40,6 +42,28 @@ describe('auth/oauth-provider', () => {
       scopes: ['plugin.read', 'plugin.write'],
       confidential: false,
     })
+  })
+
+  it('takes redirect addresses only for https, this machine and app schemes', async () => {
+    const db = await createTestDb()
+    const register = (redirectUri: string) => registerClient(db, { name: 'App', redirectUris: [redirectUri], scopes: ['plugin.read'], confidential: false })
+    for (const good of ['https://a.example/cb?x=1', 'http://127.0.0.1:5000/cb', 'http://[::1]/cb', 'http://localhost:3000/cb', 'com.example.app:/cb']) {
+      await expect(register(good)).resolves.toMatchObject({ clientId: expect.any(String) })
+    }
+    for (const bad of ['javascript:alert(1)//', 'java\nscript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'http://evil.example/cb',
+      'https://a.example/cb#f', 'https://a.example/cb\r\nX: 1', 'https://user:pw@a.example/cb', ' https://a.example/cb', '/cb']) {
+      await expect(register(bad), bad).rejects.toBeInstanceOf(InvalidOAuthRedirectUrisError)
+    }
+  })
+
+  it('issues no code for an unsafe address that was registered before', async () => {
+    const db = await createTestDb()
+    const redirectUri = 'javascript:alert(1)//'
+    const client = await registerTestClient(db)
+    await db.update(oauthClients).set({ redirectUris: JSON.stringify([redirectUri]) }).where(eq(oauthClients.id, client.clientId))
+    await expect(authorize(db, {
+      clientId: client.clientId, redirectUri, codeChallenge: await deriveCodeChallengeS256('pkce-verifier-unsafe'), codeChallengeMethod: 'S256', scope: 'plugin.read',
+    }, authorizationPrincipal)).rejects.toBeInstanceOf(OAuthRedirectUriMismatchError)
   })
 
   it('authorizes a client and persists a code bound to the PKCE challenge', async () => {

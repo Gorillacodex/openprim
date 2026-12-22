@@ -38,15 +38,21 @@ function parseJpegDimensions(header: Uint8Array): ImageDimensions | null {
   if (header[0] !== 0xff || header[1] !== 0xd8 || header[2] !== 0xff) return null
   let offset = 2
   while (offset + 9 < header.length) {
-    if (header[offset] !== 0xff) {
+    // Anything but a marker here means that the parser and an image decoder would read the file differently.
+    if (header[offset] !== 0xff) return null
+    const marker = header[offset + 1] ?? 0
+    if (marker === 0xff) {
+      // A fill byte in front of the marker.
       offset++
       continue
     }
-    const marker = header[offset + 1] ?? 0
-    if (marker === 0xd8 || marker === 0xd9) {
+    // Markers without a length: TEM, RST0-7 and SOI.
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
       offset += 2
       continue
     }
+    // The image data starts or ends before any size was given.
+    if (marker === 0xda || marker === 0xd9) return null
     const isSof =
       (marker >= 0xc0 && marker <= 0xc3) ||
       (marker >= 0xc5 && marker <= 0xc7) ||

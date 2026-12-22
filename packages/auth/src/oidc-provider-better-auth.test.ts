@@ -77,9 +77,9 @@ async function setup(reuseInterval = 0, operatorEnabled = false) {
   }
   const existingSessions = await db.select({ id: baSession.id }).from(baSession).orderBy(baSession.id)
   async function login(client: Awaited<ReturnType<typeof register>>['client']) {
-    const { authorizationUrl } = await client.startAuthorization()
+    const { authorizationUrl, browserBinding } = await client.startAuthorization()
     const response = await runtime.handler(new Request(authorizationUrl, { headers }))
-    return client.finishAuthorization(response.headers.get('location')!)
+    return client.finishAuthorization(response.headers.get('location')!, browserBinding)
   }
   const post = (path: string, body: unknown) => runtime.handler(new Request(issuer + path, {
     method: 'POST', headers: { origin: 'https://identity.example', 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -117,12 +117,12 @@ describe('maintained Better Auth OIDC composition', () => {
   it('composes real code/PKCE and distinguishes browser logout from explicit offline grant revocation', async () => {
     const fixture = await setup()
     const { client } = await fixture.register()
-    const { authorizationUrl } = await client.startAuthorization()
+    const { authorizationUrl, browserBinding } = await client.startAuthorization()
     const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
     expect(response.status).toBe(302)
     const location = response.headers.get('location')
     expect(location).toBeTruthy()
-    const result = await client.finishAuthorization(location!)
+    const result = await client.finishAuthorization(location!, browserBinding)
     expect(result.identity).toMatchObject({ issuer, subject: fixture.userId, emailVerified: true })
     expect(await client.introspect(result.tokens.accessToken)).toMatchObject({ active: true, sub: fixture.userId })
     await fixture.runtime.engine.signOut(fixture.session.principal.sessionId)
@@ -147,9 +147,9 @@ describe('maintained Better Auth OIDC composition', () => {
   it('rejects a rotated refresh token replay when the maintained reuse window is disabled', async () => {
     const fixture = await setup()
     const { client } = await fixture.register()
-    const { authorizationUrl } = await client.startAuthorization()
+    const { authorizationUrl, browserBinding } = await client.startAuthorization()
     const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
-    const login = await client.finishAuthorization(response.headers.get('location')!)
+    const login = await client.finishAuthorization(response.headers.get('location')!, browserBinding)
     const rotated = await client.refresh(login.tokens.refreshToken!)
     expect(rotated.refreshToken).not.toBe(login.tokens.refreshToken)
     await expect(client.refresh(login.tokens.refreshToken!)).rejects.toMatchObject({ code: 'oidc_authentication_failed', operation: 'refresh' })
@@ -158,9 +158,9 @@ describe('maintained Better Auth OIDC composition', () => {
   it('uses the maintained bounded response replay for a lost refresh response', async () => {
     const fixture = await setup(30)
     const { client } = await fixture.register()
-    const { authorizationUrl } = await client.startAuthorization()
+    const { authorizationUrl, browserBinding } = await client.startAuthorization()
     const response = await fixture.runtime.handler(new Request(authorizationUrl, { headers: fixture.headers }))
-    const login = await client.finishAuthorization(response.headers.get('location')!)
+    const login = await client.finishAuthorization(response.headers.get('location')!, browserBinding)
     const rotated = await client.refresh(login.tokens.refreshToken!)
     const retried = await client.refresh(login.tokens.refreshToken!)
     expect(retried.accessToken).toBe(rotated.accessToken)

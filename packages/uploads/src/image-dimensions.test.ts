@@ -27,6 +27,23 @@ describe('@openprim/uploads/image-dimensions', () => {
     expect(parseImageDimensions(JPEG_4X5)).toEqual({ width: 4, height: 5 })
   })
 
+  it('is not misled about the size of a JPEG by a second header hidden in a comment', () => {
+    const sof = (size: number) => [0xff, 0xc0, 0x00, 0x11, 0x08, size >> 8, size & 0xff, size >> 8, size & 0xff, 0x03]
+    const comment = (length: number, at: number) => {
+      const segment = new Array<number>(length + 2).fill(0)
+      segment.splice(0, 4, 0xff, 0xfe, length >> 8, length & 0xff)
+      segment.splice(at, 10, ...sof(1))
+      return segment
+    }
+    const tail = [...sof(6000), ...new Array<number>(20).fill(0)]
+    // A fill byte turns the comment's own marker into a length of 0xFFFE for a parser that does not skip it.
+    const filled = new Uint8Array([0xff, 0xd8, 0xff, ...comment(65_400, 65_280), ...tail])
+    // TEM has no length; read as one it is 0x0100 here.
+    const temporary = new Uint8Array([0xff, 0xd8, 0xff, 0x01, ...comment(400, 256), ...tail])
+    for (const file of [filled, temporary]) expect(parseImageDimensions(file)).toEqual({ width: 6000, height: 6000 })
+    expect(parseImageDimensions(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, ...sof(1), ...tail]))).toBeNull()
+  })
+
   it('parses WebP VP8X dimensions', () => {
     expect(parseImageDimensions(WEBP_VP8X_6X7)).toEqual({ width: 6, height: 7 })
   })

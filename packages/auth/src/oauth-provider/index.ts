@@ -45,20 +45,22 @@ function normalizeName(name: string): string {
   return name.trim()
 }
 
-function isAbsoluteUrl(value: string): boolean {
-  try {
-    new URL(value)
-    return true
-  } catch {
-    return false
-  }
+const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost'])
+
+/** https anywhere, http on this machine, and an app's own scheme in reverse-domain form such as `com.example.app:/callback`. */
+function isSafeRedirectUri(value: unknown): value is string {
+  // new URL() drops tabs and line breaks, so they have to be refused in the text itself.
+  if (typeof value !== 'string' || !/^[\x21-\x7e]+$/.test(value) || value.includes('#') || !URL.canParse(value)) return false
+  const url = new URL(value)
+  if (url.username || url.password) return false
+  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname)) || url.protocol.includes('.')
 }
 
 function normalizeRedirectUris(redirectUris: string[]): string[] {
   if (
     !Array.isArray(redirectUris) ||
     redirectUris.length === 0 ||
-    redirectUris.some((redirectUri) => typeof redirectUri !== 'string' || !isAbsoluteUrl(redirectUri))
+    !redirectUris.every(isSafeRedirectUri)
   ) {
     throw new InvalidOAuthRedirectUrisError()
   }
@@ -262,7 +264,8 @@ export async function authorize<S extends Record<string, unknown>>(
   if (!client) {
     throw new OAuthClientNotFoundError(input.clientId)
   }
-  if (!client.redirectUris.includes(input.redirectUri)) {
+  // Clients registered before the check may still have an unsafe address.
+  if (!client.redirectUris.includes(input.redirectUri) || !isSafeRedirectUri(input.redirectUri)) {
     throw new OAuthRedirectUriMismatchError(input.redirectUri)
   }
 

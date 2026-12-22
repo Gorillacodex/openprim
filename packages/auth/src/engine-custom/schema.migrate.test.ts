@@ -6,6 +6,7 @@ import {
   userSessionsCreationSql,
   serviceTokensCreationSql,
   authUsersStatusMigrationSql,
+  userSessionsIndexesSql,
   customAuthSchema,
 } from './schema.js'
 
@@ -36,6 +37,18 @@ describe('authUsersCreationSql', () => {
       .from(customAuthSchema.authUsers)
       .limit(1)
     expect(row?.id).toBe('u1')
+  })
+})
+
+describe('userSessionsIndexesSql', () => {
+  it('indexes the columns a refresh looks up, also on an existing table', async () => {
+    const db = createPgliteClient({ schema: customAuthSchema })
+    for (const ddl of [authUsersCreationSql(), userSessionsCreationSql(), ...userSessionsIndexesSql(), ...userSessionsIndexesSql()]) {
+      await db.execute(ddl)
+    }
+    const { rows } = await db.execute(sql`SELECT indexdef FROM pg_indexes WHERE tablename = 'user_sessions' AND indexname LIKE '%_idx' ORDER BY 1`)
+    expect(rows.map((row) => /\((\w+)\)$/.exec(String(row.indexdef))?.[1]).sort())
+      .toEqual(['previous_refresh_token_hash', 'refresh_token_hash', 'user_id'])
   })
 })
 

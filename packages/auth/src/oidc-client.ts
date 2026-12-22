@@ -68,8 +68,16 @@ export interface OidcClient {
   startAuthorization(input?: {
     prompt?: 'login' | 'create' | 'select_account'
     context?: string
-  }): Promise<{ authorizationUrl: string }>
-  finishAuthorization(callbackUrl: string | URL): Promise<{
+  }): Promise<{
+    authorizationUrl: string
+    /** Set it as a short-lived HttpOnly, Secure, SameSite=Lax cookie in the response that starts the login. */
+    browserBinding: string
+  }>
+  /**
+   * `browserBinding` is the value of that cookie, never one taken from the callback URL. It proves that the browser
+   * which returns is the one that started; otherwise anybody could log a visitor in to an account of their own.
+   */
+  finishAuthorization(callbackUrl: string | URL, browserBinding: string | undefined): Promise<{
     identity: OidcIdentity
     tokens: OidcTokenSet
     context?: string
@@ -84,7 +92,10 @@ export interface OidcClient {
 export type OidcNativeClientConfig = Omit<OidcClientConfig, 'clientSecret'> & { clientSecret?: never }
 
 /** Native hosts own browser launch, the loopback listener and protected token custody. */
-export type OidcNativeClient = Pick<OidcClient, 'startAuthorization' | 'finishAuthorization' | 'refresh' | 'revoke'>
+export type OidcNativeClient = Pick<OidcClient, 'refresh' | 'revoke'> & {
+  startAuthorization(...input: Parameters<OidcClient['startAuthorization']>): Promise<{ authorizationUrl: string }>
+  finishAuthorization(callbackUrl: string | URL): ReturnType<OidcClient['finishAuthorization']>
+}
 
 export type OidcOperation = 'discovery' | 'authorization' | 'refresh' | 'service' | 'introspection' | 'revocation'
 
@@ -227,11 +238,13 @@ async function assembleOidcClient(config: OidcClientConfig | OidcNativeClientCon
       return operation('authorization', async () => {
         if (input.context !== undefined && input.context.length > 1024) throw new TypeError('OIDC context is too long')
         const createdAt = now()
+        const browserBinding = oidc.randomPKCECodeVerifier()
         const transaction: OidcAuthorizationTransaction = {
           issuer: config.issuer,
           clientId: config.clientId,
           redirectUri: config.redirectUri,
-          state: oidc.randomState(),
+          // The state is public, so it carries only the hash of what the browser keeps.
+          state: await oidc.calculatePKCECodeChallenge(browserBinding),
           nonce: oidc.randomNonce(),
           codeVerifier: oidc.randomPKCECodeVerifier(),
           createdAt,
@@ -250,17 +263,20 @@ async function assembleOidcClient(config: OidcClientConfig | OidcNativeClientCon
           ...(input.prompt ? { prompt: input.prompt } : {}),
         })
         await config.transactions.put(transaction)
-        return { authorizationUrl: authorizationUrl.href }
+        return { authorizationUrl: authorizationUrl.href, browserBinding }
       })
     },
 
-    async finishAuthorization(callbackUrl) {
+    async finishAuthorization(callbackUrl, browserBinding) {
       return operation('authorization', async () => {
         const callback = parseCallback(String(callbackUrl))
         if (callback.origin !== redirect.origin || callback.pathname !== redirect.pathname
           || callback.searchParams.getAll('state').length !== 1) throw new OidcAuthenticationError()
         const state = callback.searchParams.get('state')
         if (!state || state.length > 256) throw new OidcAuthenticationError()
+        // A native app keeps its transactions to itself, so only its own logins can be found.
+        if (!native && (typeof browserBinding !== 'string' || browserBinding.length > 256
+          || await oidc.calculatePKCECodeChallenge(browserBinding) !== state)) throw new OidcAuthenticationError()
         const transaction = await config.transactions.consume(state)
         const current = now()
         if (!transaction || transaction.state !== state || transaction.issuer !== config.issuer
@@ -342,8 +358,8 @@ export async function createOidcClient(config: OidcClientConfig): Promise<OidcCl
 export async function createNativeOidcClient(config: OidcNativeClientConfig): Promise<OidcNativeClient> {
   const client = await operation('discovery', () => assembleOidcClient(config, true))
   return {
-    startAuthorization: client.startAuthorization,
-    finishAuthorization: client.finishAuthorization,
+    startAuthorization: async input => ({ authorizationUrl: (await client.startAuthorization(input)).authorizationUrl }),
+    finishAuthorization: callbackUrl => client.finishAuthorization(callbackUrl, undefined),
     refresh: client.refresh,
     revoke: client.revoke,
   }
