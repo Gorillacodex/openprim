@@ -275,7 +275,7 @@ async function assembleOidcClient(config: OidcClientConfig | OidcNativeClientCon
         const state = callback.searchParams.get('state')
         if (!state || state.length > 256) throw new OidcAuthenticationError()
         // A native app keeps its transactions to itself, so only its own logins can be found.
-        if (!native && (typeof browserBinding !== 'string' || browserBinding.length > 256
+        if (!native && (!browserBinding || typeof browserBinding !== 'string' || browserBinding.length > 256
           || await oidc.calculatePKCECodeChallenge(browserBinding) !== state)) throw new OidcAuthenticationError()
         const transaction = await config.transactions.consume(state)
         const current = now()
