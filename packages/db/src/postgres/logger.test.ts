@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { integer, pgTable } from 'drizzle-orm/pg-core'
+import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import type { Pool } from 'pg'
 import { afterEach, expect, it, vi } from 'vitest'
 import { countQueries, createQueryCounter } from '../testing.js'
@@ -59,6 +59,22 @@ it('reports only the statements inside a postgres-js transaction', async () => {
     await tx.transaction(async (inner) => { await inner.execute(sql`select 1`) })
   }))
   expect(counted.statements).toEqual(['select 1'])
+})
+
+it('logs the values a Neon HTTP batch sends, also those of a default function', async () => {
+  const sent: unknown[] = []
+  vi.stubGlobal('fetch', async (_url: unknown, init: { body: string }) => {
+    sent.push(...(JSON.parse(init.body) as { queries: { params: unknown[] }[] }).queries.map((query) => query.params))
+    return new Response(JSON.stringify({ results: [{ fields: [], rows: [], rowCount: 1, command: 'INSERT' }] }))
+  })
+  let made = 0
+  const generated = pgTable('generated', { id: text('id').$defaultFn(() => `id-${++made}`), name: text('name') })
+  const logger = { logQuery: vi.fn() }
+  const db = createNeonHttpClient({ connectionString, logger })
+  await db.batch([db.insert(generated).values({ name: 'a' })])
+  expect(sent).toEqual([['id-1', 'a']])
+  expect(logger.logQuery.mock.calls.map(([, params]) => params)).toEqual(sent)
+  expect(made).toBe(1)
 })
 
 it('reports a Neon HTTP query, and a batch as one query', async () => {

@@ -28,9 +28,11 @@ export function createNeonHttpClient<S extends Schema>(opts: {
   if (logger !== undefined) {
     const batch = db.batch.bind(db)
     db.batch = async (items) => {
-      // The same two calls Drizzle's own batch makes to read each statement.
-      logBatch(logger, items.map((item) => (item as unknown as PreparableItem)._prepare().getQuery()))
-      return batch(items)
+      // Drizzle's batch reads each statement by the same two calls. It gets the statements prepared here, because preparing
+      // again would run default functions again and send other values than the logger saw.
+      const prepared = items.map((item) => (item as unknown as PreparableItem)._prepare())
+      logBatch(logger, prepared.map((query) => query.getQuery()))
+      return batch(prepared.map((query) => ({ _prepare: () => query })) as unknown as typeof items)
     }
   }
   return db
