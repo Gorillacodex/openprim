@@ -116,8 +116,9 @@ describe('secaudit: maintained OIDC relying party', () => {
 
   it('rejects a login that another browser started, without using it up', async () => {
     const fixture = await setup()
-    const callback = await fixture.callback()
+    // Started first, because the test issuer knows only the latest login.
     const other = (await fixture.client.startAuthorization()).browserBinding
+    const callback = await fixture.callback()
     for (const binding of [undefined, '', other, callback.searchParams.get('state')!]) {
       await expect(fixture.client.finishAuthorization(callback, binding)).rejects.toMatchObject({ code: 'oidc_authentication_failed' })
     }
