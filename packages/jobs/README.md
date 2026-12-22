@@ -103,6 +103,112 @@ once it is false, and only one alarm is stored: `nudge(at)` does nothing while a
 A runner that overrides `runNext()` or `nextDueAt()` gets no back-off: the default re-arm stays at
 1.5 s for it, and `nudge()` without an argument leaves a pending alarm where it is.
 
+## Waking only when there is work
+
+`@openprim/jobs/wake` decides when a runner or an alarm wakes next. It holds pure functions with no
+timers, storage or imports, so any alarm can use it. Times are epoch milliseconds or a `Date`.
+
+`nextWakeAt({ now, periodMs, sources, maxIdleMs })` takes one report per source of work and returns
+epoch milliseconds, or null when no wake is needed:
+
+| Report | Meaning | Wake |
+| --- | --- | --- |
+| `{ state: 'active' }` | Has work due now, or did work in this pass | After `periodMs` |
+| `undefined` | The source cannot say, for example because its read failed | After `periodMs` |
+| `{ state: 'scheduled', dueAt }` | The first pending item is due at `dueAt` | The earliest `dueAt`, never before `now` |
+| `{ state: 'empty' }` | Holds nothing | None |
+
+The earliest of these times wins, so a busy or unreadable source never delays an item that another source
+has due sooner. An empty `sources` list is not proof of idleness, so it also wakes after `periodMs`. When
+every source is empty the result is null. Pass `maxIdleMs` for a safety wake in that case only.
+
+Return the result from `JobRunnerDO.nextDueAt()`. An idle runner then sets no alarm, and a job due in an
+hour causes one wake.
+
+```ts
+import { JobRunnerDO } from '@openprim/jobs/do-runner'
+import { nextRetryWakeAt, runRetryJob } from '@openprim/jobs/retry'
+import { nextWakeAt, type WakeReport } from '@openprim/jobs/wake'
+
+class OrderAlarm extends JobRunnerDO<Env> {
+  protected async pullNext() { return null }
+  protected async hasBacklog() { return false }
+
+  protected override async runNext() {
+    await runRetryJob(db, { workerId, leaseSeconds: 60 }, handleJob)
+    await sendDueReminders()
+  }
+
+  protected override async nextDueAt() {
+    const sources = await Promise.all([
+      report(() => nextRetryWakeAt(db)),
+      report(() => nextReminderAt()),
+    ])
+    return nextWakeAt({ now: Date.now(), periodMs: 2_000, sources })
+  }
+}
+
+async function report(nextDue: () => Promise<Date | null>): Promise<WakeReport | undefined> {
+  try {
+    const dueAt = await nextDue()
+    if (dueAt === null) return { state: 'empty' }
+    return dueAt.getTime() <= Date.now() ? { state: 'active' } : { state: 'scheduled', dueAt }
+  } catch (error) {
+    console.error('could not read the next due time', error)
+    return undefined
+  }
+}
+```
+
+Catch a failed read as `report` does. `nextDueAt()` runs after every pass, and an error there skips the
+re-arm. A `dueAt` in the past wakes at once, so report work that the next pass may not finish as
+`active`, or it can wake again and again without a pause. New work still needs a `nudge`.
+
+### Blocked work
+
+`heldRetryDelayMs({ heldSince, now, baseMs, maxMs, deadlineAt })` says how long to wait before looking
+again at work that cannot proceed yet, such as a delivery to an endpoint that is paused. It waits as long
+as the work has been blocked so far, between `baseMs` and `maxMs`, so the waits double without a
+stored counter. It never waits past `deadlineAt`, and returns 0 once that has passed.
+
+```ts
+const delay = heldRetryDelayMs({
+  heldSince: delivery.blockedAt,
+  now,
+  baseMs: 60_000,
+  maxMs: 6 * 3_600_000,
+  deadlineAt: delivery.expiresAt,
+})
+if (delay === 0) await expireDelivery(delivery.id)
+else await setNextCheck(delivery.id, now + delay)
+```
+
+Call it once per check, store `now + delay` and report that time as `dueAt`. Computing it afresh on
+unrelated wakes would move the check further away each time.
+
+### One alarm for several kinds of work
+
+`retryGate(stored, now)` says whether a stored retry `{ attempts, eligibleAt }` may run in this wake. Until
+`eligibleAt` it answers `{ due: false, attempts, eligibleAt }`: leave the stored value alone and report
+`eligibleAt` as `dueAt`. A wake for other work then neither runs the retry early nor lengthens its wait.
+With nothing stored it answers `{ due: true, attempts: 0 }`.
+
+```ts
+const gate = retryGate(await storage.get<StoredRetry>('export-retry'), now)
+if (gate.due) {
+  if (await exportOrders()) await storage.delete('export-retry')
+  else await storage.put('export-retry', {
+    attempts: gate.attempts + 1,
+    eligibleAt: now + Math.min(3_600_000, 60_000 * 2 ** gate.attempts),
+  })
+}
+```
+
+Every returned time is a whole number that `setAlarm` accepts: at least 1 and at most the start of 2189,
+the last year Workers support. A missing or non-finite value, an interval that is not positive, a
+`maxMs` below `baseMs` or an unknown report throws `JobWakeError` with code `JOB_WAKE_INVALID_INPUT` and
+the `field` at fault. `isJobWakeError` recognizes it by its shape.
+
 ## Optional database leases
 
 `@openprim/jobs/db-poll/leases` composes the existing native database poller with
