@@ -180,6 +180,23 @@ describe('store — full Gate-3 behavioral contract', () => {
   })
 
   // ── guest-email redaction ─────────────────────────────────────────────
+  it('refuses a comment in another user\'s name', async () => {
+    const asU1 = { target, author: { kind: 'user' as const, userId: 'u1' }, body: 'hi' }
+    await expect(post(db, asU1, stranger, sanitize)).rejects.toThrow(CommentAuthzError)
+    await expect(post(db, asU1, null, sanitize)).rejects.toThrow(CommentAuthzError)
+    await expect(post(db, asU1, moderator, sanitize)).resolves.toMatchObject({ target })
+  })
+
+  it('refuses a guest link that runs code, and hides one stored earlier', async () => {
+    const guest = (url: string) => ({ target, author: { kind: 'guest' as const, name: 'Bob', url }, body: 'hey' })
+    for (const url of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,x']) {
+      await expect(post(db, guest(url), null, sanitize)).rejects.toMatchObject({ field: 'author.url' })
+    }
+    const ref = await post(db, guest('https://bob.example'), null, sanitize)
+    await client.query("UPDATE comments SET author_url = 'javascript:alert(1)' WHERE id = $1", [ref.id])
+    expect((await getById(db, ref.id))!.author).toEqual({ kind: 'guest', name: 'Bob' })
+  })
+
   it('guest email redacted from public read; url retained', async () => {
     const ref = await post(
       db,

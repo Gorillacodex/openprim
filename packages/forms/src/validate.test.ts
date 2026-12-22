@@ -34,6 +34,15 @@ describe('validateSubmission', () => {
     }
   })
 
+  it('accepts only web addresses in a url field', () => {
+    const site: FormDef = { id: 's', fields: [{ name: 'site', type: 'url', label: 'Site' }] }
+    expect(validateSubmission(site, { site: 'https://example.com/a?b=1' }).ok).toBe(true)
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'not a url']) {
+      const r = validateSubmission(site, { site: url })
+      expect(r.ok ? [] : r.error.map((e) => [e.field, e.code])).toEqual([['site', 'type']])
+    }
+  })
+
   it('errors on a missing required field', () => {
     const r = validateSubmission(form, { name: 'Jo' })
     expect(r.ok).toBe(false)

@@ -13,6 +13,15 @@ const TEL_RE = /^[+()\-\s\d]{3,}$/
 const DEFAULT_MAX_TEXT = 100_000
 
 /** FormData→Record for the anti-spam honeypot check. Multi-value keys collapse to arrays. */
+function isWebUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export function toRecord(raw: Record<string, unknown> | FormData): Record<string, unknown> {
   if (typeof FormData !== 'undefined' && raw instanceof FormData) {
     const out: Record<string, unknown> = {}
@@ -97,11 +106,8 @@ function coerceField(f: FieldDef, value: unknown): Coerced {
     case 'url': {
       const s = String(value).trim()
       if (s.length > DEFAULT_MAX_TEXT) return { error: 'max', message: `${f.name} is too long` }
-      try {
-        new URL(s)
-      } catch {
-        return { error: 'type', message: `${f.name} must be a valid URL` }
-      }
+      // Staff open submitted links, so only web addresses are accepted.
+      if (!isWebUrl(s)) return { error: 'type', message: `${f.name} must be a valid URL` }
       return checkPattern(f, s) ?? { value: s }
     }
     case 'tel': {

@@ -76,18 +76,26 @@ export class PaypalClient {
       capture.amount?.currency_code ?? capture.amount?.currency ?? undefined
     if (!currency) throw new PaypalPayloadError('PayPal capture refund requires a currency')
 
-    return this.requestJson<PaypalRefund>(
+    const refund = await this.requestJson<PaypalRefund>(
       `/v2/payments/captures/${captureId}/refund`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'PayPal-Request-Id': req.refundKey,
+          // PayPal leaves the amount out of its default answer.
+          Prefer: 'return=representation',
         },
         body: JSON.stringify({ amount: { currency_code: currency, value: (req.amount / 100).toFixed(2) } }),
       },
       [200, 201, 202],
     )
+    // The money has moved by now, so read the missing amount instead of reporting a failure.
+    return refund.status === 'COMPLETED' && refund.id && !refund.amount ? this.getRefund(refund.id) : refund
+  }
+
+  async getRefund(id: string): Promise<PaypalRefund> {
+    return this.requestJson<PaypalRefund>(`/v2/payments/refunds/${encodeURIComponent(id)}`, { method: 'GET' })
   }
 
   /** Subscription webhook sale IDs use PayPal's v1 sale refund resource. */

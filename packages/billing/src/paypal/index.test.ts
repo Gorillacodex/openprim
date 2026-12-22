@@ -234,6 +234,28 @@ describe('billing/paypal', () => {
     })
   })
 
+  it('confirms a completed refund when PayPal answers without the amount', async () => {
+    let asked: Headers | undefined
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
+      if (url.endsWith('/v2/payments/captures/CAPTURE-1')) {
+        return jsonResponse(200, { id: 'CAPTURE-1', amount: { currency_code: 'USD', value: '12.00' } })
+      }
+      if (url.endsWith('/refund') && init?.method === 'POST') {
+        asked = new Headers(init.headers)
+        return jsonResponse(201, { id: 'RFND-1', status: 'COMPLETED' })
+      }
+      if (url.endsWith('/v2/payments/refunds/RFND-1')) {
+        return jsonResponse(200, { id: 'RFND-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '12.00' } })
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as unknown as typeof fetch
+    await expect(createProvider(fetchMock).refund({ refundKey: 'k', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 }))
+      .resolves.toMatchObject({ kind: 'refunded', providerRef: 'RFND-1', amount: 1200, currency: 'USD' })
+    expect(asked?.get('Prefer')).toBe('return=representation')
+  })
+
   it('replays the exact durable refund request with the same PayPal request id', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)

@@ -25,6 +25,10 @@ function assertExactKey(key: string): void {
   if (!key || key.includes('*') || key.includes('?') || key.endsWith('/')) {
     throw new InvalidPresignKeyError(key)
   }
+  // A URL drops these segments, so the signed address would point at another object or bucket.
+  if (key.split('/').some((segment) => segment === '.' || segment === '..')) {
+    throw new InvalidPresignKeyError(key)
+  }
 }
 
 function joinEndpoint(endpoint: string, key: string): string {

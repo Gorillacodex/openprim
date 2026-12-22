@@ -319,7 +319,8 @@ export const stripe: ProviderFactory = (creds: unknown): PaymentProvider => {
 
       let event: Stripe.Event
       try {
-        event = client.webhooks.constructEvent(raw, sig, webhookSecret)
+        // The synchronous variant cannot run on Workers, where Web Crypto is asynchronous.
+        event = await client.webhooks.constructEventAsync(raw, sig, webhookSecret)
       } catch (err) {
         throw new WebhookVerificationError(
           err instanceof Error ? err.message : 'webhook verification failed',

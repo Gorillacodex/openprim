@@ -149,6 +149,16 @@ describe('verifyInternalSecret', () => {
     expect(verifyInternalSecret(wrong, expected)).toBe(false)
   })
 
+  it('never accepts an empty configured secret', () => {
+    expect(verifyInternalSecret('', '')).toBe(false)
+    expect(verifyInternalSecret('anything', '')).toBe(false)
+    expect(verifyInternalSecret('', expected)).toBe(false)
+  })
+
+  it('rejects text of equal length but different byte length without throwing', () => {
+    expect(verifyInternalSecret('é' + expected.slice(1), expected)).toBe(false)
+  })
+
   it('rejects a short secret via length-guard before compare', () => {
     expect(verifyInternalSecret('short', expected)).toBe(false)
     expect(verifyInternalSecret(null, expected)).toBe(false)

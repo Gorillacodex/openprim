@@ -296,6 +296,26 @@ export type WebPushChannelOpts = {
   fetch?: typeof fetch
 }
 
+const LOCAL_NAMES = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|corp|arpa)$/
+
+/**
+ * The browser supplies the endpoint, so it may name any address. Push services are public HTTPS hosts on the default port.
+ * A public name that resolves to a private address still fails, because the certificate check needs a valid one for that name.
+ */
+function pushEndpoint(value: unknown): URL | null {
+  let url: URL
+  try {
+    url = new URL(String(value))
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/\.$/, '')
+  const literalAddress = host.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(host)
+  if (url.protocol !== 'https:' || url.port !== '' || url.username !== '' || url.password !== '') return null
+  if (literalAddress || !host.includes('.') || LOCAL_NAMES.test(host)) return null
+  return url
+}
+
 export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
   const http = opts.fetch ?? fetch
   const ttl = opts.ttl ?? 2419200
@@ -304,6 +324,13 @@ export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
     channel: 'webpush',
     async send(rendered: RenderedMessage, recipient): Promise<ChannelResult> {
       const sub = recipient as WebPushSubscription
+      const endpoint = pushEndpoint(sub?.endpoint)
+      if (endpoint === null) {
+        return {
+          ok: false,
+          error: { message: 'push endpoint is not a public HTTPS address', code: 'invalid_endpoint', retryable: false },
+        }
+      }
       try {
         const encrypted = await encryptWebPushPayload({
           payload: rendered.body,
@@ -311,13 +338,15 @@ export function createWebPushChannel(opts: WebPushChannelOpts): ChannelAdapter {
           clientAuth: sub.keys.auth,
         })
 
-        const aud = new URL(sub.endpoint).origin
+        const aud = endpoint.origin
         const exp = Math.floor(Date.now() / 1000) + 12 * 60 * 60
         const jwt = await createVapidJwt(opts.vapid, aud, exp)
         const vapidPublic = opts.vapid.publicKey.replace(/\s+/g, '')
 
-        const res = await http(sub.endpoint, {
+        const res = await http(endpoint.href, {
           method: 'POST',
+          // A redirect could lead back to a private address.
+          redirect: 'manual',
           headers: {
             Authorization: `vapid t=${jwt}, k=${vapidPublic}`,
             'Content-Encoding': 'aes128gcm',

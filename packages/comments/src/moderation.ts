@@ -1,4 +1,5 @@
 import type { Querier } from '@openprim/db'
+import { assertCanPostAs } from './authz.js'
 import { CommentModerationError, CommentNotFoundError } from './errors.js'
 import { normalizeCommentInput } from './model.js'
 import { CLASSIFY_TIMEOUT_MS, runModeration, type CommentModerationControl } from './moderation-control.js'
@@ -48,6 +49,7 @@ export async function postModerated(
 ): Promise<Comment> {
   assertSanitize(sanitize, 'postModerated')
   const normalized = normalizeCommentInput(input)
+  assertCanPostAs(actor, normalized.author)
   let status: ModeratableStatus
   try { status = await classify(moderator, normalized) }
   catch {

@@ -75,16 +75,17 @@ export function makeQueueConsumer<E extends RealtimeEvent>(
   }
 }
 
-/** Constant-time internal-secret check. Length-guard before timingSafeEqual. */
+/** Constant-time internal-secret check. A missing or empty configured secret never matches. */
 export function verifyInternalSecret(provided: string | null, expected: string): boolean {
-  if (provided == null || provided.length !== expected.length) return false
+  if (!provided || !expected) return false
+  const given = utf8.encode(provided)
+  const wanted = utf8.encode(expected)
+  // timingSafeEqual throws when the byte lengths differ.
+  if (given.byteLength !== wanted.byteLength) return false
   type CfSubtle = SubtleCrypto & {
     timingSafeEqual(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean
   }
-  return (crypto.subtle as CfSubtle).timingSafeEqual(
-    utf8.encode(provided),
-    utf8.encode(expected),
-  )
+  return (crypto.subtle as CfSubtle).timingSafeEqual(given, wanted)
 }
 
 /** Participants minus those currently connected (mechanism-agnostic). */

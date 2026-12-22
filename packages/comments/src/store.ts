@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import type { Querier } from '@openprim/db'
-import { assertCanModerate, assertCanModify } from './authz.js'
+import { assertCanModerate, assertCanModify, assertCanPostAs } from './authz.js'
 import { clampLimit, decodeCursor, encodeCursor, type Keyset } from './cursor.js'
 import { deriveCreatedAt } from './derive.js'
 import {
@@ -10,7 +10,7 @@ import {
   CommentSanitizationError,
   CommentValidationError,
 } from './errors.js'
-import { normalizeCommentInput, MAX_BODY_LEN, type NormalizedCommentInput } from './model.js'
+import { isSafeAuthorUrl, normalizeCommentInput, MAX_BODY_LEN, type NormalizedCommentInput } from './model.js'
 import { comments, type CommentsSchema } from './schema.js'
 import type { Actor, Comment, CommentAuthor, CommentInput, CommentStatus, CommentTarget, EntityRef, ListQuery, Page, StoreOpts } from './types.js'
 
@@ -52,7 +52,8 @@ function toComment(row: Row, canModerate = false): Comment {
       kind: 'guest',
       name: row.authorName ?? '',
       ...(canModerate && row.authorEmail ? { email: row.authorEmail } : {}),
-      ...(row.authorUrl ? { url: row.authorUrl } : {}),
+      // Rows stored before the check on input may still hold an unsafe link.
+      ...(row.authorUrl && isSafeAuthorUrl(row.authorUrl) ? { url: row.authorUrl } : {}),
     }
   }
 
@@ -293,6 +294,7 @@ export async function post(
 ): Promise<EntityRef> {
   assertSanitize(sanitize, 'post')
   const normalized = normalizeCommentInput(input)
+  assertCanPostAs(actor, normalized.author)
 
   // Resolve initial status — hard-floor #3
   let initialStatus: CommentStatus = 'pending'

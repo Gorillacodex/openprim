@@ -95,6 +95,17 @@ describe('recursive field values',()=>{
   })
 
 
+  it('refuses script links without an allowlist and relative links to another site',async()=>{
+    const registry=createFieldTypeRegistry()
+    for(const schemes of [[],undefined])for(const url of ['javascript:alert(1)','data:text/html,x','vbscript:x'])
+      await expect(validateFieldValue(field('url','u',{schemes}),url,registry)).rejects.toMatchObject({field:'value'})
+    await expect(validateFieldValue(field('link','l',{schemes:[]}),{url:'javascript:alert(1)',title:'x'},registry)).rejects.toMatchObject({field:'value.url'})
+    await expect(validateFieldValue(field('url','u',{schemes:[]}),'mailto:a@example.com',registry)).resolves.toBe('mailto:a@example.com')
+    const relative=field('url','u',{schemes:['https'],allowRelative:true})
+    for(const url of ['//evil.example','/\\evil.example','/\t/evil.example'])await expect(validateFieldValue(relative,url,registry)).rejects.toMatchObject({field:'value'})
+    await expect(validateFieldValue(relative,'/about?x=1',registry)).resolves.toBe('/about?x=1')
+  })
+
   it('parses built-in definitions through the canonical schema trust boundary and sanitizes rich text',async()=>{
     const registry=createFieldTypeRegistry()
     expect(()=>registry.parseDefinition({

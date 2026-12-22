@@ -129,6 +129,26 @@ describe('createWebPushChannel', () => {
     expect(await verifyVapidJwt(jwt!, vapid.publicKey, 'https://push.example.net')).toBe(true)
   })
 
+  it.each([
+    'http://push.example.net/x', 'https://127.0.0.1/', 'https://0x7f.1/', 'https://169.254.169.254/latest/meta-data/',
+    'https://[::1]/', 'https://localhost/', 'https://db.internal/', 'https://db.internal./', 'https://redis/',
+    'https://push.example.net:6379/', 'https://user:pw@push.example.net/', 'file:///etc/passwd', '', undefined,
+  ])('sends nothing to %s', async (endpoint) => {
+    const fakeFetch = vi.fn(async () => new Response(null, { status: 201 }))
+    const channel = createWebPushChannel({ vapid, fetch: fakeFetch })
+    const result = await channel.send({ body: 'hello' }, { ...subscription, endpoint })
+    expect(result).toMatchObject({ ok: false, error: { code: 'invalid_endpoint', retryable: false } })
+    expect(fakeFetch).not.toHaveBeenCalled()
+  })
+
+  it('does not follow a redirect', async () => {
+    const fakeFetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(null, { status: 307, headers: { Location: 'http://127.0.0.1/' } }))
+    const channel = createWebPushChannel({ vapid, fetch: fakeFetch })
+    expect(await channel.send({ body: 'hello' }, subscription)).toMatchObject({ ok: false, error: { retryable: false } })
+    expect(fakeFetch.mock.calls[0]?.[1]?.redirect).toBe('manual')
+  })
+
   it('410-gone → typed expired_subscription Result', async () => {
     const fakeFetch = vi.fn(async () => new Response(null, { status: 410 }))
     const channel = createWebPushChannel({ vapid, fetch: fakeFetch })

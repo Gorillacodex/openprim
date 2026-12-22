@@ -37,8 +37,21 @@ function validateAuthor(author: unknown): asserts author is CommentAuthor {
         throw new CommentValidationError(`author.${field}`, 'must be a bounded string when provided')
       }
     }
+    if (typeof a.url === 'string' && !isSafeAuthorUrl(a.url)) {
+      throw new CommentValidationError('author.url', 'must be an http or https address')
+    }
   } else {
     throw new CommentValidationError('author.kind', 'must be "user" or "guest"')
+  }
+}
+
+/** False for a link a browser would run or open outside the web, such as `javascript:`. Text without a scheme stays allowed. */
+export function isSafeAuthorUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return true
   }
 }
 
