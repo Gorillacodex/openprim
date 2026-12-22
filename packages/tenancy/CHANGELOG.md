@@ -1,5 +1,19 @@
 # @openprim/tenancy
 
+## 0.1.3
+
+### Patch Changes
+
+- Security fix for `createFkIsolation`. Upgrade if you use it. It now applies the tenant filter in cases where it did not. `runInTenant` was not affected.
+
+  What behaves differently:
+
+  - Set operations (`union`, `unionAll`, `intersect`, `intersectAll`, `except`, `exceptAll`), lateral joins and `update … from` throw `ScopeViolationError`, even between two scoped queries.
+  - An upsert whose `set` contains the tenant key throws `ScopeViolationError`.
+  - An upsert that conflicts with another tenant's row succeeds but writes nothing.
+
+  Use `createFkIsolation` for queries built with Drizzle's query builder. Use `runInTenant`, with a row-level security policy on each tenant table, for SQL you write yourself.
+
 ## 0.1.2
 
 ### Patch Changes

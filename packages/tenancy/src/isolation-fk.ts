@@ -2,6 +2,7 @@ import {
   and,
   eq,
   getTableColumns,
+  sql,
   type InferInsertModel,
   type SQL,
   type Table,
@@ -49,38 +50,98 @@ function tenantPropertyKey(table: Table, columnName: string, tenantId: string): 
   scopeViolation(tenantId, `registered table is missing tenant column "${columnName}"`)
 }
 
+type TenantColumn = NonNullable<ReturnType<typeof findTenantColumn>>
+
+function assertTenantUnchanged(
+  patch: object,
+  propertyKey: string,
+  columnName: string,
+  tenantId: string,
+): void {
+  if (Object.prototype.hasOwnProperty.call(patch, propertyKey)) {
+    scopeViolation(
+      tenantId,
+      `cannot reassign the tenant column "${columnName}" through a scoped update`,
+    )
+  }
+}
+
+/** The brackets keep an `or` in the caller's raw SQL from binding looser than what stands next to it. */
+function bracketed(condition: SQL): SQL {
+  return sql`(${condition})`
+}
+
+function tenantCondition(tenantCol: TenantColumn, tenantId: string, condition?: SQL): SQL {
+  const own = eq(tenantCol, tenantId)
+  return condition ? and(own, bracketed(condition))! : own
+}
+
+type ConflictNothing = { where?: SQL }
+type ConflictUpdate = { set: object; where?: SQL; targetWhere?: SQL; setWhere?: SQL }
+
+/**
+ * Every method that brings in rows the tenant condition does not cover. `from` is the one on an update;
+ * `addSetOperators` is what the standalone `union(a, b)` and its siblings call.
+ */
+const joinProps = new Set([
+  'innerJoin',
+  'innerJoinLateral',
+  'leftJoin',
+  'leftJoinLateral',
+  'rightJoin',
+  'fullJoin',
+  'crossJoin',
+  'crossJoinLateral',
+  'union',
+  'unionAll',
+  'except',
+  'exceptAll',
+  'intersect',
+  'intersectAll',
+  'addSetOperators',
+  'from',
+])
+
 function guardBuilder(
   builder: object,
   tenantId: string,
-  tenantCol: NonNullable<ReturnType<typeof findTenantColumn>>,
+  tenantCol: TenantColumn,
 ): object {
-  const joinProps = new Set([
-    'innerJoin',
-    'leftJoin',
-    'rightJoin',
-    'fullJoin',
-    'crossJoin',
-    'union',
-    'unionAll',
-    'except',
-    'intersect',
-  ])
-
   return new Proxy(builder, {
     get(target, prop, receiver) {
-      if (typeof prop === 'string' && joinProps.has(prop)) {
+      const value = Reflect.get(target, prop, receiver)
+      // A subquery also exposes the table's columns, and a column may be named `from` or `union`.
+      if (typeof value === 'function' && typeof prop === 'string' && joinProps.has(prop)) {
         scopeViolation(tenantId, `join shape "${prop}" cannot be proven tenant-scoped`)
       }
-      const value = Reflect.get(target, prop, receiver)
       if (prop === 'where' && typeof value === 'function') {
         return (condition?: SQL, ...rest: unknown[]) => {
-          const merged = condition
-            ? (and(eq(tenantCol, tenantId), condition) as SQL)
-            : eq(tenantCol, tenantId)
+          const merged = tenantCondition(tenantCol, tenantId, condition)
           const next = (value as (...a: unknown[]) => unknown).apply(target, [merged, ...rest])
           return typeof next === 'object' && next !== null
             ? guardBuilder(next as object, tenantId, tenantCol)
             : next
+        }
+      }
+      if (prop === 'onConflictDoNothing' && typeof value === 'function') {
+        return (config?: ConflictNothing) => {
+          const next = config?.where ? { ...config, where: bracketed(config.where) } : config
+          return guardBuilder((value as (c?: object) => object).call(target, next), tenantId, tenantCol)
+        }
+      }
+      if (prop === 'onConflictDoUpdate' && typeof value === 'function') {
+        // The conflicting row can belong to another tenant, so the update needs the tenant condition too.
+        return (config: ConflictUpdate) => {
+          const propertyKey = tenantPropertyKey(tenantCol.table, tenantCol.name, tenantId)
+          assertTenantUnchanged(config.set, propertyKey, tenantCol.name, tenantId)
+          const scoped = {
+            ...config,
+            ...(config.targetWhere && { targetWhere: bracketed(config.targetWhere) }),
+            ...(config.where
+              ? { where: tenantCondition(tenantCol, tenantId, config.where) }
+              : { setWhere: tenantCondition(tenantCol, tenantId, config.setWhere) }),
+          }
+          return guardBuilder((value as (c: object) => object).call(target, scoped), tenantId, tenantCol)
         }
       }
       if (typeof value === 'function') {
@@ -156,6 +217,7 @@ function createScopeQuerier<
     },
     insert<TTable extends Table>(table: TTable) {
       assertRegistered(table, registered, tenantId)
+      const tenantCol = findTenantColumn(table, columnName, tenantId)
       const propertyKey = tenantPropertyKey(table, columnName, tenantId)
       const builder = q.insert(table)
       return {
@@ -165,7 +227,7 @@ function createScopeQuerier<
           const stamped = Array.isArray(values)
             ? values.map((row) => ({ ...row, [propertyKey]: tenantId }))
             : { ...values, [propertyKey]: tenantId }
-          return builder.values(stamped as InferInsertModel<TTable>)
+          return guardBuilder(builder.values(stamped as InferInsertModel<TTable>), tenantId, tenantCol)
         },
       }
     },
@@ -176,12 +238,7 @@ function createScopeQuerier<
       const builder = q.update(table)
       return {
         set(patch: Partial<ScopedInsertValues<TTable, C>>) {
-          if (Object.prototype.hasOwnProperty.call(patch as object, propertyKey)) {
-            scopeViolation(
-              tenantId,
-              `cannot reassign the tenant column "${columnName}" through a scoped update`,
-            )
-          }
+          assertTenantUnchanged(patch, propertyKey, columnName, tenantId)
           const next = builder.set(patch as Parameters<typeof builder.set>[0])
           const scoped = next.where(eq(tenantCol, tenantId))
           return guardBuilder(scoped, tenantId, tenantCol)
@@ -207,6 +264,12 @@ function createScopeQuerier<
   } as ScopedQuerier<S, C>
 }
 
+/**
+ * Wraps a querier so that every statement carries the tenant filter for the rows of its main table.
+ *
+ * Use it for queries built with Drizzle's query builder. Use `runInTenant` from `@openprim/tenancy/isolation-rls`, with
+ * a row-level security policy on each tenant table, for SQL you write yourself.
+ */
 export function createFkIsolation<
   S extends Record<string, unknown> = Record<string, never>,
   C extends string = 'tenant_id',

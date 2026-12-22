@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { getBalance } from './balance.js'
 import { debit } from './debit.js'
@@ -112,6 +112,44 @@ describe('debit + getBalance', () => {
     expect(result).toEqual({ inserted: true, balance: 125n })
     expect(await getBalance(db, target)).toBe(125n)
     expect(await countLedgerRows(db)).toBe(1)
+  })
+
+  it('refuses an overdraft when the host condition is raw SQL with a top-level or', async () => {
+    const db = await createTestDb()
+    await seedSubscriptionBalance(db, TENANT, 40n)
+    const target = {
+      kind: 'column' as const,
+      table: subscriptions,
+      where: sql`${subscriptions.tenantId} = ${TENANT} or ${subscriptions.tenantId} = 'former-id'`,
+      balanceColumn: subscriptions.creditBalance,
+    }
+
+    await expect(
+      db.transaction((tx) => debit(tx, { key: 'sub-overdraft-1', target, amount: 50n, reason: 'reserve' })),
+    ).rejects.toBeInstanceOf(InsufficientBalanceError)
+
+    expect(await getBalance(db, target)).toBe(40n)
+    expect(await countLedgerRows(db)).toBe(0)
+  })
+
+  it('refuses a host condition that matches several rows, and rolls back', async () => {
+    const db = await createTestDb()
+    await seedSubscriptionBalance(db, TENANT, 40n)
+    await seedSubscriptionBalance(db, 'tenant-2', 60n)
+    const target = {
+      kind: 'column' as const,
+      table: subscriptions,
+      where: inArray(subscriptions.tenantId, [TENANT, 'tenant-2']),
+      balanceColumn: subscriptions.creditBalance,
+    }
+
+    await expect(
+      db.transaction((tx) => debit(tx, { key: 'sub-several-1', target, amount: 15n, reason: 'reserve' })),
+    ).rejects.toThrow('more than one row')
+
+    const rows = await db.select().from(subscriptions).orderBy(subscriptions.tenantId)
+    expect(rows.map((row) => row.creditBalance)).toEqual([40n, 60n])
+    expect(await countLedgerRows(db)).toBe(0)
   })
 })
 
