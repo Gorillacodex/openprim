@@ -71,6 +71,115 @@ poll.stop() // when the view goes away
   browsers and Node fire a longer timer at once.
 - Without a `document` (server rendering, workers) the handle is inert: no timer and no run, not even for `refresh()`.
 
+## Preparing the next page of a site
+
+`@openprim/util/preload/document` makes tasks for the scheduler in `@openprim/util/preload`. A task gets the document behind
+a link, and that page's main image, before the click. It is for sites made of server-rendered documents. When a task runs
+(hover, focus, touch, warm-up, never with Save-Data) stays the decision of the scheduler and `@openprim/util/preload/browser`.
+
+```ts
+import { createPreloader } from '@openprim/util/preload'
+import { bindPreloadIntent, installPreloadPolicy } from '@openprim/util/preload/browser'
+import { createDocumentPreload } from '@openprim/util/preload/document'
+
+const preloader = createPreloader({ ready: true })
+installPreloadPolicy(preloader)
+
+const pages = createDocumentPreload({
+  // Used where the browser has no speculation rules.
+  prefetch: async (href, signal) => {
+    const response = await fetch(href, { signal, priority: 'low' })
+    if (!response.ok) throw new Error('page unavailable')
+    await response.text()
+  },
+})
+
+const wide = matchMedia('(min-width: 1024px)')
+for (const link of document.querySelectorAll<HTMLAnchorElement>('a[data-product]')) {
+  const task = pages.task(link, (card) => (wide.matches ? card.dataset.heroWide : card.dataset.hero))
+  bindPreloadIntent(link, preloader, task)
+}
+```
+
+**Choose the links yourself.** A prefetch is a real GET request with the visitor's cookies. The module never looks for links,
+because a page has links such as "sign out" or "add to cart". Register only links that are safe to follow unasked.
+
+- A link is skipped, without an error and with its image, when it leads to another origin, is not http(s), leads to the
+  current page (same path and query, so also `#part`), has `download`, or opens elsewhere through `target` or
+  `<base target>`. Only an empty target and `_self` count as this tab.
+- The address is read when the task runs. When the `href`, `target` or `download` of a prepared link changes later, its mark is
+  removed right after the change, because the browser would otherwise prefetch the new address by itself. That is a safety net,
+  not a guarantee: do not register a link element that may later lead to an unsafe address.
+- `prefetch(href, signal)` gets an absolute address without a fragment. What it fetches helps only if the browser may reuse it
+  for the click: a page sent with `Cache-Control: no-store` is fetched again.
+- A page or image that is ready is not prepared again. A canceled or failed one is, the next time its link asks. Nothing retries
+  by itself. If only the image failed, only the image is asked for again.
+- `dispose()` is final. It removes the marks and, with the last instance on the page, the rule, and the browser then drops the
+  prefetches it has not used. A `prefetch` or an image still in flight ends with the preloader's `clear()` or `dispose()`.
+- Without a `document` (server rendering, workers) the tasks do nothing.
+
+### The document: speculation rules or `prefetch`
+
+Where `HTMLScriptElement.supports('speculationrules')` says yes, a task marks its link with `data-openprim-prefetch`
+(`PREFETCH_ATTRIBUTE`). The first one also adds one `<script type="speculationrules">` to the page, which prefetches marked
+links at once. It never prerenders, because that would run the next page's scripts. The task is then `ready`, which means that
+the browser has been asked: it may decline, for example in battery saver mode, and it keeps a prefetched page for a limited
+time (5 minutes in Chrome). The scheduler's `concurrency` therefore does not limit these prefetches, and its `clear()` does not
+take one back. `dispose()` here does. The last 50 links of an instance stay marked, as Chrome holds at most 50 such prefetches.
+
+Elsewhere the task calls `prefetch`. Without that option nothing is fetched for the document, only the image.
+
+| Browser, checked on 2026-12-22 in MDN's compatibility data | Document |
+| --- | --- |
+| Chrome and Edge 121 or later, Safari 27.3 or later | The rule |
+| Firefox 162 (the current release) | `prefetch` |
+| Chrome and Edge 109 to 120 | Nothing: they have speculation rules, but not the kind that selects links |
+
+The browser offers no way to ask for that kind of rule alone. Firefox's preview builds have rules without it too, so a later
+Firefox can end up in the last row.
+
+### Content-Security-Policy
+
+An inline speculation rules script needs permission in `script-src` (or in `script-src-elem`, if the policy has one) like any
+inline script. `SPECULATION_RULES` is its exact text. It never depends on the page, the links or the options, so one hash allows
+it everywhere:
+
+```ts
+import { createHash } from 'node:crypto'
+import { SPECULATION_RULES } from '@openprim/util/preload/document'
+
+const hash = createHash('sha256').update(SPECULATION_RULES).digest('base64')
+const policy = `script-src 'self' 'sha256-${hash}'`
+```
+
+- Compute the hash from the constant instead of pasting it, so that it follows an upgrade.
+- With a policy built on nonces, pass `createDocumentPreload({ nonce })` instead.
+- The keyword `'inline-speculation-rules'` is not needed. Documentation differs on how it combines with hashes and nonces, so
+  allow the script by its hash or by a nonce.
+- A policy that relies on `'unsafe-inline'` needs none of this. Adding a hash or a nonce makes browsers ignore `'unsafe-inline'`.
+- When the policy blocks the script, the browser reports a violation and nothing is prefetched. `prefetch` is not called then,
+  because the page cannot tell.
+- Under Trusted Types, adding the script can be refused, and the task then uses `prefetch`. To keep the rule, put
+  `<script type="speculationrules">` with exactly this text in your HTML: the module finds it and adds none.
+
+### The main image
+
+The second argument of `task` is an address, a `PreloadImage` (`{ src, srcset, sizes, crossOrigin }`), or a function of the link
+that returns one of these or nothing. The function runs when the task runs, so it can choose by screen width.
+
+Give the same `srcset`, `sizes` and `crossOrigin` as the next page's `<img>`. Without them the browser picks another file, or
+requests it in another mode, and downloads it again after the click. Relative addresses count from the current page. For a
+`<picture>`, name the file that this browser would pick.
+
+`createImagePreloadTask(image)` is the same for an image inside the current page, such as the next one of a gallery:
+
+```ts
+import { warmPreloads } from '@openprim/util/preload/browser'
+import { createImagePreloadTask } from '@openprim/util/preload/document'
+
+warmPreloads(preloader, [createImagePreloadTask({ src: '/photos/2.jpg', srcset: '/photos/2-640.jpg 640w, /photos/2.jpg 1600w', sizes: '100vw' })])
+```
+
 ## Budget of costly actions per request
 
 `@openprim/util/budget` caps how many costly actions (database connections, storage writes, mails, calls to

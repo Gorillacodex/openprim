@@ -124,6 +124,11 @@
       "import": "./dist/preload/browser.js",
       "default": "./dist/preload/browser.js"
     },
+    "./preload/document": {
+      "types": "./dist/preload/document.d.ts",
+      "import": "./dist/preload/document.js",
+      "default": "./dist/preload/document.js"
+    },
     "./relative-url": {
       "types": "./dist/relative-url.d.ts",
       "import": "./dist/relative-url.js",
