@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebhookVerificationError } from '../errors.js'
 import { PaypalProvider, type PaypalCreds } from './index.js'
@@ -9,6 +10,9 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: { 'content-type': 'application/json' },
   })
 }
+
+/** The custom_id a refund with this key carries. */
+const reference = (refundKey: string) => createHash('sha256').update(refundKey).digest('hex')
 
 function textResponse(status: number, body: string): Response {
   return new Response(body, { status })
@@ -237,6 +241,7 @@ describe('billing/paypal', () => {
 
   it('confirms a completed refund when PayPal answers without the amount', async () => {
     let asked: Headers | undefined
+    let sent: { custom_id?: string } = {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/v1/oauth2/token')) return jsonResponse(200, { access_token: 'access-token' })
@@ -245,6 +250,7 @@ describe('billing/paypal', () => {
       }
       if (url.endsWith('/refund') && init?.method === 'POST') {
         asked = new Headers(init.headers)
+        sent = JSON.parse(String(init.body))
         return jsonResponse(201, { id: 'RFND-1', status: 'COMPLETED' })
       }
       if (url.endsWith('/v2/payments/refunds/RFND-1')) {
@@ -252,15 +258,18 @@ describe('billing/paypal', () => {
       }
       throw new Error(`unexpected fetch ${url}`)
     }) as unknown as typeof fetch
-    await expect(createProvider(fetchMock).refund({ refundKey: 'k', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 }))
+    await expect(createProvider(fetchMock).refund({ refundKey: 'refund:order%3A1', chargeKey: 'c', refundId: 'CAPTURE-1', amount: 1200 }))
       .resolves.toMatchObject({ kind: 'refunded', providerRef: 'RFND-1', amount: 1200, currency: 'USD' })
     expect(asked?.get('Prefer')).toBe('return=representation')
+    expect(sent.custom_id).toBe(reference('refund:order%3A1'))
+    // The format PayPal documents for this field in its answers.
+    expect(sent.custom_id).toMatch(/^[A-Za-z0-9_.,-]{1,127}$/)
   })
 
   describe('reconcileRefund', () => {
     const request = { providerChargeId: 'CAPTURE-1', amountMinor: 1200n, currency: 'ILS', refundKey: 'staff-refund:1' }
     const refund = (over: Record<string, unknown> = {}) =>
-      ({ id: 'RFND-1', status: 'COMPLETED', custom_id: 'staff-refund:1', amount: { currency_code: 'ILS', value: '12.00' }, ...over })
+      ({ id: 'RFND-1', status: 'COMPLETED', custom_id: reference('staff-refund:1'), amount: { currency_code: 'ILS', value: '12.00' }, ...over })
     function lookup(refunds: unknown[], related: unknown = { related_ids: { order_id: 'ORDER-1' } }) {
       const calls: string[] = []
       const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -279,7 +288,7 @@ describe('billing/paypal', () => {
     }
 
     it('confirms the refund made under the same key, and only reads', async () => {
-      const { provider, calls } = lookup([refund({ id: 'OTHER', custom_id: 'staff-refund:2' }), refund()])
+      const { provider, calls } = lookup([refund({ id: 'OTHER', custom_id: reference('staff-refund:2') }), refund()])
       await expect(provider.reconcileRefund(request)).resolves.toEqual({
         kind: 'confirmed', providerRefundId: 'RFND-1', amountMinor: 1200n, currency: 'ILS',
       })

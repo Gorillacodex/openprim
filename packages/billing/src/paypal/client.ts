@@ -2,6 +2,7 @@ import { PaypalSubscriptionError, subscriptionStateRequest, type PaypalSubscript
 import type { ChargeRequest, RefundRequest, RefundReconciliationRequest } from '../index.js'
 import type { CreateSubscriptionInput } from '../subscriptions/index.js'
 import { isOutboundFetchError, outboundFetch } from '@openprim/util/outbound-fetch'
+import { hashToken } from '@openprim/util/tokens'
 import {
   buildOrderCreateBody,
   buildSubscriptionCreateBody,
@@ -20,8 +21,8 @@ import {
   type PaypalSubscriptionRecord,
 } from './types.js'
 
-/** PayPal's limit for custom_id. */
-const MAX_CUSTOM_ID = 127
+/** Names a refund in PayPal's custom_id, which is documented to hold only letters, digits and `-_.,` in a response. */
+const refundReference = (refundKey: string) => hashToken(refundKey)
 
 function encodeBasicAuth(value: string): string {
   return btoa(value)
@@ -90,10 +91,10 @@ export class PaypalClient {
           // PayPal leaves the amount out of its default answer.
           Prefer: 'return=representation',
         },
-        // The key also travels as custom_id, so findRefund can recognise this refund later.
+        // Lets findRefund recognise this refund later.
         body: JSON.stringify({
           amount: { currency_code: currency, value: minorUnitsToDecimal(req.amount, currency) },
-          ...(req.refundKey.length <= MAX_CUSTOM_ID ? { custom_id: req.refundKey } : {}),
+          custom_id: await refundReference(req.refundKey),
         }),
       },
       [200, 201, 202],
@@ -113,9 +114,10 @@ export class PaypalClient {
     const orderId = capture.supplementary_data?.related_ids?.order_id
     if (!orderId) return undefined
     const order = await this.requestJson<PaypalOrder>(`/v2/checkout/orders/${encodeURIComponent(orderId)}`, { method: 'GET' })
+    const reference = await refundReference(refundKey)
     const found = (order.purchase_units ?? [])
       .flatMap((unit) => unit.payments?.refunds ?? [])
-      .filter((refund) => refund.custom_id === refundKey)
+      .filter((refund) => refund.custom_id === reference)
     return found.length === 1 ? found[0] : undefined
   }
 
