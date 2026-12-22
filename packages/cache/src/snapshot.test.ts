@@ -38,6 +38,13 @@ describe('read and refresh', () => {
     await expect(snapshots.read('menu')).resolves.toBeUndefined()
   })
 
+  it.each(['constructor', 'toString', '__proto__'])('has nothing under the name %s, which every object inherits', async (name) => {
+    const { snapshots } = setup()
+    await expect(snapshots.read(name)).resolves.toBeUndefined()
+    await snapshots.refresh(name, async () => 'v')
+    await expect(snapshots.read(name)).resolves.toEqual({ at: 1_000, value: 'v' })
+  })
+
   it('takes the time before derive starts, not when it ends', async () => {
     const { clock, snapshots } = setup()
     const order: string[] = []

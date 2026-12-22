@@ -1181,6 +1181,20 @@ for (const token of [...cacheCoreForbidden, 'createRedisRefreshLock', 'createMem
 }
 console.log(`TREE-SHAKE PASS: cache/shared ${Buffer.byteLength(cacheSharedOut, 'utf8')} bytes, no lock or backend adapter`)
 
+// @openprim/cache/snapshot: works on the SnapshotStore port only; must NOT pull a store or a provider's API.
+const cacheSnapshotResult = await build({
+  stdin: {
+    contents: "import { createSnapshots } from '@openprim/cache/snapshot'; globalThis.x = createSnapshots;",
+    resolveDir: process.cwd(), sourcefile: 'cache-snapshot-bundle-proof.mjs',
+  },
+  bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent',
+})
+const cacheSnapshotOut = cacheSnapshotResult.outputFiles[0].text
+for (const token of [...cacheCoreForbidden, 'cloudflare:', 'createDurableObjectSnapshotStore', 'createMemorySnapshotStore', '.transaction(']) {
+  if (cacheSnapshotOut.includes(token)) throw new Error(`TREE-SHAKE FAIL: cache/snapshot pulled a store token: ${token}`)
+}
+console.log(`TREE-SHAKE PASS: cache/snapshot ${Buffer.byteLength(cacheSnapshotOut, 'utf8')} bytes, no store`)
+
 
 // @openprim/db/health — a SELECT 1 probe; needs drizzle `sql` but NOT any concrete driver.
 const dbHealthEntry = 'tmp-db-health-entry.mjs'

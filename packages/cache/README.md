@@ -198,8 +198,9 @@ export default {
 - **Any object will do**, SQLite-backed or key-value-backed, also one that does other work: the store uses only keys that start
   with `openprim:snapshot:`.
 - **[Cloudflare's limits](https://developers.cloudflare.com/durable-objects/platform/limits/) apply**: 8 MB for a name and its value
-  on SQLite, 128 KiB for a value on key-value storage, [32 MiB for one call](https://developers.cloudflare.com/workers/runtime-apis/rpc/#limitations),
-  and a soft limit of 1,000 requests per second for one object. Above that rate, put a short-lived cache in front of the reads.
+  on SQLite, 128 KiB for a value and 2 KiB for a key on key-value storage,
+  [32 MiB for one call](https://developers.cloudflare.com/workers/runtime-apis/rpc/#limitations), and a soft limit of 1,000
+  requests per second for one object. Above that rate, put a short-lived cache in front of the reads.
 
 There is no store for Cloudflare KV: it has no atomic conditional write, so an older result could overwrite a newer one.
 

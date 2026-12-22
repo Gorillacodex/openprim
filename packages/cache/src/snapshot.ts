@@ -109,7 +109,7 @@ export function createSnapshots(options: SnapshotsOptions): Snapshots {
   return {
     async read<T>(name: string) {
       const snapshots = await readAll([name])
-      return snapshots[name] as Snapshot<T> | undefined
+      return Object.hasOwn(snapshots, name) ? (snapshots[name] as Snapshot<T>) : undefined
     },
 
     async readMany<T extends object>(names: readonly (keyof T & string)[]) {
