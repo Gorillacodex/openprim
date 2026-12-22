@@ -20,6 +20,21 @@ revocation in one native binding batch. The batch rechecks the active session an
 version together with all session revocations. Password reset and account activation still require
 their documented PostgreSQL transaction.
 
+## Codes by email
+
+`createOtpEmail` from `@openprim/auth/otp-email` needs a store with four operations. `chargeAttempt` and `consume`
+must each be a single atomic statement, and must report whether they changed a row:
+
+```sql
+-- chargeAttempt(key, codeHash, maxAttempts)
+UPDATE otp_codes SET attempts = attempts + 1 WHERE key = $1 AND code_hash = $2 AND attempts < $3;
+-- consume(key, codeHash)
+DELETE FROM otp_codes WHERE key = $1 AND code_hash = $2;
+```
+
+This keeps the attempt limit exact when guesses arrive at the same moment, and lets a code work once. A new code comes
+with a full set of attempts, so supply `rateLimit` to bound how many codes an address can request.
+
 ## Custom password hashing
 
 Supply `passwordHasher` to `createCustomEngine` to use a host-managed password hasher.
