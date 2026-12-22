@@ -90,6 +90,7 @@ function InstantLoadDemo({
     queryFn: fetchSnapshot,
     staleTime: 0,
     gcTime: 60_000,
+    meta: { persist: true },
   })
 
   useEffect(() => {
