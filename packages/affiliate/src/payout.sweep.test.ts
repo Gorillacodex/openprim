@@ -98,7 +98,7 @@ async function createEnrollment(db: TestDb, userId: string): Promise<{ id: strin
   const id = crypto.randomUUID()
   await db.execute(sql`
     INSERT INTO affiliate_enrollments (id, user_id, status, stripe_account_id, stripe_payouts_enabled)
-    VALUES (${id}, ${userId}, 'active', 'acct_test', true)
+    VALUES (${id}, ${userId}, 'active', ${`acct_${id}`}, true)
   `)
   return { id }
 }
