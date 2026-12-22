@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useNotifications } from './useNotifications.js'
 import type { NotificationClient } from './client.js'
@@ -106,5 +106,155 @@ describe('useNotifications', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect((client.unreadCount as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
     vi.useRealTimers()
+  })
+})
+
+describe('useNotifications polling', () => {
+  const pollMs = 1000
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function advance(ms: number) {
+    return act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  }
+
+  async function setVisibility(state: DocumentVisibilityState) {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  }
+
+  /** Mounts with polling on, waits for the first load, then counts only the poll requests. */
+  async function mountPolling(initial: { pollMs?: number } = { pollMs }) {
+    const unreadCount = vi.fn<NotificationClient['unreadCount']>(async () => 2)
+    const client = fakeClient({ unreadCount })
+    const hook = renderHook((opts: { pollMs?: number }) => useNotifications(client, opts), { initialProps: initial })
+    await advance(0)
+    unreadCount.mockClear()
+    return { ...hook, unreadCount }
+  }
+
+  /** Makes the next request wait until the test answers it. */
+  function holdNext(unreadCount: Awaited<ReturnType<typeof mountPolling>>['unreadCount']) {
+    let answer!: (count: number) => void
+    unreadCount.mockImplementationOnce(() => new Promise<number>((resolve) => { answer = resolve }))
+    return async (count: number) => { await act(async () => { answer(count) }) }
+  }
+
+  it('asks nothing, and keeps no timer, while the tab is hidden', async () => {
+    const { unreadCount } = await mountPolling()
+    await setVisibility('hidden')
+    await advance(3_600_000)
+    expect(unreadCount).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('asks once at once when the tab returns after a poll came due, then every pollMs', async () => {
+    const { result, unreadCount } = await mountPolling()
+    await setVisibility('hidden')
+    await advance(10 * pollMs)
+    unreadCount.mockResolvedValue(7)
+    await setVisibility('visible')
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    expect(result.current.unread).toBe(7)
+    await advance(pollMs - 1)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+    await advance(pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps its schedule when the tab was hidden only between two polls', async () => {
+    const { unreadCount } = await mountPolling()
+    await advance(200)
+    await setVisibility('hidden')
+    await advance(200)
+    await setVisibility('visible')
+    expect(unreadCount).not.toHaveBeenCalled()
+    await advance(599)
+    expect(unreadCount).not.toHaveBeenCalled()
+    await advance(1)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+  })
+
+  it('never starts a poll while the last one is unanswered', async () => {
+    const { result, unreadCount } = await mountPolling()
+    const answer = holdNext(unreadCount)
+    await advance(5 * pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    await setVisibility('hidden')
+    await advance(5 * pollMs)
+    await setVisibility('visible')
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    await answer(9)
+    expect(result.current.unread).toBe(9)
+    await advance(pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts pollMs from the start of a request, not from its answer', async () => {
+    const { unreadCount } = await mountPolling()
+    const answer = holdNext(unreadCount)
+    await advance(pollMs)
+    await advance(300)
+    await answer(2)
+    await advance(699)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+  })
+
+  it('a changed pollMs drops the old answer and still sends one request at a time', async () => {
+    const { result, rerender, unreadCount } = await mountPolling()
+    const answer = holdNext(unreadCount)
+    await advance(pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    rerender({ pollMs: 100 })
+    await advance(300)
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    await answer(99)
+    expect(result.current.unread).toBe(2)
+    await advance(100)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a failed poll and asks again at the next one', async () => {
+    const { result, unreadCount } = await mountPolling()
+    unreadCount.mockImplementationOnce(() => { throw new Error('offline') })
+    await advance(pollMs)
+    expect(result.current.error?.message).toBe('offline')
+    unreadCount.mockResolvedValue(4)
+    await advance(pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+    expect(result.current.unread).toBe(4)
+  })
+
+  it('stops for good on unmount, also from a hidden tab', async () => {
+    const { unmount, unreadCount } = await mountPolling()
+    await setVisibility('hidden')
+    await advance(2 * pollMs)
+    unmount()
+    await setVisibility('visible')
+    await advance(5 * pollMs)
+    expect(unreadCount).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('polls where there is no document', async () => {
+    const { rerender, unmount, unreadCount } = await mountPolling({})
+    vi.stubGlobal('document', undefined)
+    rerender({ pollMs })
+    await advance(2 * pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
+    unmount()
+    await advance(2 * pollMs)
+    expect(unreadCount).toHaveBeenCalledTimes(2)
   })
 })
