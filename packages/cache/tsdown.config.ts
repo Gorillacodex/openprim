@@ -5,6 +5,9 @@ export default defineConfig(
   tsdownBase({
     entry: [
       'src/index.ts',
+      'src/edge.ts',
+      'src/edge/cloudflare.ts',
+      'src/edge/memory.ts',
       'src/health.ts',
       'src/local.ts',
       'src/memory.ts',
@@ -15,6 +18,6 @@ export default defineConfig(
       'src/snapshot/durable-object.ts',
       'src/snapshot/memory.ts',
     ],
-    neverBundle: ['@openprim/util', '@openprim/util/health', '@cloudflare/workers-types', 'ioredis'],
+    neverBundle: ['@openprim/util', '@openprim/util/health', '@openprim/util/http-cache-headers', '@cloudflare/workers-types', 'ioredis'],
   }),
 )
