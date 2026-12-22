@@ -1,5 +1,16 @@
 # @openprim/tenancy
 
+## 0.1.5
+
+### Patch Changes
+
+- Security fix for `createFkIsolation`. Upgrade if you use it with a Drizzle cache.
+
+  - Where you clear a scoped query, replace `db.$cache.invalidate({ tags: 'items' })` with `db.$cache.invalidate({ tags: tenantCacheTag(tenantId, 'items') })`, once per tenant, with the tenant ID you pass to `scopeQuerier`. Import `tenantCacheTag` from `@openprim/tenancy/isolation-fk`.
+  - Use `tenantCacheTag` for queries you build around a scoped one, too.
+  - When every instance runs 0.1.5, clear your old plain tags once.
+  - Scoped queries offer the methods that keep the tenant filter. Others throw `ScopeViolationError`.
+
 ## 0.1.4
 
 ### Patch Changes

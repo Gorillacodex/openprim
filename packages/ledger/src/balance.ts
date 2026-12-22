@@ -73,20 +73,31 @@ export async function guardedDebitUpdate<S extends LedgerSchema>(
   }
 
   const balanceKey = columnPropertyName(target.table, target.balanceColumn)
+  // The brackets keep an `or` in the host's raw SQL from binding looser than what stands next to it.
+  const matches = sql`(${target.where})`
   const updated = await tx
     .update(target.table)
     .set({
       [balanceKey]: sql`${target.balanceColumn} - ${amount}`,
     } as Record<string, unknown>)
-    // The brackets keep an `or` in the host's raw SQL from binding looser than the balance guard.
-    .where(and(sql`(${target.where})`, gte(target.balanceColumn, amount)))
+    // One journal entry covers one row. The count is in the update, so check and charge are one statement.
+    .where(and(
+      matches,
+      gte(target.balanceColumn, amount),
+      sql`(select count(*) from (select 1 from ${target.table} where ${matches} limit 2) m) = 1`,
+    ))
     .returning({ balance: target.balanceColumn })
 
-  // 0 rows ⇒ guard failed (insufficient) ⇒ null. A returned row is a genuine
-  // success — coerce its balance across drivers, never treat a string-typed
-  // (neon-http) bigint as a guard failure.
-  if (updated.length === 0) return null
-  // One journal entry covers one row. The throw rolls the caller's transaction back.
-  if (updated.length > 1) throw new Error('debit: the column target matches more than one row')
-  return coerceBalance(updated[0]?.balance)
+  // A returned row is a genuine success — coerce its balance across drivers, never
+  // treat a string-typed (neon-http) bigint as a guard failure.
+  if (updated.length === 1) return coerceBalance(updated[0]?.balance)
+
+  // Not charged. This read only decides which error the caller gets, and both roll the transaction back.
+  const found = updated.length > 1 ? updated : await tx
+    .select({ balance: target.balanceColumn })
+    .from(target.table)
+    .where(target.where)
+    .limit(2)
+  if (found.length > 1) throw new Error('debit: the column target matches more than one row')
+  return null
 }
