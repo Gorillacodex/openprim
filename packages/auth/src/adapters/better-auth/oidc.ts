@@ -1,12 +1,13 @@
 import { oauthProvider, oauthProviderOpenIdConfigMetadata, oauthProviderAuthServerMetadata, type OAuthOptions } from '@better-auth/oauth-provider'
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { makeSignature } from 'better-auth/crypto'
+import { and, eq, isNull } from 'drizzle-orm'
 import {
   createBetterAuthRuntimeWithContributions,
   type BetterAuthEngineConfig,
   type BetterAuthRuntime,
 } from '../../engine-better-auth.internal.js'
-import { betterAuthOidcSchema } from '../../oidc-provider-better-auth-schema.js'
+import { betterAuthOidcSchema, oauthAccessToken, oauthRefreshToken } from '../../oidc-provider-better-auth-schema.js'
 
 export * from '../../oidc-provider-better-auth-schema.js'
 
@@ -16,8 +17,11 @@ export * from '../../oidc-provider-better-auth-schema.js'
  */
 export type BetterAuthOidcProviderOptions = Omit<
   OAuthOptions<string[]>,
-  'schema' | 'disableJwtPlugin' | 'allowDynamicClientRegistration'
->
+  'schema' | 'disableJwtPlugin' | 'allowDynamicClientRegistration' | 'clientPrivileges'
+> & {
+  /** Decides who may manage clients. The provider lets every signed-in user do it when this is missing. */
+  clientPrivileges: NonNullable<OAuthOptions<string[]>['clientPrivileges']>
+}
 
 export type BetterAuthOidcConfig<S extends typeof betterAuthOidcSchema = typeof betterAuthOidcSchema> =
   BetterAuthEngineConfig<S> & {
@@ -87,11 +91,21 @@ export function createBetterAuthOidcRuntime<S extends typeof betterAuthOidcSchem
   if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
     throw new TypeError('OIDC issuer must be an absolute HTTPS URL without credentials, query or fragment')
   }
+  if (typeof config.provider.clientPrivileges !== 'function') {
+    throw new TypeError('provider.clientPrivileges is required: without it every signed-in user can manage OIDC clients')
+  }
   let management: BetterAuthOidcRuntime['management'] | undefined
   let openidMetadata: ((request: Request) => Promise<Response>) | undefined
   let oauthMetadata: ((request: Request) => Promise<Response>) | undefined
   const runtime = createBetterAuthRuntimeWithContributions(config, {
     schema: betterAuthOidcSchema,
+    async revokeUserTokens(userId) {
+      const revoked = new Date()
+      await config.db.update(oauthRefreshToken).set({ revoked })
+        .where(and(eq(oauthRefreshToken.userId, userId), isNull(oauthRefreshToken.revoked)))
+      await config.db.update(oauthAccessToken).set({ revoked })
+        .where(and(eq(oauthAccessToken.userId, userId), isNull(oauthAccessToken.revoked)))
+    },
     create(options) {
       const auth = providerAuth(options, config.provider)
       management = {
@@ -118,10 +132,14 @@ export function createBetterAuthOidcRuntime<S extends typeof betterAuthOidcSchem
           if (!session) throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create')
           const headers = new Headers({ origin: issuer.origin })
           try {
-            const signature = await makeSignature(session.token, context.secret).catch(() => {
-              throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create')
-            })
-            headers.set('cookie', context.authCookies.sessionToken.name + '=' + encodeURIComponent(session.token + '.' + signature))
+            const signed = async (name: string, value: string) =>
+              name + '=' + encodeURIComponent(value + '.' + await makeSignature(value, context.secret))
+            // Without the second cookie, the first use would extend the session to the full session lifetime.
+            const cookies = await Promise.all([
+              signed(context.authCookies.sessionToken.name, session.token),
+              signed(context.authCookies.dontRememberToken.name, 'true'),
+            ]).catch(() => { throw new BetterAuthOperatorSessionError('auth_operator_unavailable', 'create') })
+            headers.set('cookie', cookies.join('; '))
             return await use({ userId, sessionId: session.id, expiresAt, headers })
           } finally {
             headers.delete('cookie')

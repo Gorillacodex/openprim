@@ -76,9 +76,9 @@ export const oauthClientResource = pgTable('oauth_client_resource', {
 export const oauthRefreshToken = pgTable('oauth_refresh_token', {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('sessionId').references(() => baSession.id, { onDelete: 'set null' }),
-  userId: text('userId').notNull().references(() => platformAccounts.id),
+  userId: text('userId').notNull().references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   authorizationCodeId: text('authorizationCodeId'),
   resources: text('resources').array(),
@@ -102,14 +102,14 @@ export const oauthRefreshToken = pgTable('oauth_refresh_token', {
 export const oauthAccessToken = pgTable('oauth_access_token', {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('sessionId').references(() => baSession.id, { onDelete: 'set null' }),
-  userId: text('userId').references(() => platformAccounts.id),
+  userId: text('userId').references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   authorizationCodeId: text('authorizationCodeId'),
   resources: text('resources').array(),
   requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
-  refreshId: text('refreshId').references(() => oauthRefreshToken.id),
+  refreshId: text('refreshId').references(() => oauthRefreshToken.id, { onDelete: 'cascade' }),
   expiresAt: timestamp('expiresAt', { withTimezone: true }).notNull(),
   createdAt: timestamp('createdAt', { withTimezone: true }).notNull(),
   revoked: timestamp('revoked', { withTimezone: true }),
@@ -125,8 +125,8 @@ export const oauthAccessToken = pgTable('oauth_access_token', {
 
 export const oauthConsent = pgTable('oauth_consent', {
   id: text('id').primaryKey(),
-  clientId: text('clientId').notNull().references(() => oauthClient.clientId),
-  userId: text('userId').references(() => platformAccounts.id),
+  clientId: text('clientId').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+  userId: text('userId').references(() => platformAccounts.id, { onDelete: 'cascade' }),
   referenceId: text('referenceId'),
   resources: text('resources').array(),
   requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
@@ -285,4 +285,16 @@ export const betterAuthOidcMigrations: readonly string[] = [
   "id" text PRIMARY KEY,
   "expiresAt" timestamptz NOT NULL
 )`,
+  // Tables made by the statements above have plain references, which keep a client or user from being deleted.
+  ...([
+    ['oauth_refresh_token', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_refresh_token', 'userId', 'platform_accounts', 'id'],
+    ['oauth_access_token', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_access_token', 'userId', 'platform_accounts', 'id'],
+    ['oauth_access_token', 'refreshId', 'oauth_refresh_token', 'id'],
+    ['oauth_consent', 'clientId', 'oauth_client', 'clientId'],
+    ['oauth_consent', 'userId', 'platform_accounts', 'id'],
+  ] as const).map(([table, column, target, key]) => `ALTER TABLE "${table}"
+  DROP CONSTRAINT IF EXISTS "${table}_${column}_fkey",
+  ADD CONSTRAINT "${table}_${column}_fkey" FOREIGN KEY ("${column}") REFERENCES "${target}"("${key}") ON DELETE CASCADE`),
 ]

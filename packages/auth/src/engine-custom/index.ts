@@ -1,5 +1,5 @@
 import { reactivateUser } from './reactivation.js'
-import { and, count, eq, gt, isNotNull, like, ne, not, sql } from 'drizzle-orm'
+import { and, count, eq, gt, isNotNull, like, ne, not, or, sql } from 'drizzle-orm'
 import type { PostgresTransaction, Querier, TransactionalDatabase } from '@openprim/db'
 import { generateOpaqueToken, hashToken } from '@openprim/util/tokens'
 import type {
@@ -14,7 +14,7 @@ import { AuthError, InvalidSessionError, RateLimitedError, UserNotFoundError } f
 import { hasD1Storage } from './d1-session-storage.js'
 import { buildVerificationSentinel, hashPassword, SCHEME, shouldUpgradeHash, verifyPassword, type PepperBinding } from './password.js'
 import { rotateRefreshToken, SESSION_TTL_MS, bumpSessionVersion } from './refresh.js'
-import { issueRefreshToken } from './refresh-token.js'
+import { issueRefreshToken, refreshTokenSession } from './refresh-token.js'
 import {
   issueServiceToken,
   listServiceTokensForUser,
@@ -365,11 +365,16 @@ export function createCustomEngine<S extends Record<string, unknown> = typeof cu
       }
     },
 
-    async signOut(sessionId: string): Promise<void> {
+    async signOut(sessionId: string, refreshToken?: string): Promise<void> {
+      // Once the access token has expired, the refresh token is all that still names the session.
+      const named = refreshToken ? await refreshTokenSession(refreshToken, jwtSecrets) : null
+      const byToken = named
+        ? eq(tables.userSessions.id, named)
+        : refreshToken ? eq(tables.userSessions.refreshTokenHash, await hashToken(refreshToken)) : undefined
       await config.db
         .update(tables.userSessions)
         .set({ status: 'revoked' })
-        .where(eq(tables.userSessions.id, sessionId))
+        .where(or(eq(tables.userSessions.id, sessionId), byToken))
     },
 
     async verifySession(token: string): Promise<Principal | null> {

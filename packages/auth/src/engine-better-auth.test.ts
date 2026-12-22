@@ -87,7 +87,7 @@ async function createDb() {
 
 async function setupBetterAuth() {
   const db = await createDb()
-  const engine = createBetterAuthEngine({ db, secret: 'better-auth-test-secret' })
+  const engine = createBetterAuthEngine({ db, secret: 'better-auth-test-secret', baseURL: 'http://localhost' })
   return { db, engine }
 }
 
@@ -131,6 +131,41 @@ describe('createBetterAuthEngine', () => {
         { accessCookieName: 'platform.session_token' },
       ),
     ).resolves.toMatchObject({ userId: principal!.userId })
+  })
+
+  it.each([
+    [{ secret: '' }, 'secret must be set'],
+    [{ secret: undefined as unknown as string }, 'secret must be set'],
+    [{ baseURL: undefined as unknown as string }, 'baseURL must be'],
+    [{ baseURL: '/api/auth' }, 'baseURL must be'],
+  ])('refuses to start with %j', async (override, message) => {
+    const db = await createDb()
+    expect(() => createBetterAuthEngine({ db, secret: 'better-auth-test-secret', baseURL: 'http://localhost', ...override })).toThrow(message)
+  })
+
+  it('refresh accepts the refresh token that signIn returned', async () => {
+    const { engine } = await setupBetterAuth()
+    await engine.createUser({ email: 'round@example.com', password: 'Password1!' })
+    const { principal, refreshToken } = await engine.signIn({ email: 'round@example.com', password: 'Password1!' })
+    await expect(engine.refresh(refreshToken!)).resolves.toMatchObject({ principal })
+  })
+
+  it('a password reset ends the sessions that were open before it', async () => {
+    const db = await createDb()
+    let token = ''
+    const { engine, handler } = createBetterAuthRuntime({
+      db, secret: 'better-auth-test-secret', baseURL: 'http://localhost',
+      sendResetPassword: async (input) => { token = input.token },
+    })
+    const post = (path: string, body: unknown) => handler(new Request(`http://localhost/api/auth${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost' }, body: JSON.stringify(body),
+    }))
+    await engine.createUser({ email: 'reset@example.com', password: 'Attacker1!' })
+    const before = await engine.signIn({ email: 'reset@example.com', password: 'Attacker1!' })
+    expect((await post('/request-password-reset', { email: 'reset@example.com' })).status).toBe(200)
+    expect((await post('/reset-password', { token, newPassword: 'Recovered1!' })).status).toBe(200)
+    await expect(engine.verifySession(before.accessToken)).resolves.toBeNull()
+    await expect(engine.signIn({ email: 'reset@example.com', password: 'Recovered1!' })).resolves.toMatchObject({ principal: { userId: before.principal.userId } })
   })
 
   it('signOut actually revokes the session; createUser rejects roles instead of silently dropping them', async () => {

@@ -95,6 +95,25 @@ describe('createCustomEngine', () => {
     await expect(engine.refresh(refreshB)).resolves.not.toBeNull()
   })
 
+  it('signOut ends the session its refresh token belongs to, when no session id is known any more', async () => {
+    const { db, engine } = await setupEngine()
+    const { userId } = await engine.createUser({ email: 'out@example.com', password: 'pw' })
+    const [first, second] = [
+      await engine.signIn({ email: 'out@example.com', password: 'pw' }),
+      await engine.signIn({ email: 'out@example.com', password: 'pw' }),
+    ]
+    const older = 'refresh-token-of-the-older-format'
+    await db.insert(userSessions).values({
+      id: 'older', userId, refreshTokenHash: await hashToken(older), expiresAt: new Date(Date.now() + 60_000), status: 'active',
+    })
+
+    await engine.signOut('', first.refreshToken)
+    await engine.signOut('', older)
+    await expect(engine.refresh(first.refreshToken!)).resolves.toBeNull()
+    await expect(engine.refresh(older)).resolves.toBeNull()
+    await expect(engine.verifySession(second.accessToken)).resolves.not.toBeNull()
+  })
+
   it('sessionVersion bump invalidates every device access token', async () => {
     const { db, engine } = await setupEngine()
     await engine.createUser({ email: 'b@example.com', password: 'pw' })
