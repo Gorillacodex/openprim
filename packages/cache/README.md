@@ -6,11 +6,56 @@ concurrent loads.
 | Import | What it has |
 | --- | --- |
 | `@openprim/cache` | `createCache(backend)` with `get`, `set`, `del` and `getOrSet`; the `CacheBackend` interface; `namespace` |
+| `@openprim/cache/local` | `createLocalCache`: a small, bounded cache of values inside one process, with expiry and without a backend |
 | `@openprim/cache/shared` | `createSharedCache`: one refresh shared by many server instances, with stale serving; the `RefreshLock` interface |
 | `@openprim/cache/redis` | `createRedisBackend`, `createRedisRefreshLock` (peer: `ioredis`) |
 | `@openprim/cache/kv` | `createKvBackend` for Cloudflare KV |
 | `@openprim/cache/memory` | `createMemoryBackend`, `createMemoryRefreshLock`, for one process: tests and development |
 | `@openprim/cache/health` | `healthCheck(backend)`, a set, get and delete probe |
+
+## Values inside one process
+
+Settings, a feature flag or a key set that every request asks for can stay in memory for a short time. `createLocalCache` has a
+limit and an expiry, and it never stores a failure:
+
+```ts
+import { createLocalCache } from '@openprim/cache/local'
+
+// Once per process, at module scope.
+const settings = createLocalCache<Settings>({
+  maxEntries: 500, // then the least recently used value goes first
+  ttlMs: 30_000, // the oldest answer that may be served
+})
+
+const current = await settings.read(tenantId, () => loadSettings(tenantId))
+
+await saveSettings(tenantId, next)
+settings.delete(tenantId) // a load that is running now will not store the old settings
+```
+
+`createCache(createMemoryBackend())` instead keeps JSON strings behind an async interface, without a limit. `memoize` in
+`@openprim/util/memo` has a limit but no expiry, and it keeps a rejected promise like any other result.
+
+- **Everyone the process serves shares this cache.** A value that belongs to one user or tenant needs that user or tenant in
+  its key, or someone else gets it.
+- **Values are held by reference.** Callers must not change them. Store plain data, not a `Response`, a stream or a connection.
+- **Age counts from the start of the load**, because the answer can be that old. An answer that takes `ttlMs` or longer is not
+  stored.
+- **`{ ttlMs }` on `read` or `set` can only shorten.** A `read` with it also gets no value older than that. A number above the
+  cache's own is a `RangeError`, before anything is served or loaded.
+- **Failures are not stored.** The error of a load reaches its caller, and an answer that the `isFailure` option names is
+  returned. A value that is still fresh stays.
+- **After `delete`, `clear` or `set`, a load that started earlier no longer stores its answer.** This holds in one process:
+  other instances serve their own value until it expires.
+- **`undefined` is not stored.** Return `null` to cache "nothing there". `peek(key)` returns `undefined` when it has no value.
+- **`set` is for a value you have now**, such as one you just wrote. Load the others through `read`, which knows when the load
+  started.
+- **Concurrent reads of one key each load.** On Cloudflare Workers,
+  [I/O objects created in the context of one request handler cannot be accessed from a different request's handler](https://developers.cloudflare.com/workers/observability/errors/#cannot-perform-io-on-behalf-of-a-different-request),
+  so no request here waits for a load that another one started. On a server without that rule, `createCache(backend).getOrSet`
+  joins concurrent callers.
+- **A clock that steps back empties the cache**, because no age is known any more. A step between two calls can go unnoticed.
+  Where that matters, pass a clock that never steps back, such as `now: () => performance.now()` in Node.
 
 ## One refresh for many instances
 
