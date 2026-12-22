@@ -65,7 +65,8 @@
     "test:cf": "vitest run --config vitest.cloudflare.config.ts"
   },
   "dependencies": {
-    "@openprim/db": "workspace:^"
+    "@openprim/db": "workspace:^",
+    "@standard-schema/spec": "catalog:"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4 <6",
@@ -83,7 +84,6 @@
     "@openprim/db": "workspace:*",
     "@cloudflare/workers-types": "catalog:",
     "@electric-sql/pglite": "catalog:",
-    "@standard-schema/spec": "catalog:",
     "@tooling/tsdown-config": "workspace:*",
     "@tooling/vitest-config": "workspace:^",
     "drizzle-orm": "catalog:",

@@ -105,7 +105,7 @@
     "@electric-sql/pglite": "catalog:",
     "@neondatabase/serverless": "catalog:",
     "drizzle-orm": "catalog:",
-    "postgres": "catalog:",
+    "postgres": "^3.4.9 || ^4.0.0",
     "pg": "^8.23.0"
   },
   "peerDependenciesMeta": {
@@ -132,6 +132,7 @@
     "esbuild": "catalog:",
     "miniflare": "4.20260730.0",
     "postgres": "catalog:",
+    "postgres-v4": "npm:postgres@^4.3.0",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

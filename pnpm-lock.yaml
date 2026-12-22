@@ -1609,6 +1609,9 @@ importers:
       postgres:
         specifier: 'catalog:'
         version: 3.4.9
+      postgres-v4:
+        specifier: npm:postgres@^4.3.0
+        version: postgres@4.3.0
       tsdown:
         specifier: 'catalog:'
         version: 0.22.14(@typescript/typescript6@6.0.2)(tsx@4.23.12)
@@ -2108,6 +2111,9 @@ importers:
       '@openprim/db':
         specifier: workspace:^
         version: link:../db
+      '@standard-schema/spec':
+        specifier: 'catalog:'
+        version: 1.1.0
     devDependencies:
       '@cloudflare/vitest-pool-workers':
         specifier: 'catalog:'
@@ -2118,9 +2124,6 @@ importers:
       '@electric-sql/pglite':
         specifier: 'catalog:'
         version: 0.5.5
-      '@standard-schema/spec':
-        specifier: 'catalog:'
-        version: 1.1.0
       '@tooling/tsdown-config':
         specifier: workspace:*
         version: link:../../tooling/tsdown-config
@@ -8223,6 +8226,10 @@ packages:
     resolution: {integrity: sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw==}
     engines: {node: '>=12'}
 
+  postgres@4.3.0:
+    resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
+    engines: {node: '>=18'}
+
   postmark@5.1.0:
     resolution: {integrity: sha512-8lj2Fu94pL3fzx9Sy599opqpK4Z/0/1xCHZS8tbGBnqSS5rAcXtcHQ+TI0Jc4VwlBWma1Ug0Qm98FEe+v94BIQ==}
     engines: {node: '>=18.0.0'}
@@ -13438,6 +13445,8 @@ snapshots:
       xtend: 4.0.2
 
   postgres@3.4.9: {}
+
+  postgres@4.3.0: {}
 
   postmark@5.1.0: {}
 
