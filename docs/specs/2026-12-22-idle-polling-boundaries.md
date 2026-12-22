@@ -36,15 +36,17 @@ The back-off applies only when neither `runNext()` nor `nextDueAt()` is overridd
 
 It ensures that an alarm is pending. Where the back-off applies it also brings a backed-off alarm forward to now, or new work would wait for it. The runner has only the stored alarm to go by after an eviction, so the rule reads nothing else: an alarm more than `REARM_DELAY_MS` and at most `REARM_MAX_DELAY_MS` away is a backed-off one.
 
+The new time is never less than `REARM_DELAY_MS` after the last tick. Otherwise a host that calls `nudge()` on every request would wake the runner once per request while nothing is ready, where the flat re-arm woke it every 1.5 s. The time of the last tick is held in memory, so the first `nudge()` after an eviction is not held back.
+
 - An alarm at most `REARM_DELAY_MS` away stays, as before.
 - An alarm further than `REARM_MAX_DELAY_MS` away cannot come from the back-off. It was set by `nudge(at)` and stays, as before; `nudge(Date.now())` advances it.
 - An alarm in between that `nudge(at)` set is brought forward too. Its wake is kept, as follows.
 
 ### Displaced wakes
 
-The runner remembers the time of each alarm that `nudge()` displaced. A tick first forgets the times that have passed. After its work it arms the earliest of the others again, also when `hasBacklog()` is false and when the tick threw. An earlier `nextDueAt()` still goes first; the displaced time stays remembered for a later tick. If arming a displaced time moves an alarm that `nudge(at)` set during the tick, that alarm is remembered too. `nudge(at)` itself remembers nothing, as before.
+The runner remembers the time of each alarm that `nudge()` displaced, except its own last re-arm: `nextDueAt()` is asked again after the next tick, so that one needs no memory. A tick first forgets the times that have passed. After its work it arms the earliest of the others again, also when `hasBacklog()` is false and when the tick threw. An earlier `nextDueAt()` still goes first; the displaced time stays remembered for a later tick. If arming a displaced time moves an alarm that `nudge(at)` set during the tick, that alarm is remembered too. `nudge(at)` itself remembers nothing, as before.
 
-- The cost is at most one extra wake per displaced alarm. The runner cannot tell its own backed-off alarm from one that `nudge(at)` set, so both count. A drained runner stops waking after the last displaced time.
-- The times are held in memory. An eviction while an earlier alarm is pending loses them, and the next alarm then depends on `hasBacklog()`. After `nudge()` that earlier alarm fires at once, so the gap is short; it lasts longer while ready work keeps re-arming every `REARM_DELAY_MS`.
+- The cost is at most one extra wake per remembered alarm. A fresh instance cannot tell a backed-off alarm of the evicted one from an alarm that `nudge(at)` set, so it remembers both. A drained runner stops waking after the last displaced time.
+- The times are held in memory. An eviction while an earlier alarm is pending loses them, and the next alarm then depends on `hasBacklog()`. After `nudge()` that earlier alarm fires within `REARM_DELAY_MS`, so the gap is short; it lasts longer while ready work keeps re-arming every `REARM_DELAY_MS`.
 
 `hasBacklog()` should still be true while any work remains, work due later included. The default re-arm stops once it is false, and only one alarm is stored: `nudge(at)` does nothing while an earlier one is pending.

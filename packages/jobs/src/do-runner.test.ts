@@ -392,6 +392,7 @@ describe('default back-off while nothing is ready', () => {
     await runner.nudge()
     await delays(alarm, runner, 6)
     queue.push(queued(START))
+    vi.setSystemTime(Date.now() + REARM_DELAY_MS)
     await runner.nudge()
     expect(alarm.delay()).toBe(0)
     await alarm.fire(runner)
@@ -406,6 +407,20 @@ describe('default back-off while nothing is ready', () => {
     await delays(alarm, evicted, ticks)
     await new QueueRunner(alarm.ctx, queue).nudge()
     expect(alarm.delay()).toBe(0)
+  })
+
+  it('nudge() on every request wakes no more often than a flat REARM_DELAY_MS, and leaves no wakes behind', async () => {
+    const alarm = storedAlarm()
+    const runner = new QueueRunner(alarm.ctx, [queued(START + HOUR)])
+    const wakes: number[] = []
+    for (let at = 0; at <= 15_000; at += 100) {
+      while ((alarm.delay() ?? Infinity) <= START + at - Date.now()) wakes.push(await alarm.fire(runner) - START)
+      vi.setSystemTime(START + at)
+      await runner.nudge()
+    }
+    expect(wakes).toEqual(Array.from({ length: 11 }, (_, tick) => tick * REARM_DELAY_MS))
+    // Then only the last nudge() and the back-off are left.
+    expect([await alarm.fire(runner) - START, await alarm.fire(runner) - START]).toEqual([16_500, 16_500 + REARM_MAX_DELAY_MS])
   })
 
   it('nudge() during an idle tick is not pushed back by the back-off', async () => {
@@ -476,7 +491,7 @@ describe('default back-off while nothing is ready', () => {
       await alarm.fire(runner)
       expect(alarm.delay()).toBe(30_000)
       await runner.nudge()
-      expect(await drain(alarm, runner)).toEqual([0, 30_000])
+      expect(await drain(alarm, runner)).toEqual([REARM_DELAY_MS, 30_000])
     })
 
     it.each([[30_000, 20_000], [20_000, 50_000]])('comes back, the earliest first, when two are displaced: %i, then %i during the tick', async (first, second) => {

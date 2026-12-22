@@ -89,12 +89,13 @@ that throws, goes back to 1.5 s. The count is kept in memory, so an eviction sta
 default is best effort; an own `nextDueAt()` is exact.
 
 With the default, call `nudge()` after queuing work that is ready now. It brings a backed-off alarm
-forward to now, also on a fresh instance after an eviction. The stored alarm does not say who set it,
-so every alarm more than 1.5 s and at most 60 s away counts as backed off, one set by `nudge(at)`
-included. The runner remembers the time it displaced and arms it again after the early tick, also when
-`hasBacklog()` is false. This costs at most one extra wake per displaced alarm. The time is held in
-memory: after an eviction while an earlier alarm is pending, the next alarm depends on `hasBacklog()`.
-An alarm further away was set by `nudge(at)` and stays; `nudge(Date.now())` advances any alarm.
+forward to now, or to 1.5 s after the last tick when that is later, so calling it on every request wakes
+the runner no more often than a flat 1.5 s re-arm. After an eviction it brings the alarm forward too. The
+stored alarm does not say who set it, so every alarm more than 1.5 s and at most 60 s away counts as
+backed off, one set by `nudge(at)` included. Unless the runner re-armed that alarm itself, it remembers the
+displaced time and arms it again after the early tick, also when `hasBacklog()` is false. This costs at
+most one extra wake. The time is held in memory: after an eviction while an earlier alarm is pending,
+the next alarm depends on `hasBacklog()`. An alarm further away was set by `nudge(at)` and stays; `nudge(Date.now())` advances any alarm.
 
 `hasBacklog()` should be true while any work remains, work due later included. The default re-arm stops
 once it is false, and only one alarm is stored: `nudge(at)` does nothing while an earlier one is pending.

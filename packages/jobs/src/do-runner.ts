@@ -28,6 +28,10 @@ export abstract class JobRunnerDO<E> {
    * `hasBacklog()`.
    */
   readonly #displaced = new Set<number>()
+  /** The last re-arm from `nextDueAt()`. It is not remembered when displaced: the next tick asks `nextDueAt()` again. */
+  #ownAlarm: number | undefined
+  /** When the last tick ended. In memory only, so the first `nudge()` after an eviction is not held back. */
+  #lastTickAt = -Infinity
 
   constructor(
     protected readonly ctx: DurableObjectAlarmContext,
@@ -40,11 +44,12 @@ export abstract class JobRunnerDO<E> {
    * With no argument, ensure an alarm is pending. With `at`, ensure it is pending by that time.
    * Use `nudge(Date.now())` to advance a future alarm when newly queued work is ready immediately.
    *
-   * With the default `nextDueAt()` and `runNext()`, no argument also brings a backed-off alarm forward to now. The
+   * With the default `nextDueAt()` and `runNext()`, no argument also brings a backed-off alarm forward to now, or to
+   * `REARM_DELAY_MS` after the last tick when that is later, so frequent calls wake no more often than a flat re-arm. The
    * stored alarm does not say who set it, so any alarm more than `REARM_DELAY_MS` and at most `REARM_MAX_DELAY_MS`
-   * away counts as backed off, one from `nudge(at)` included. The tick then arms the displaced time again, also when
-   * `hasBacklog()` is false, so a displaced alarm costs at most one extra wake. That time is held in memory: an eviction
-   * while an earlier alarm is pending falls back to `hasBacklog()`.
+   * away counts as backed off, one from `nudge(at)` included. Unless this instance re-armed it itself, the tick then arms
+   * the displaced time again, also when `hasBacklog()` is false, which costs at most one extra wake. That time is held in
+   * memory: an eviction while an earlier alarm is pending falls back to `hasBacklog()`.
    */
   async nudge(at?: number | Date): Promise<void> {
     const target = typeof at === 'number' ? at : at?.getTime()
@@ -54,11 +59,13 @@ export abstract class JobRunnerDO<E> {
   #scheduleAlarm(target?: number, keepDisplaced = target === undefined): Promise<void> {
     const update = this.#alarmUpdates.then(async () => {
       const pending = await this.ctx.getAlarm()
+      let soonest = Date.now()
       if (pending != null) {
         if (target === undefined ? !this.#isBackedOff(pending) : pending <= target) return
-        if (keepDisplaced) this.#displaced.add(pending)
+        if (keepDisplaced && pending !== this.#ownAlarm) this.#displaced.add(pending)
+        soonest = Math.max(soonest, this.#lastTickAt + REARM_DELAY_MS)
       }
-      await this.ctx.setAlarm(target ?? Date.now())
+      await this.ctx.setAlarm(target ?? soonest)
     })
     // The caller receives any failure. Later updates still run.
     this.#alarmUpdates = update.catch(() => undefined)
@@ -113,11 +120,13 @@ export abstract class JobRunnerDO<E> {
     try {
       await this.runNext()
     } finally {
+      this.#lastTickAt = Date.now()
       // Before nextDueAt(), which may throw. An alarm set during this tick is displaced in turn.
       if (this.#displaced.size > 0) await this.#scheduleAlarm(Math.min(...this.#displaced), true)
       const next = await this.nextDueAt()
       if (next != null) {
-        await this.#scheduleAlarm(Math.max(next, Date.now()))
+        this.#ownAlarm = Math.max(next, Date.now())
+        await this.#scheduleAlarm(this.#ownAlarm)
       }
     }
   }
