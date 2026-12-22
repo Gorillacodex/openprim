@@ -1,5 +1,31 @@
 # @openprim/i18n-translator
 
+## 0.2.0
+
+### Minor Changes
+
+- 3c593b9: The Google adapter implements `listModels()`: it reads every page of `models.list` (`GET /v1beta/models`, `pageSize=1000`, at most 20 pages) with the key in the `x-goog-api-key` header and returns the models that support `generateContent`, by id without the `models/` prefix, labelled with their display name and `capabilities.generate: true`. When the 20th page still names a next page it rejects with the new `ModelListTruncatedError` (`code: 'model_list_truncated'`, structural guard `isModelListTruncatedError`) instead of returning a partial list. Other failures are typed as for generation (`AuthError` for 401/403 or a malformed key, `QuotaExhaustedError`, `RateLimitError`, `TransientError` for 5xx and network failures, `FatalError` for other statuses, `GenerationResponseError` for a malformed page). An injected `createClient` client may provide `models.list`; without it `listModels()` rejects with `GenerationControlError('unsupported_capability')`.
+  
+  `@openprim/i18n-translator` adds `translateTexts`: the same prompt and parsing as `translateEntity`, with no storage. The host passes the source texts and its own `fallbackChain` (required; the compatibility default models are never used) and gets every key back as an own property, including keys such as `__proto__`; provider errors are rethrown rather than recorded, and an answer that is not the fields' JSON rejects with `GenerationResponseError`. `translateEntity` reads source fields and parsed translations as own properties only, so a requested `constructor` field the source lacks is skipped rather than translated from `Object.prototype`.
+- 2ed560c: Typed AI errors say why a call failed. `AIError` gains an optional `failure: ProviderFailure` (`reason`: `key_invalid`, `permission_denied`, `billing`, `quota`, `rate_limit`, `model_not_found`, `blocked`, `empty`, `truncated`, `invalid_json`, `invalid_response`, `timeout`, `network`, `unavailable`, `bad_request` or `unknown`; and when known the HTTP status, the provider's status word and its machine reason, each a closed value (`PROVIDER_STATUSES`, `PROVIDER_DETAIL_REASONS`, `OTHER` for an unknown one), kept by `providerFailureOf`; never the provider's message, which can repeat the prompt, and never the key). The Google adapter sets it on every error, from Google's error answer: a 402 "prepayment credits are depleted" is `billing`, a 403 `SERVICE_DISABLED` or restricted key is `permission_denied`, a 404 is `model_not_found`, and so on. Error classes, messages and retryability are unchanged. The Google text call `call` now rejects a reply with no text that the safety filters blocked with `GenerationResponseError` (`blocked`) instead of returning empty content. `withTimeout` marks its `TransientError` `timeout`. `translateTexts` says why an answer could not be used: `blocked`, `empty`, `truncated` or `invalid_json`.
+- a65a13b: `translateTexts` sends the library's format rules as the system message (only one JSON object, exactly the given field keys with string values, placeholder tokens and line breaks kept; they win over any other instruction), and takes optional `instructions`: host style guidance (the site's domain, its terms, its tone), placed in the user message in a labelled `<style-guidance>` block below the format rules and before the fields. A conflicting instruction cannot change the answer's form, and the parser stays the final check (`GenerationResponseError` for an answer that is not the fields' JSON object). Omitted or blank, no guidance block is sent. Instructions are trimmed and capped at 8,000 characters; longer rejects with a `RangeError` before any request. `translateEntity`'s request is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [3c593b9]
+- Updated dependencies [cd02914]
+- Updated dependencies [2ed560c]
+- Updated dependencies [6b0b58f]
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+- Updated dependencies [8d02d45]
+- Updated dependencies [ea5991c]
+- Updated dependencies [8567d13]
+  - @openprim/ai@0.2.0
+  - @openprim/db@0.3.0
+  - @openprim/jobs@0.3.0
+  - @openprim/i18n-content@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

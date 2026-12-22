@@ -1,5 +1,13 @@
 # @openprim/util
 
+## 0.3.0
+
+### Minor Changes
+
+- 56b13db: Add `@openprim/util/budget`: `createBudget({ scope, limits })` caps how many costly actions (database connections, storage writes, mails, outside calls) one request or job may make. `charge(resource, amount)` counts before the action or throws `BudgetExceededError` and counts nothing; `run` charges and then calls the action; `used`, `remaining` and `snapshot` read the counts. Resource names are inferred from the limits, and an unknown resource or an amount that is not a positive safe integer throws instead of passing. Counting is synchronous and in memory, so concurrent work in one request cannot pass the limit.
+- 8567d13: Add `@openprim/util/outbound-fetch`: one outbound request with `redirect: 'manual'` (Cloudflare Workers refuse `redirect: 'error'` with a TypeError before any request), any 3xx or opaque redirect turned into `OutboundFetchError('redirect')` without following it, an optional request deadline (ended when the response arrives) and caller signal, bounded body reads with their own deadline (`remainingMs` gives what is left of a budget), deadlines that hold against a transport ignoring its signal and are refused above 2^31 - 1 ms (`OUTBOUND_MAX_TIMEOUT_MS`), typed `network` / `deadline` / `canceled` failures, an injectable fetch, and bounded body reads (16 MiB by default). The Google adapter (models.list and generateContent), the Resend adapter, the PayPal payout, subscription and refund requests and the Morning document reader now send through it, so they work inside Workers; before, every one of their requests failed there. The Google adapter also maps an HTTP 400 naming an invalid key (reason `API_KEY_INVALID` or "API key not valid") to `AuthError`, and a redirect to `FatalError`. A redirect answer to Resend is a non-retryable `MailProviderError`.
+- 987b8dd: Add `@openprim/util/visible-poll`: `createVisiblePoll(run, { intervalMs, immediate, onError })` calls `run` at an interval only while the browser tab is shown and never overlaps itself. A run that comes due in a hidden tab happens once when the tab is shown. The handle has `refresh()` (run now, or share the run in flight) and `stop()` (final, aborts a run in flight). A failed run goes to `onError` and polling goes on. Without a `document` the poll is inert, and an `intervalMs` that is not positive and finite or is above 2^31 - 1 ms is a `RangeError`.
+
 ## 0.2.0
 
 ### Minor Changes

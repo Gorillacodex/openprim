@@ -1,5 +1,23 @@
 # @openprim/billing
 
+## 0.1.2
+
+### Patch Changes
+
+- 8567d13: Add `@openprim/util/outbound-fetch`: one outbound request with `redirect: 'manual'` (Cloudflare Workers refuse `redirect: 'error'` with a TypeError before any request), any 3xx or opaque redirect turned into `OutboundFetchError('redirect')` without following it, an optional request deadline (ended when the response arrives) and caller signal, bounded body reads with their own deadline (`remainingMs` gives what is left of a budget), deadlines that hold against a transport ignoring its signal and are refused above 2^31 - 1 ms (`OUTBOUND_MAX_TIMEOUT_MS`), typed `network` / `deadline` / `canceled` failures, an injectable fetch, and bounded body reads (16 MiB by default). The Google adapter (models.list and generateContent), the Resend adapter, the PayPal payout, subscription and refund requests and the Morning document reader now send through it, so they work inside Workers; before, every one of their requests failed there. The Google adapter also maps an HTTP 400 naming an invalid key (reason `API_KEY_INVALID` or "API key not valid") to `AuthError`, and a redirect to `FatalError`. A redirect answer to Resend is a non-retryable `MailProviderError`.
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+- Updated dependencies [8d02d45]
+- Updated dependencies [ea5991c]
+- Updated dependencies [56b13db]
+- Updated dependencies [8567d13]
+- Updated dependencies [987b8dd]
+  - @openprim/db@0.3.0
+  - @openprim/jobs@0.3.0
+  - @openprim/util@0.3.0
+  - @openprim/ledger@0.1.2
+  - @openprim/tax@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

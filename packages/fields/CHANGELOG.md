@@ -1,5 +1,17 @@
 # @openprim/fields
 
+## 0.2.1
+
+### Patch Changes
+
+- 7b26efa: `previewFieldBlockChange` now validates a patched template before it issues an impact token, and accepts the host's code blocks as an optional fourth argument, `{ codeBlocks }`. Pass the same code blocks you pass to `applyFieldBlockChange`. Without them, a template that nests a code block not stored in `field_block_definitions` is rejected with a `validation` error ("block template references missing definition"), where earlier versions previewed it without validating the template.
+- 8b79c03: Native Fields export lists each immutable group version once when a pinned clone source is also pinned directly by exported values, including a source group whose current definition was deleted, so the manifest parses on import. Import remapping reads and writes entity and relationship values in their stored `{ entityType, id }` shape; the host remapper still receives and returns `{ entityType, entityId }`.
+- d84b507: Accept a host media metadata resolver when validating media fields in Block documents.
+- 076106a: Preserve values from digest-pinned clone definitions during native export and import, including nested validation, reference mapping, and sensitive field redaction.
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+  - @openprim/db@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

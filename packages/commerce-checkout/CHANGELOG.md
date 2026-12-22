@@ -1,5 +1,20 @@
 # @openprim/commerce-checkout
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+- Updated dependencies [8567d13]
+  - @openprim/db@0.3.0
+  - @openprim/billing@0.1.2
+  - @openprim/commerce-catalog@0.1.2
+  - @openprim/commerce-cart@0.1.2
+  - @openprim/commerce-fulfillment@0.1.2
+  - @openprim/commerce-orders@0.1.2
+  - @openprim/tax@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @openprim/i18n
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [56b13db]
+- Updated dependencies [8567d13]
+- Updated dependencies [987b8dd]
+  - @openprim/util@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

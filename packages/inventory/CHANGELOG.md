@@ -1,5 +1,14 @@
 # @openprim/inventory
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [4aeb859]
+- Updated dependencies [ca0b6bf]
+  - @openprim/db@0.3.0
+  - @openprim/ledger@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes
