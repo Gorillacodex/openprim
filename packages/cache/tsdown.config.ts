@@ -6,6 +6,7 @@ export default defineConfig(
     entry: [
       'src/index.ts',
       'src/health.ts',
+      'src/local.ts',
       'src/memory.ts',
       'src/kv.ts',
       'src/redis.ts',

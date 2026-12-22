@@ -274,6 +274,9 @@
           "name": "kv"
         },
         {
+          "name": "local"
+        },
+        {
           "name": "memory"
         },
         {
