@@ -10,6 +10,7 @@ import {
   getPaypalApiBaseUrl,
   getPaypalFetch,
   mapSubscriptionRecord,
+  minorUnitsToDecimal,
   type PaypalCapture,
   type PaypalCreds,
   PaypalApiError,
@@ -18,6 +19,9 @@ import {
   type PaypalRefund,
   type PaypalSubscriptionRecord,
 } from './types.js'
+
+/** PayPal's limit for custom_id. */
+const MAX_CUSTOM_ID = 127
 
 function encodeBasicAuth(value: string): string {
   return btoa(value)
@@ -86,12 +90,28 @@ export class PaypalClient {
           // PayPal leaves the amount out of its default answer.
           Prefer: 'return=representation',
         },
-        body: JSON.stringify({ amount: { currency_code: currency, value: (req.amount / 100).toFixed(2) } }),
+        // The key also travels as custom_id, so findRefund can recognise this refund later.
+        body: JSON.stringify({
+          amount: { currency_code: currency, value: minorUnitsToDecimal(req.amount, currency) },
+          ...(req.refundKey.length <= MAX_CUSTOM_ID ? { custom_id: req.refundKey } : {}),
+        }),
       },
       [200, 201, 202],
     )
     // The money has moved by now, so read the missing amount instead of reporting a failure.
     return refund.status === 'COMPLETED' && refund.id && !refund.amount ? this.getRefund(refund.id) : refund
+  }
+
+  /** The one refund made under this key, or undefined. Only reads: PayPal lists the refunds of a capture on its order. */
+  async findRefund(captureId: string, refundKey: string): Promise<PaypalRefund | undefined> {
+    const capture = await this.getCapture(captureId)
+    const orderId = capture.supplementary_data?.related_ids?.order_id
+    if (!orderId) return undefined
+    const order = await this.requestJson<PaypalOrder>(`/v2/checkout/orders/${encodeURIComponent(orderId)}`, { method: 'GET' })
+    const found = (order.purchase_units ?? [])
+      .flatMap((unit) => unit.payments?.refunds ?? [])
+      .filter((refund) => refund.custom_id === refundKey)
+    return found.length === 1 ? found[0] : undefined
   }
 
   async getRefund(id: string): Promise<PaypalRefund> {

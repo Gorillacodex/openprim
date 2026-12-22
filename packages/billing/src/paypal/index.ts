@@ -139,6 +139,7 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
   }
 
+  /** Looks up the refund made under `refundKey`. It only reads, and finds refunds sent by version 0.2 or later. */
   async reconcileRefund(
     req: RefundReconciliationRequest,
   ): Promise<RefundReconciliationResult> {
@@ -147,13 +148,9 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
 
     try {
-      const refund = await this.client.refundCapture({
-        refundKey: req.refundKey,
-        chargeKey: req.providerChargeId,
-        refundId: req.refundKey,
-        providerChargeId: req.providerChargeId,
-        amount: Number(req.amountMinor),
-      })
+      const refund = await this.client.findRefund(req.providerChargeId, req.refundKey)
+      // No evidence is not proof of failure, so it never permits another refund.
+      if (!refund) return { kind: 'pending_or_unknown' }
       const { amountMinor, currency } = parsePositivePaypalMoney(refund.amount)
       if (refund.status === 'PENDING') {
         return { kind: 'pending_or_unknown' }
@@ -176,8 +173,16 @@ export class PaypalProvider implements PaymentProvider, SubscriptionProvider, Pa
     }
   }
 
-  /** Reconcile a recurring PAYMENT.SALE.COMPLETED settlement, never a capture. */
+  /** @deprecated It SENDS a refund, whatever its name says. Call `refundSale`, once per refund. */
   async reconcileSaleRefund(req: RefundReconciliationRequest): Promise<RefundReconciliationResult> {
+    return this.refundSale(req)
+  }
+
+  /**
+   * Sends a refund of a recurring payment (PAYMENT.SALE.COMPLETED), never of a capture. PayPal repeats its answer for the same
+   * `refundKey` only while it remembers the key, so do not call this again to find out what happened to a refund.
+   */
+  async refundSale(req: RefundReconciliationRequest): Promise<RefundReconciliationResult> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.providerChargeId) || !/^[A-Za-z0-9._:-]{1,38}$/.test(req.refundKey)
       || !['USD', 'EUR', 'GBP', 'ILS', 'AUD', 'CAD'].includes(req.currency)
       || req.amountMinor <= 0n || req.amountMinor > BigInt(Number.MAX_SAFE_INTEGER))

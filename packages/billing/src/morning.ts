@@ -89,6 +89,12 @@ function minorToMajor(amount: number): number {
   return Number(`${whole}.${String(amount % 100).padStart(2, '0')}`)
 }
 
+/** ISO 4217 currencies without two decimals. This adapter counts in hundredths, so their amounts would be off by a factor. */
+const OTHER_DECIMALS = new Set([
+  'BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'UYI', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+  'BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND', 'CLF', 'UYW',
+])
+
 function requireChargeExtra<T>(value: T | null | undefined, field: string): T {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
     throw new InvalidRequestError(`Morning charge requires ${field}`, { field })
@@ -196,9 +202,12 @@ export const morning: ProviderFactory = (credentials: unknown): PaymentProvider 
       const successUrl = requireChargeExtra(extras.successUrl, 'morning.successUrl')
       const failureUrl = requireChargeExtra(extras.failureUrl, 'morning.failureUrl')
       const notifyUrl = requireChargeExtra(extras.notifyUrl, 'morning.notifyUrl')
+      const currency = req.currency.toUpperCase()
+      if (OTHER_DECIMALS.has(currency)) {
+        throw new InvalidRequestError(`Morning charges do not support ${currency}`, { field: 'currency' })
+      }
       const accessToken = await exchangeToken(baseUrl, apiUser, apiPass, fetchImpl)
       const description = extras.description ?? `charge:${req.chargeKey}`
-      const currency = req.currency.toUpperCase()
       const vatType = extras.vatType ?? 0
       const response = await fetchImpl(`${baseUrl}/payments/form`, {
         method: 'POST',
@@ -280,7 +289,8 @@ export const morning: ProviderFactory = (credentials: unknown): PaymentProvider 
       const firstTransaction = transactions[0] as Record<string, unknown> | undefined
       const currency = firstTransaction?.currency
       const providerRef = object.id
-      if (!chargeKey || amount === null || typeof currency !== 'string' || typeof providerRef !== 'string') {
+      if (!chargeKey || amount === null || typeof currency !== 'string' || OTHER_DECIMALS.has(currency.toUpperCase())
+        || typeof providerRef !== 'string') {
         return { eventId, kind: 'other', raw: payload }
       }
       return {
