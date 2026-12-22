@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { undeclaredImports } from './undeclared-imports.mjs'
 
 const TARBALL_SMOKE_PACKAGES = new Set([
   '@openprim/content',
@@ -215,6 +216,7 @@ async function run() {
     .map((entry) => path.join(packagesDir, entry.name))
 
   const imported = []
+  const undeclared = []
 
   for (const dir of packageDirs) {
     const manifestPath = path.join(dir, 'package.json')
@@ -259,10 +261,16 @@ async function run() {
       imported.push(`${pkg.name}${entry.subpath === '.' ? '' : entry.subpath.slice(1)}`)
     }
 
+    for (const { name, files } of undeclaredImports(path.join(dir, 'dist'), pkg)) {
+      undeclared.push(`${pkg.name} imports ${name} in dist/${files.join(', dist/')}`)
+    }
+
     if (TARBALL_SMOKE_PACKAGES.has(pkg.name)) {
       await smokeTarball(root, dir, pkg, entries)
     }
   }
+
+  assert.equal(undeclared.length, 0, `SMOKE EXPORTS FAIL: built files import packages their manifest does not declare:\n${undeclared.join('\n')}`)
 
   console.log(
     `SMOKE EXPORTS PASS: generated export walk imported ${imported.length} built export targets; packed and installed ${TARBALL_SMOKE_PACKAGES.size} public D1 packages`,

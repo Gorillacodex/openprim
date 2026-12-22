@@ -1112,7 +1112,8 @@
       "version": "0.3.0",
       "directory": "packages/jobs",
       "deps": [
-        "@openprim/db"
+        "@openprim/db",
+        "@standard-schema/spec"
       ],
       "peer": [
         "@cloudflare/workers-types",

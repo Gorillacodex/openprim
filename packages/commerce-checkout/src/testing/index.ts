@@ -16,7 +16,6 @@ import type {
   FulfillmentPorts,
   StorageAdapter,
 } from '@openprim/commerce-fulfillment'
-import type pg from 'pg'
 
 export type FakeProviderMode =
   | { kind: 'requires_client_action'; clientSecret?: string; providerRef?: string }
@@ -171,7 +170,12 @@ export interface PgDedupStore extends DedupStore {
   readonly marked: string[]
 }
 
-export function createPgDedupStore(pool: pg.Pool): PgDedupStore {
+/** The part of a `pg` Pool the store uses, so that these types do not need the `pg` package. */
+export interface PgDedupPool {
+  query(text: string, values: unknown[]): Promise<{ rowCount: number | null }>
+}
+
+export function createPgDedupStore(pool: PgDedupPool): PgDedupStore {
   const claims: string[] = []
   const marked: string[] = []
 

@@ -9,7 +9,6 @@ import type { Querier, TransactionalDatabase } from './index.js'
 import { createNeonHttpClient } from './postgres/neon-http.js'
 import { createNeonServerlessClient } from './postgres/neon-serverless.js'
 import { createNodePgClient } from './postgres/node-pg.js'
-import { createPostgresJsClient } from './postgres/postgres-js.js'
 import { anyOf, insertMany, tuplesIn, upsertMany, type ArrayElementType, type SetValue } from './set-based.js'
 
 // The real client of each network driver, talking the wire protocol to an in-process PGlite. It shows what each client
@@ -137,13 +136,20 @@ describe('set-based writes and conditions through each network driver', () => {
     }
   })
 
-  it('postgres-js', async () => {
+  it.each(['postgres', 'postgres-v4'])('postgres-js over the %s package', async (name) => {
+    const driver: object = await import(name)
+    vi.doMock('postgres', () => driver)
+    vi.resetModules()
+    const { createPostgresJsClient } = await import('./postgres/postgres-js.js')
     const db = createPostgresJsClient({ connectionString: `postgres://postgres@127.0.0.1:${port}/postgres?max=1`, schema })
     try {
+      // Only version 4 has `batch`, so this shows which of the two is running.
+      expect('batch' in (Reflect.get(db, '$client') as Sql)).toBe(name === 'postgres-v4')
       await exercise(db)
       await exerciseTransaction(db)
     } finally {
       await (Reflect.get(db, '$client') as Sql).end()
+      vi.doUnmock('postgres')
     }
   })
 
