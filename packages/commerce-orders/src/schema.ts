@@ -32,6 +32,10 @@ export const order = pgTable(
     failureReason: text('failure_reason'),
     idempotencyKey: text('idempotency_key').notNull(),
     requestHash: text('request_hash').notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    shippingTaxMinor: bigint('shipping_tax_minor', { mode: 'bigint' }),
+    shippingTaxEvidence: jsonb('shipping_tax_evidence').$type<object>(),
+    taxRef: text('tax_ref'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -51,6 +55,11 @@ export const orderLine = pgTable('order_line', {
   unitPrice: bigint('unit_price', { mode: 'bigint' }).notNull(),
   lineTotal: bigint('line_total', { mode: 'bigint' }).notNull(),
   vendorId: text('vendor_id'),
+  title: text('title'),
+  /** What the buyer paid for the line: discount off, tax in. */
+  paidMinor: bigint('paid_minor', { mode: 'bigint' }),
+  taxMinor: bigint('tax_minor', { mode: 'bigint' }),
+  taxEvidence: jsonb('tax_evidence').$type<object>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
