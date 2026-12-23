@@ -1,5 +1,7 @@
 # Commerce checkout
 
+More on the package page: [openprim.net/packages/commerce-checkout](https://openprim.net/packages/commerce-checkout)
+
 The root entrypoint retains the existing authenticated checkout, settlement and recovery
 operations. The optional `@openprim/commerce-checkout/purchase` entrypoint composes
 complete fixed-price physical purchases through the existing catalog, inventory commitments,

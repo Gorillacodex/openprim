@@ -2,6 +2,8 @@
 
 Reach people by email, web push or in-app inbox, whichever they've chosen.
 
+More on the package page: [openprim.net/packages/notifications](https://openprim.net/packages/notifications)
+
 ```sh
 npm install @openprim/notifications @openprim/db drizzle-orm @electric-sql/pglite
 ```

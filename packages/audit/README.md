@@ -2,6 +2,8 @@
 
 An append-only log of who did what.
 
+More on the package page: [openprim.net/packages/audit](https://openprim.net/packages/audit)
+
 ```sh
 npm install @openprim/audit @openprim/db drizzle-orm @electric-sql/pglite
 ```

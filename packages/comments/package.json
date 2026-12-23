@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Threaded comments with moderation and optional AI spam filtering.",
+  "homepage": "https://openprim.net/packages/comments",
+  "keywords": [
+    "threaded-comments",
+    "nested-comments",
+    "comment-moderation",
+    "spam-filter",
+    "comments",
+    "moderation",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

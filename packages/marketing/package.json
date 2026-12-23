@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Contact lists and campaigns that check consent and unsubscribes before anything is sent.",
+  "homepage": "https://openprim.net/packages/marketing",
+  "keywords": [
+    "newsletter",
+    "email-campaigns",
+    "email-marketing",
+    "unsubscribe",
+    "double-opt-in",
+    "email-consent",
+    "contact-lists",
+    "brevo",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

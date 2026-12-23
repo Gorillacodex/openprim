@@ -2,6 +2,8 @@
 
 Count usage against what each plan includes, and stop it at the limit.
 
+More on the package page: [openprim.net/packages/metering](https://openprim.net/packages/metering)
+
 ```sh
 npm install @openprim/metering @openprim/db drizzle-orm @electric-sql/pglite
 ```

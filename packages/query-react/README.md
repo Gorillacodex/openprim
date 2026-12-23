@@ -1,5 +1,7 @@
 # @openprim/query-react
 
+More on the package page: [openprim.net/packages/query-react](https://openprim.net/packages/query-react)
+
 Opt-in headless TanStack Query helpers. React and TanStack remain adopter-supplied peers; other OpenPrim packages do not depend on this package.
 
 ## Navigation preparation

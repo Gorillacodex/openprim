@@ -1,5 +1,7 @@
 # Commerce orders
 
+More on the package page: [openprim.net/packages/commerce-orders](https://openprim.net/packages/commerce-orders)
+
 ## Explicit net shipping
 
 NewOrder accepts `shipping` as nonnegative bigint minor units; omitted and zero are the same

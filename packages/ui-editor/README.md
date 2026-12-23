@@ -2,6 +2,8 @@
 
 A rich text editor for React, built on Tiptap.
 
+More on the package page: [openprim.net/packages/ui-editor](https://openprim.net/packages/ui-editor)
+
 ```sh
 npm install @openprim/ui-editor react react-dom
 ```

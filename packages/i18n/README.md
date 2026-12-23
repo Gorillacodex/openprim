@@ -2,6 +2,8 @@
 
 Translations, plurals, number formats, right-to-left text and locale URLs.
 
+More on the package page: [openprim.net/packages/i18n](https://openprim.net/packages/i18n)
+
 ```sh
 npm install @openprim/i18n
 ```

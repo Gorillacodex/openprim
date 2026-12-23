@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Colors, corners, shadows and type for your whole app, as CSS variables.",
+  "homepage": "https://openprim.net/packages/ui-tokens",
+  "keywords": [
+    "design-tokens",
+    "css-variables",
+    "theming",
+    "dark-mode",
+    "color-contrast",
+    "design-system",
+    "tailwindcss",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

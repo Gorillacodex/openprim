@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Track balances in any currency, with a full history and checks against overspending.",
+  "homepage": "https://openprim.net/packages/ledger",
+  "keywords": [
+    "wallet",
+    "account-balance",
+    "store-credit",
+    "credits",
+    "overspending",
+    "transaction-history",
+    "vesting",
+    "idempotency",
+    "ledger",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
+  "homepage": "https://openprim.net/packages/uploads",
+  "keywords": [
+    "file-upload",
+    "file-validation",
+    "magic-bytes",
+    "mime-type",
+    "multipart-upload",
+    "presigned-url",
+    "storage-quota",
+    "cloudflare-r2",
+    "cloudflare-workers",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

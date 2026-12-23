@@ -2,6 +2,8 @@
 
 Navigation menus you can nest and reorder.
 
+More on the package page: [openprim.net/packages/menus](https://openprim.net/packages/menus)
+
 ```sh
 npm install @openprim/menus @openprim/db drizzle-orm @electric-sql/pglite
 ```

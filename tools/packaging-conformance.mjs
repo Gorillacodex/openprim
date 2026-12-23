@@ -7,6 +7,8 @@ const PACKAGES_DIR = path.join(ROOT, 'packages')
 const ALLOWLIST_FILE = path.join(ROOT, 'tools', 'packaging-conformance.allowlist.json')
 const VOIDED_RELEASES_FILE = path.join(ROOT, 'tools', 'packaging-conformance.voided-releases.json')
 const SIBLING_PREFIX = '@openprim/'
+const PACKAGE_PAGES = 'https://openprim.net/packages/'
+const MIN_KEYWORDS = 6
 const packageDirs = fs
   .readdirSync(PACKAGES_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -182,6 +184,17 @@ function validatePackage(pkg, allowlist, releaseFloors) {
   if (pkg.private === true || pkg.publishConfig?.access !== 'public' ||
     pkg.publishConfig?.registry !== 'https://registry.npmjs.org/') {
     violations.push(`${pkg.name}: package must be configured for public npm publication`)
+  }
+
+  const homepage = PACKAGE_PAGES + pkg.name.slice(SIBLING_PREFIX.length)
+  if (pkg.homepage !== homepage) {
+    violations.push(`${pkg.name}: homepage must be "${homepage}"`)
+  }
+
+  const keywords = Array.isArray(pkg.keywords) ? pkg.keywords : []
+  const usable = new Set(keywords.filter((word) => typeof word === 'string' && word.trim() !== ''))
+  if (usable.size < MIN_KEYWORDS) {
+    violations.push(`${pkg.name}: keywords must have at least ${MIN_KEYWORDS} different words people search npm for`)
   }
 
   if (pkg.type !== 'module' && !isAllowed(allowlist, pkg.name, 'type')) {

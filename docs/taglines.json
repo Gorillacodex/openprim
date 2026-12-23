@@ -57,7 +57,7 @@
     "realtime": "WebSockets that reconnect on their own, with typed events and helpers for Cloudflare Workers.",
     "realtime-react": "React hooks for live events and who's online.",
     "record-store": "Append-only records you can page through, in memory, Postgres or D1.",
-    "search": "One search across everything in your app. You plug in what it searches.",
+    "search": "One search across everything in your app, with results grouped by type.",
     "seo": "Sitemaps, robots.txt, canonical URLs, hreflang and structured data.",
     "tax": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
     "tenancy": "Teams, members and roles for apps with many customers.",

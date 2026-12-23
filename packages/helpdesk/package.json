@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Support conversations with status history, attachments and response deadlines.",
+  "homepage": "https://openprim.net/packages/helpdesk",
+  "keywords": [
+    "helpdesk",
+    "support-tickets",
+    "customer-support",
+    "sla",
+    "ticket-status",
+    "support-messages",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

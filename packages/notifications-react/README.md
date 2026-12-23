@@ -2,6 +2,8 @@
 
 A notification bell and list for React.
 
+More on the package page: [openprim.net/packages/notifications-react](https://openprim.net/packages/notifications-react)
+
 ```sh
 npm install @openprim/notifications-react react react-dom
 ```

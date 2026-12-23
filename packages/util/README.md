@@ -1,5 +1,7 @@
 # Utility leaves
 
+More on the package page: [openprim.net/packages/util](https://openprim.net/packages/util)
+
 Import the named capability you need; the package export map and declaration files describe
 its independent typed leaves. Host/provider/framework adapters remain in their owning modules.
 

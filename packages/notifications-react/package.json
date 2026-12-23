@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A notification bell and list for React.",
+  "homepage": "https://openprim.net/packages/notifications-react",
+  "keywords": [
+    "notification-bell",
+    "notification-inbox",
+    "in-app-notifications",
+    "notification-center",
+    "notifications",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

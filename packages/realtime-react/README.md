@@ -2,6 +2,8 @@
 
 React hooks for live events and who's online.
 
+More on the package page: [openprim.net/packages/realtime-react](https://openprim.net/packages/realtime-react)
+
 ```sh
 npm install @openprim/realtime-react @openprim/realtime react
 ```

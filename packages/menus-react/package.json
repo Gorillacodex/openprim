@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A menu editor for React.",
+  "homepage": "https://openprim.net/packages/menus-react",
+  "keywords": [
+    "menu-editor",
+    "menu-builder",
+    "navigation-menu",
+    "nested-menu",
+    "cms",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

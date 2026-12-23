@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Discount codes: percentage, fixed amount or buy one get one, with usage limits.",
+  "homepage": "https://openprim.net/packages/commerce-promotions",
+  "keywords": [
+    "discount-codes",
+    "coupon-codes",
+    "promo-codes",
+    "coupons",
+    "discounts",
+    "bogo",
+    "usage-limits",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

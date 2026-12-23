@@ -1,5 +1,7 @@
 # OpenPrim UI primitives
 
+More on the package page: [openprim.net/packages/ui-primitives](https://openprim.net/packages/ui-primitives)
+
 Choose a UI engine and install its peer packages with `@openprim/ui-primitives`.
 
 ## Radix

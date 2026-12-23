@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "WebSockets that reconnect on their own, with typed events and helpers for Cloudflare Workers.",
+  "homepage": "https://openprim.net/packages/realtime",
+  "keywords": [
+    "websocket",
+    "auto-reconnect",
+    "live-updates",
+    "typed-events",
+    "realtime",
+    "durable-objects",
+    "cloudflare-queues",
+    "cloudflare-workers",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

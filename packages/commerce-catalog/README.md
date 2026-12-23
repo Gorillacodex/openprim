@@ -1,5 +1,7 @@
 # Commerce catalog
 
+More on the package page: [openprim.net/packages/commerce-catalog](https://openprim.net/packages/commerce-catalog)
+
 Native product, variant, explicit currency pricing and public/admin read contracts. The root
 module is headless; optional capabilities are separate public subpaths. Use the documented
 schema/migrations and native write operations, not application-private copies of the engine.

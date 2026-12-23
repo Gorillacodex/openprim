@@ -1,5 +1,7 @@
 # @openprim/comments
 
+More on the package page: [openprim.net/packages/comments](https://openprim.net/packages/comments)
+
 Host-pluggable threaded comments with a provider-free moderation seam and an opt-in decision-model bridge.
 
 ## Entrypoints

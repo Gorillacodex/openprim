@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Teams, members and roles for apps with many customers.",
+  "homepage": "https://openprim.net/packages/tenancy",
+  "keywords": [
+    "multi-tenant",
+    "multi-tenancy",
+    "organizations",
+    "teams",
+    "rbac",
+    "roles",
+    "permissions",
+    "row-level-security",
+    "saas",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

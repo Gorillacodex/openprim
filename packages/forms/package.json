@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Define a form, validate it, block spam and store the submissions.",
+  "homepage": "https://openprim.net/packages/forms",
+  "keywords": [
+    "form-submissions",
+    "contact-form",
+    "form-validation",
+    "spam-protection",
+    "honeypot",
+    "forms",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

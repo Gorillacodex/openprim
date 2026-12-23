@@ -5,7 +5,20 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES_DIR = path.join(ROOT, 'packages')
 const REGISTRY_PATH = path.join(ROOT, 'docs/registry.json')
+const README_PATH = path.join(ROOT, 'README.md')
+const README_LIST = /(<!-- packages:start[^\n]*-->\n)[\s\S]*?(<!-- packages:end -->)/
 const MODULE_PREFIX = '@openprim/'
+
+// The README lists a package under the family that has the first word of its name, or under Foundations.
+const FAMILIES = {
+  'Accounts and access': ['audit', 'auth', 'entitlements', 'tenancy'],
+  Money: ['affiliate', 'billing', 'invoicing', 'ledger', 'metering', 'tax'],
+  Commerce: ['commerce', 'inventory'],
+  'Content and language': ['comments', 'content', 'fields', 'forms', 'i18n', 'menus', 'seo'],
+  'Messages and support': ['helpdesk', 'mail', 'marketing', 'notifications'],
+  Foundations: [],
+  Interface: ['perf', 'query', 'ui'],
+}
 
 function fatal(detail) {
   console.error(`REGISTRY VALIDATE FAIL: ${detail}`)
@@ -125,6 +138,23 @@ function registryEntry({ directory, manifest }) {
   }
 }
 
+function familyOf(name) {
+  const word = name.split('-')[0]
+  return Object.keys(FAMILIES).find(family => FAMILIES[family].includes(word)) ?? 'Foundations'
+}
+
+function readmeList(modules) {
+  const packages = Object.entries(modules).map(([id, { description }]) => ({
+    name: id.slice(MODULE_PREFIX.length),
+    description,
+  }))
+  return Object.keys(FAMILIES).flatMap(family => {
+    const lines = packages.filter(({ name }) => familyOf(name) === family).map(({ name, description }) =>
+      `- [${MODULE_PREFIX}${name}](https://openprim.net/packages/${name})${description ? `: ${description}` : ''}`)
+    return lines.length ? [`### ${family}`, lines.join('\n')] : []
+  }).join('\n\n')
+}
+
 const packages = discoverModulePackages()
 const modules = Object.fromEntries(
   [...packages.keys()].sort().map(name => [name, registryEntry(packages.get(name))]),
@@ -137,12 +167,22 @@ const expected = JSON.stringify({
   modules,
 }, null, 2) + '\n'
 
+const readme = readText(README_PATH, 'README.md')
+if (!README_LIST.test(readme)) {
+  fatal('README.md must have packages:start and packages:end comments around its package list')
+}
+const expectedReadme = readme.replace(README_LIST, (_, start, end) => `${start}\n${readmeList(modules)}\n\n${end}`)
+
 if (process.argv[2] === '--write') {
   fs.writeFileSync(REGISTRY_PATH, expected)
-  console.log(`REGISTRY GENERATED: ${packages.size} packages in docs/registry.json`)
+  fs.writeFileSync(README_PATH, expectedReadme)
+  console.log(`REGISTRY GENERATED: ${packages.size} packages in docs/registry.json and README.md`)
 } else {
   if (readText(REGISTRY_PATH, 'docs/registry.json') !== expected) {
     fatal('docs/registry.json differs from the package manifests. Run pnpm gen:registry.')
   }
-  console.log(`REGISTRY VALIDATE PASS: docs/registry.json matches ${packages.size} package manifests`)
+  if (readme !== expectedReadme) {
+    fatal('The package list in README.md differs from the package manifests. Run pnpm gen:registry.')
+  }
+  console.log(`REGISTRY VALIDATE PASS: docs/registry.json and README.md match ${packages.size} package manifests`)
 }

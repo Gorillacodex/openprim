@@ -2,6 +2,8 @@
 
 React hooks for product pages and lists.
 
+More on the package page: [openprim.net/packages/commerce-catalog-react](https://openprim.net/packages/commerce-catalog-react)
+
 ```sh
 npm install @openprim/commerce-catalog-react react react-dom
 ```

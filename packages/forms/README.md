@@ -2,6 +2,8 @@
 
 Define a form, validate it, block spam and store the submissions.
 
+More on the package page: [openprim.net/packages/forms](https://openprim.net/packages/forms)
+
 ```sh
 npm install @openprim/forms @openprim/db drizzle-orm @electric-sql/pglite
 ```

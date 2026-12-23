@@ -2,6 +2,8 @@
 
 Keeps track of who's on which plan, until when, and what it includes.
 
+More on the package page: [openprim.net/packages/entitlements](https://openprim.net/packages/entitlements)
+
 ```sh
 npm install @openprim/entitlements @openprim/db drizzle-orm @electric-sql/pglite
 ```

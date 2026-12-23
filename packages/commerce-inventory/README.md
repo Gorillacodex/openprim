@@ -1,5 +1,7 @@
 # Commerce inventory
 
+More on the package page: [openprim.net/packages/commerce-inventory](https://openprim.net/packages/commerce-inventory)
+
 A PostgreSQL reservation ledger with one active-capacity definition: a hold counts until
 it is consumed or released. Expiry alone does not make capacity available. The existing
 reserve, direct commit and stock-correction operations serialize on the item row and read

@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A shopping cart saved to your database, for guests and signed-in customers.",
+  "homepage": "https://openprim.net/packages/commerce-cart",
+  "keywords": [
+    "shopping-cart",
+    "guest-cart",
+    "cart-merge",
+    "persistent-cart",
+    "cart",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -2,6 +2,8 @@
 
 Upload hooks and a media library for React.
 
+More on the package page: [openprim.net/packages/uploads-react](https://openprim.net/packages/uploads-react)
+
 ```sh
 npm install @openprim/uploads-react react react-dom
 ```

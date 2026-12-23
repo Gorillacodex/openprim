@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A content editor for React with autosave, plus a consent banner.",
+  "homepage": "https://openprim.net/packages/content-react",
+  "keywords": [
+    "content-editor",
+    "autosave",
+    "cookie-consent",
+    "consent-banner",
+    "cms",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Background jobs with retries, on Postgres or Cloudflare Queues.",
+  "homepage": "https://openprim.net/packages/jobs",
+  "keywords": [
+    "background-jobs",
+    "job-queue",
+    "retries",
+    "scheduled-jobs",
+    "transactional-outbox",
+    "queue",
+    "typescript",
+    "drizzle",
+    "postgres",
+    "cloudflare-queues",
+    "durable-objects",
+    "cloudflare-workers"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

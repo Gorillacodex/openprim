@@ -2,6 +2,8 @@
 
 Contact lists and campaigns that check consent and unsubscribes before anything is sent.
 
+More on the package page: [openprim.net/packages/marketing](https://openprim.net/packages/marketing)
+
 ```sh
 npm install @openprim/marketing
 ```

@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Products, variants, categories and prices in any currency.",
+  "homepage": "https://openprim.net/packages/commerce-catalog",
+  "keywords": [
+    "product-catalog",
+    "product-variants",
+    "product-categories",
+    "multi-currency",
+    "pricing",
+    "products",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

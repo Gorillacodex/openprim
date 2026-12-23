@@ -2,6 +2,8 @@
 
 React editors for custom fields and content blocks.
 
+More on the package page: [openprim.net/packages/fields-react](https://openprim.net/packages/fields-react)
+
 ```sh
 npm install @openprim/fields-react react react-dom
 ```

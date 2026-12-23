@@ -6,6 +6,16 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A rich text editor for React, built on Tiptap.",
+  "homepage": "https://openprim.net/packages/ui-editor",
+  "keywords": [
+    "rich-text-editor",
+    "wysiwyg",
+    "text-editor",
+    "rtl",
+    "tiptap",
+    "react",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

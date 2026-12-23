@@ -1,5 +1,7 @@
 # Commerce marketplace
 
+More on the package page: [openprim.net/packages/commerce-marketplace](https://openprim.net/packages/commerce-marketplace)
+
 ## Seller configuration and original settlement sources
 
 The optional `@openprim/commerce-marketplace/settlement` entrypoint provides

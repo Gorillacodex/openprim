@@ -2,6 +2,8 @@
 
 React hooks for sign-in, sign-up and password reset, plus role and permission checks.
 
+More on the package page: [openprim.net/packages/auth-react](https://openprim.net/packages/auth-react)
+
 ```sh
 npm install @openprim/auth-react react react-dom
 ```

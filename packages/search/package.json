@@ -5,7 +5,18 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "One search across everything in your app. You plug in what it searches.",
+  "description": "One search across everything in your app, with results grouped by type.",
+  "homepage": "https://openprim.net/packages/search",
+  "keywords": [
+    "site-search",
+    "global-search",
+    "federated-search",
+    "full-text-search",
+    "tsquery",
+    "search",
+    "postgres",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

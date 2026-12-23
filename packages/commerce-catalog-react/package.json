@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for product pages and lists.",
+  "homepage": "https://openprim.net/packages/commerce-catalog-react",
+  "keywords": [
+    "product-page",
+    "product-list",
+    "product-catalog",
+    "products",
+    "ecommerce",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

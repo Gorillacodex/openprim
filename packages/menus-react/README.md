@@ -2,6 +2,8 @@
 
 A menu editor for React.
 
+More on the package page: [openprim.net/packages/menus-react](https://openprim.net/packages/menus-react)
+
 ```sh
 npm install @openprim/menus-react react react-dom
 ```

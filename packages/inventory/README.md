@@ -2,6 +2,8 @@
 
 Stock across several locations: receipts, transfers, counts and cost of goods.
 
+More on the package page: [openprim.net/packages/inventory](https://openprim.net/packages/inventory)
+
 ```sh
 npm install @openprim/inventory @openprim/db drizzle-orm @electric-sql/pglite
 ```

@@ -1,5 +1,7 @@
 # Checkout React bindings
 
+More on the package page: [openprim.net/packages/commerce-checkout-react](https://openprim.net/packages/commerce-checkout-react)
+
 The root exports retain the existing CheckoutProvider, confirmation and idempotency helpers
 for the legacy checkout client. The optional complete purchase binding is a separate
 capability and does not change that established API.

@@ -2,6 +2,8 @@
 
 Stripe's payment form for React, with hooks to confirm the payment.
 
+More on the package page: [openprim.net/packages/billing-react](https://openprim.net/packages/billing-react)
+
 ```sh
 npm install @openprim/billing-react @stripe/stripe-js @stripe/react-stripe-js react react-dom
 ```

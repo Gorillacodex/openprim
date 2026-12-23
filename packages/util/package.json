@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Small helpers for tokens, passwords, encryption, CSRF, logging and config.",
+  "homepage": "https://openprim.net/packages/util",
+  "keywords": [
+    "csrf",
+    "password-hashing",
+    "encryption",
+    "hmac",
+    "secure-tokens",
+    "idempotency",
+    "logger",
+    "config",
+    "http-cache",
+    "memoize",
+    "utilities",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

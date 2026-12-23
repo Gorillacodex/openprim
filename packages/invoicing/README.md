@@ -1,5 +1,7 @@
 # Invoicing
 
+More on the package page: [openprim.net/packages/invoicing](https://openprim.net/packages/invoicing)
+
 ## Verified issuer credential connections
 
 `@openprim/invoicing/issuers` stores encrypted, immutable provider-credential

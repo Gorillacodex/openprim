@@ -2,6 +2,8 @@
 
 Colors, corners, shadows and type for your whole app, as CSS variables.
 
+More on the package page: [openprim.net/packages/ui-tokens](https://openprim.net/packages/ui-tokens)
+
 ```sh
 npm install @openprim/ui-tokens tailwindcss
 ```

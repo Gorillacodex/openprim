@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for live events and who's online.",
+  "homepage": "https://openprim.net/packages/realtime-react",
+  "keywords": [
+    "websocket",
+    "live-updates",
+    "presence",
+    "online-status",
+    "realtime",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

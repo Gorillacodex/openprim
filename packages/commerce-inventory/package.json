@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Holds stock during checkout so you don't sell the same item twice.",
+  "homepage": "https://openprim.net/packages/commerce-inventory",
+  "keywords": [
+    "oversell",
+    "overselling",
+    "stock-reservation",
+    "inventory-reservation",
+    "inventory",
+    "stock",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

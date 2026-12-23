@@ -1,5 +1,7 @@
 # Marketplace React bindings
 
+More on the package page: [openprim.net/packages/commerce-marketplace-react](https://openprim.net/packages/commerce-marketplace-react)
+
 ## Seller settlement workspace
 
 The optional `@openprim/commerce-marketplace-react/settlement` exports a headless

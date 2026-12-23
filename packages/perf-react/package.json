@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Measures Core Web Vitals in your React app.",
+  "homepage": "https://openprim.net/packages/perf-react",
+  "keywords": [
+    "core-web-vitals",
+    "web-vitals",
+    "performance-monitoring",
+    "lcp",
+    "inp",
+    "cls",
+    "react",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

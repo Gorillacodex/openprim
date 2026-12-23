@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Stock across several locations: receipts, transfers, counts and cost of goods.",
+  "homepage": "https://openprim.net/packages/inventory",
+  "keywords": [
+    "inventory-management",
+    "warehouse",
+    "multi-location",
+    "stock-transfer",
+    "stock-count",
+    "inventory-valuation",
+    "cost-of-goods",
+    "cogs",
+    "fifo",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

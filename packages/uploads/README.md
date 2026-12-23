@@ -1,5 +1,7 @@
 # @openprim/uploads
 
+More on the package page: [openprim.net/packages/uploads](https://openprim.net/packages/uploads)
+
 Validation leaves and thin R2 adapters for Workers hosts. Each capability is a separate subpath — no root export.
 
 ## Subpaths

@@ -1,5 +1,7 @@
 # Ledger
 
+More on the package page: [openprim.net/packages/ledger](https://openprim.net/packages/ledger)
+
 The root entrypoint provides the existing signed-delta journal and guarded debit operations. Vesting, lifetime totals and monetary accounts are opt-in capabilities. The journal is not presented as a complete double-entry accounting system.
 
 ## Monetary accounts

@@ -1,5 +1,7 @@
 # @openprim/realtime
 
+More on the package page: [openprim.net/packages/realtime](https://openprim.net/packages/realtime)
+
 Isomorphic wire contract (`RealtimeEvent`, `ServerFrame`) plus Workers-locked server helpers.
 
 ## Entry points

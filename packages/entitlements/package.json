@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Keeps track of who's on which plan, until when, and what it includes.",
+  "homepage": "https://openprim.net/packages/entitlements",
+  "keywords": [
+    "entitlements",
+    "feature-gating",
+    "plan-limits",
+    "subscription-plans",
+    "pricing-plans",
+    "quota",
+    "saas",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "files": [

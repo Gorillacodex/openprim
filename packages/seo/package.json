@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Sitemaps, robots.txt, canonical URLs, hreflang and structured data.",
+  "homepage": "https://openprim.net/packages/seo",
+  "keywords": [
+    "sitemap",
+    "robots-txt",
+    "canonical-url",
+    "hreflang",
+    "json-ld",
+    "structured-data",
+    "seo",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -1,5 +1,7 @@
 # Commerce cart
 
+More on the package page: [openprim.net/packages/commerce-cart](https://openprim.net/packages/commerce-cart)
+
 The pure root entrypoint owns Cart, CartAction, cartReduce and groupByVendor. The existing
 `/store-db` adapter persists native draft carts; `/testing` supplies the in-memory store.
 

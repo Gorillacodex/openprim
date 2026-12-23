@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Turns a cart into a paid order, and finds payments that got stuck.",
+  "homepage": "https://openprim.net/packages/commerce-checkout",
+  "keywords": [
+    "checkout",
+    "stuck-payments",
+    "payment-reconciliation",
+    "payment-webhooks",
+    "idempotency",
+    "payments",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

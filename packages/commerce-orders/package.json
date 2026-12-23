@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Orders, payments, returns and refunds.",
+  "homepage": "https://openprim.net/packages/commerce-orders",
+  "keywords": [
+    "order-management",
+    "partial-refund",
+    "refunds",
+    "returns",
+    "order-status",
+    "state-machine",
+    "idempotency",
+    "orders",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
