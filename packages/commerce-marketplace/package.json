@@ -30,27 +30,33 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./listings": {
       "types": "./dist/listings.d.ts",
-      "import": "./dist/listings.js"
+      "import": "./dist/listings.js",
+      "default": "./dist/listings.js"
     },
     "./fulfillment": {
       "types": "./dist/fulfillment.d.ts",
-      "import": "./dist/fulfillment.js"
+      "import": "./dist/fulfillment.js",
+      "default": "./dist/fulfillment.js"
     },
     "./settlement": {
       "types": "./dist/settlement.d.ts",
-      "import": "./dist/settlement.js"
+      "import": "./dist/settlement.js",
+      "default": "./dist/settlement.js"
     },
     "./documents": {
       "types": "./dist/documents.d.ts",
-      "import": "./dist/documents.js"
+      "import": "./dist/documents.js",
+      "default": "./dist/documents.js"
     },
     "./catalog": {
       "types": "./dist/catalog.d.ts",
-      "import": "./dist/catalog.js"
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
     }
   },
   "files": [

@@ -29,23 +29,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.js"
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     },
     "./store-db": {
       "types": "./dist/store-db/index.d.ts",
-      "import": "./dist/store-db/index.js"
+      "import": "./dist/store-db/index.js",
+      "default": "./dist/store-db/index.js"
     },
     "./ownership": {
       "types": "./dist/ownership.d.ts",
-      "import": "./dist/ownership.js"
+      "import": "./dist/ownership.js",
+      "default": "./dist/ownership.js"
     },
     "./ownership/adoption": {
       "types": "./dist/ownership/adoption.d.ts",
-      "import": "./dist/ownership/adoption.js"
+      "import": "./dist/ownership/adoption.js",
+      "default": "./dist/ownership/adoption.js"
     }
   },
   "files": [

@@ -30,15 +30,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./schema": {
       "types": "./dist/schema.d.ts",
-      "import": "./dist/schema.js"
+      "import": "./dist/schema.js",
+      "default": "./dist/schema.js"
     },
     "./migrate": {
       "types": "./dist/migrate.d.ts",
-      "import": "./dist/migrate.js"
+      "import": "./dist/migrate.js",
+      "default": "./dist/migrate.js"
     }
   },
   "files": [

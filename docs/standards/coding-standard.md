@@ -14,7 +14,7 @@ Prefer language and platform primitives, then existing library helpers. Write a 
 - Validate request data at the boundary and allowlist sensitive output. Enforce resource and tenant access in the relevant query or transaction.
 - Keep deployment settings, market assumptions, and application policy in the host.
 - Define typed adapter interfaces for providers and runtime-specific primitives. Register or inject implementations at the integration boundary.
-- Publish ESM with `types` and `import` conditions. Use capability subpaths with accurate side-effect metadata. Keep distribution files under `dist`.
+- Publish ESM with `types`, `import` and `default` conditions, in that order. `default` names the same file as `import`, so that tools that load through `require` find it. Use capability subpaths with accurate side-effect metadata. Keep distribution files under `dist`.
 - Use `workspace:^` dependencies for sibling modules. Use optional dependencies for opt-in siblings and peers for host-supplied frameworks or provider SDKs.
 - Keep package manifests, generated declarations, and the module registry current.
 - Include a co-located behavioral test for each export. Cover invalid inputs, fallbacks, and retry behavior where applicable.

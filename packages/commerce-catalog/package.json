@@ -30,15 +30,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./i18n": {
       "types": "./dist/i18n.d.ts",
-      "import": "./dist/i18n.js"
+      "import": "./dist/i18n.js",
+      "default": "./dist/i18n.js"
     },
     "./variants": {
       "types": "./dist/variants.d.ts",
-      "import": "./dist/variants.js"
+      "import": "./dist/variants.js",
+      "default": "./dist/variants.js"
     }
   },
   "files": [

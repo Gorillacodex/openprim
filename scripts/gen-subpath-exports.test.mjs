@@ -99,10 +99,12 @@ test('gen-subpath-exports: write renders top-level and nested exports; --check s
     assert.deepEqual(pkg.exports['./editor-widget'], {
       types: './dist/editor-widget/index.d.ts',
       import: './dist/editor-widget/index.js',
+      default: './dist/editor-widget/index.js',
     })
     assert.deepEqual(pkg.exports['./Avatar'], {
       types: './dist/Avatar.d.ts',
       import: './dist/Avatar.js',
+      default: './dist/Avatar.js',
     })
     assert.equal(run('--check', dir).status, 0)
     pkg.version = '0.2.0'
@@ -113,6 +115,7 @@ test('gen-subpath-exports: write renders top-level and nested exports; --check s
     assert.deepEqual(versioned.exports['./editor-widget'], {
       types: './dist/editor-widget/index.d.ts',
       import: './dist/editor-widget/index.js',
+      default: './dist/editor-widget/index.js',
     })
     assert.equal(run('--check', dir).status, 0)
   } finally {

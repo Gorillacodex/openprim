@@ -28,11 +28,13 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./theme-engine": {
       "types": "./dist/theme-engine/index.d.ts",
-      "import": "./dist/theme-engine/index.js"
+      "import": "./dist/theme-engine/index.js",
+      "default": "./dist/theme-engine/index.js"
     },
     "./base.css": "./src/base.css",
     "./theme.css": "./src/theme.css"

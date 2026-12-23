@@ -31,23 +31,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./morning": {
       "types": "./dist/morning/index.d.ts",
-      "import": "./dist/morning/index.js"
+      "import": "./dist/morning/index.js",
+      "default": "./dist/morning/index.js"
     },
     "./issuers": {
       "types": "./dist/issuers.d.ts",
-      "import": "./dist/issuers.js"
+      "import": "./dist/issuers.js",
+      "default": "./dist/issuers.js"
     },
     "./documents": {
       "types": "./dist/documents.d.ts",
-      "import": "./dist/documents.js"
+      "import": "./dist/documents.js",
+      "default": "./dist/documents.js"
     },
     "./morning/read": {
       "types": "./dist/morning/read.d.ts",
-      "import": "./dist/morning/read.js"
+      "import": "./dist/morning/read.js",
+      "default": "./dist/morning/read.js"
     }
   },
   "files": [

@@ -32,55 +32,68 @@
   "exports": {
     "./magic-bytes": {
       "types": "./dist/magic-bytes.d.ts",
-      "import": "./dist/magic-bytes.js"
+      "import": "./dist/magic-bytes.js",
+      "default": "./dist/magic-bytes.js"
     },
     "./image-dimensions": {
       "types": "./dist/image-dimensions.d.ts",
-      "import": "./dist/image-dimensions.js"
+      "import": "./dist/image-dimensions.js",
+      "default": "./dist/image-dimensions.js"
     },
     "./size-limit": {
       "types": "./dist/size-limit.d.ts",
-      "import": "./dist/size-limit.js"
+      "import": "./dist/size-limit.js",
+      "default": "./dist/size-limit.js"
     },
     "./quota": {
       "types": "./dist/quota.d.ts",
-      "import": "./dist/quota.js"
+      "import": "./dist/quota.js",
+      "default": "./dist/quota.js"
     },
     "./presign-s3compat": {
       "types": "./dist/presign-s3compat.d.ts",
-      "import": "./dist/presign-s3compat.js"
+      "import": "./dist/presign-s3compat.js",
+      "default": "./dist/presign-s3compat.js"
     },
     "./r2-binding": {
       "types": "./dist/r2-binding.d.ts",
-      "import": "./dist/r2-binding.js"
+      "import": "./dist/r2-binding.js",
+      "default": "./dist/r2-binding.js"
     },
     "./storage": {
       "types": "./dist/storage.d.ts",
-      "import": "./dist/storage.js"
+      "import": "./dist/storage.js",
+      "default": "./dist/storage.js"
     },
     "./storage-memory": {
       "types": "./dist/storage-memory.d.ts",
-      "import": "./dist/storage-memory.js"
+      "import": "./dist/storage-memory.js",
+      "default": "./dist/storage-memory.js"
     },
     "./storage-r2": {
       "types": "./dist/storage-r2.d.ts",
-      "import": "./dist/storage-r2.js"
+      "import": "./dist/storage-r2.js",
+      "default": "./dist/storage-r2.js"
     },
     "./multipart-storage": {
       "types": "./dist/multipart-storage.d.ts",
-      "import": "./dist/multipart-storage.js"
+      "import": "./dist/multipart-storage.js",
+      "default": "./dist/multipart-storage.js"
     },
     "./multipart-r2": {
       "types": "./dist/multipart-r2.d.ts",
-      "import": "./dist/multipart-r2.js"
+      "import": "./dist/multipart-r2.js",
+      "default": "./dist/multipart-r2.js"
     },
     "./multipart-memory": {
       "types": "./dist/multipart-memory.d.ts",
-      "import": "./dist/multipart-memory.js"
+      "import": "./dist/multipart-memory.js",
+      "default": "./dist/multipart-memory.js"
     },
     "./storage-postgres": {
       "types": "./dist/storage-postgres.d.ts",
-      "import": "./dist/storage-postgres.js"
+      "import": "./dist/storage-postgres.js",
+      "default": "./dist/storage-postgres.js"
     }
   },
   "files": [

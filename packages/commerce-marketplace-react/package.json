@@ -29,11 +29,13 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./settlement": {
       "types": "./dist/settlement.d.ts",
-      "import": "./dist/settlement.js"
+      "import": "./dist/settlement.js",
+      "default": "./dist/settlement.js"
     }
   },
   "files": [

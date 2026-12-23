@@ -31,35 +31,43 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./rtl": {
       "types": "./dist/rtl.d.ts",
-      "import": "./dist/rtl.js"
+      "import": "./dist/rtl.js",
+      "default": "./dist/rtl.js"
     },
     "./format": {
       "types": "./dist/format.d.ts",
-      "import": "./dist/format.js"
+      "import": "./dist/format.js",
+      "default": "./dist/format.js"
     },
     "./plural": {
       "types": "./dist/plural.d.ts",
-      "import": "./dist/plural.js"
+      "import": "./dist/plural.js",
+      "default": "./dist/plural.js"
     },
     "./routing": {
       "types": "./dist/routing.d.ts",
-      "import": "./dist/routing.js"
+      "import": "./dist/routing.js",
+      "default": "./dist/routing.js"
     },
     "./loader": {
       "types": "./dist/loader.d.ts",
-      "import": "./dist/loader.js"
+      "import": "./dist/loader.js",
+      "default": "./dist/loader.js"
     },
     "./pick": {
       "types": "./dist/pick.d.ts",
-      "import": "./dist/pick.js"
+      "import": "./dist/pick.js",
+      "default": "./dist/pick.js"
     },
     "./zod": {
       "types": "./dist/zod.d.ts",
-      "import": "./dist/zod.js"
+      "import": "./dist/zod.js",
+      "default": "./dist/zod.js"
     }
   },
   "files": [

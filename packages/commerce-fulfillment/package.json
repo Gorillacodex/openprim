@@ -31,31 +31,38 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./digital": {
       "types": "./dist/digital.d.ts",
-      "import": "./dist/digital.js"
+      "import": "./dist/digital.js",
+      "default": "./dist/digital.js"
     },
     "./voucher": {
       "types": "./dist/voucher.d.ts",
-      "import": "./dist/voucher.js"
+      "import": "./dist/voucher.js",
+      "default": "./dist/voucher.js"
     },
     "./physical": {
       "types": "./dist/physical.d.ts",
-      "import": "./dist/physical.js"
+      "import": "./dist/physical.js",
+      "default": "./dist/physical.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.js"
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     },
     "./shipping": {
       "types": "./dist/shipping.d.ts",
-      "import": "./dist/shipping.js"
+      "import": "./dist/shipping.js",
+      "default": "./dist/shipping.js"
     },
     "./manual": {
       "types": "./dist/manual.d.ts",
-      "import": "./dist/manual.js"
+      "import": "./dist/manual.js",
+      "default": "./dist/manual.js"
     }
   },
   "files": [

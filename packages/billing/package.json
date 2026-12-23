@@ -32,27 +32,33 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./morning": {
       "types": "./dist/morning.d.ts",
-      "import": "./dist/morning.js"
+      "import": "./dist/morning.js",
+      "default": "./dist/morning.js"
     },
     "./paypal": {
       "types": "./dist/paypal/index.d.ts",
-      "import": "./dist/paypal/index.js"
+      "import": "./dist/paypal/index.js",
+      "default": "./dist/paypal/index.js"
     },
     "./stripe": {
       "types": "./dist/stripe.d.ts",
-      "import": "./dist/stripe.js"
+      "import": "./dist/stripe.js",
+      "default": "./dist/stripe.js"
     },
     "./subscriptions": {
       "types": "./dist/subscriptions/index.d.ts",
-      "import": "./dist/subscriptions/index.js"
+      "import": "./dist/subscriptions/index.js",
+      "default": "./dist/subscriptions/index.js"
     },
     "./payouts": {
       "types": "./dist/payouts.d.ts",
-      "import": "./dist/payouts.js"
+      "import": "./dist/payouts.js",
+      "default": "./dist/payouts.js"
     }
   },
   "files": [

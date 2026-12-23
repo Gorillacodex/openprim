@@ -227,6 +227,11 @@ function validatePackage(pkg, allowlist, releaseFloors) {
     }
 
     const importTarget = typeof entry.value.import === 'string' ? entry.value.import : null
+    // Loaders that use require, such as Drizzle Kit's, look for "default" and never for "import". Conditions match in order.
+    if (typeof entry.raw !== 'string' && importTarget != null &&
+      (entry.value.default !== importTarget || Object.keys(entry.value).at(-1) !== 'default')) {
+      violations.push(`${pkg.name}: export ${entry.subpath} must end with "default": "${importTarget}"`)
+    }
     const assetExport =
       typeof entry.raw === 'string'
         ? /\.(css|json|d\.ts)$/.test(entry.raw)

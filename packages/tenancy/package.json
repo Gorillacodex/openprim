@@ -32,23 +32,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./rbac-triad": {
       "types": "./dist/rbac-triad.d.ts",
-      "import": "./dist/rbac-triad.js"
+      "import": "./dist/rbac-triad.js",
+      "default": "./dist/rbac-triad.js"
     },
     "./rbac-flat": {
       "types": "./dist/rbac-flat.d.ts",
-      "import": "./dist/rbac-flat.js"
+      "import": "./dist/rbac-flat.js",
+      "default": "./dist/rbac-flat.js"
     },
     "./isolation-fk": {
       "types": "./dist/isolation-fk.d.ts",
-      "import": "./dist/isolation-fk.js"
+      "import": "./dist/isolation-fk.js",
+      "default": "./dist/isolation-fk.js"
     },
     "./isolation-rls": {
       "types": "./dist/isolation-rls.d.ts",
-      "import": "./dist/isolation-rls.js"
+      "import": "./dist/isolation-rls.js",
+      "default": "./dist/isolation-rls.js"
     }
   },
   "files": [
