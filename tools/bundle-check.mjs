@@ -377,8 +377,10 @@ rmSync(mailEntry)
 
 const mailOut = mailResult.outputFiles[0].text
 const mailBytes = Buffer.byteLength(mailOut, 'utf8')
+// The parser ships inside util's built template file.
 const mailIncludesParser = Object.values(mailResult.metafile.outputs).some(({ inputs }) =>
-  Object.entries(inputs).some(([input, { bytesInOutput }]) => bytesInOutput > 0 && /\/(?:parse5|entities)\//.test(input)),
+  Object.entries(inputs).some(([input, { bytesInOutput }]) =>
+    bytesInOutput > 0 && /\/(?:parse5|entities)\/|\/util\/dist\/template\.js$/.test(input)),
 )
 if (mailIncludesParser) {
   console.error('TREE-SHAKE FAIL: mail plain-text bundle imports the HTML parser')

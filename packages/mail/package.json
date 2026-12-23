@@ -67,9 +67,6 @@
   "dependencies": {
     "@openprim/util": "workspace:^"
   },
-  "optionalDependencies": {
-    "@openprim/record-store": "workspace:^"
-  },
   "peerDependencies": {
     "resend": "catalog:",
     "postmark": ">=4 <6",

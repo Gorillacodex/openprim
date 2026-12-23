@@ -162,15 +162,13 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_LICENSES.txt"
   ],
   "scripts": {
     "build": "tsdown",
     "test": "vitest run && vitest run --config vitest.cloudflare.config.ts",
     "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "parse5": "8.0.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "catalog:",
@@ -179,6 +177,7 @@
     "vitest": "catalog:",
     "@types/node": "22.20.1",
     "typescript": "catalog:",
-    "jsdom": "catalog:"
+    "jsdom": "catalog:",
+    "parse5": "8.0.1"
   }
 }
