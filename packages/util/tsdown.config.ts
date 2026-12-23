@@ -1,8 +1,8 @@
 import { defineConfig } from 'tsdown'
 import { tsdownBase } from '@tooling/tsdown-config'
 
-export default defineConfig(
-  tsdownBase({
+export default defineConfig({
+  ...tsdownBase({
     entry: [
       'src/index.ts',
       'src/relative-url.ts',
@@ -34,6 +34,7 @@ export default defineConfig(
       'src/visible-poll.ts',
       'src/budget.ts',
     ],
-    neverBundle: ['parse5'],
   }),
-)
+  // The HTML parser of src/template.ts ships inside dist. THIRD_PARTY_LICENSES.txt holds the licence of each package here.
+  deps: { onlyBundle: ['parse5', 'entities'] },
+})
