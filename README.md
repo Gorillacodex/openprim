@@ -58,11 +58,11 @@ await executeRefund(db, orderId, lines, refund, actor)
 
 ### Accounts and access
 
-- [@openprim/audit](https://openprim.net/packages/audit): An append-only log of who did what.
-- [@openprim/auth](https://openprim.net/packages/auth): Sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.
+- [@openprim/audit](https://openprim.net/packages/audit): An append-only audit log of who did what.
+- [@openprim/auth](https://openprim.net/packages/auth): Authentication: sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.
 - [@openprim/auth-react](https://openprim.net/packages/auth-react): React hooks for sign-in, sign-up and password reset, plus role and permission checks.
-- [@openprim/entitlements](https://openprim.net/packages/entitlements): Keeps track of who's on which plan, until when, and what it includes.
-- [@openprim/tenancy](https://openprim.net/packages/tenancy): Teams, members and roles for apps with many customers.
+- [@openprim/entitlements](https://openprim.net/packages/entitlements): Entitlements for your plans: who's on which plan, until when, and what it includes.
+- [@openprim/tenancy](https://openprim.net/packages/tenancy): Teams, members, roles and permissions for multi-tenant apps.
 
 ### Money
 
@@ -71,8 +71,8 @@ await executeRefund(db, orderId, lines, refund, actor)
 - [@openprim/billing](https://openprim.net/packages/billing): Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.
 - [@openprim/billing-react](https://openprim.net/packages/billing-react): Stripe's payment form for React, with hooks to confirm the payment.
 - [@openprim/invoicing](https://openprim.net/packages/invoicing): Send invoices through Morning or your own provider, without issuing the same one twice.
-- [@openprim/ledger](https://openprim.net/packages/ledger): Track balances in any currency, with a full history and checks against overspending.
-- [@openprim/metering](https://openprim.net/packages/metering): Count usage against what each plan includes, and stop it at the limit.
+- [@openprim/ledger](https://openprim.net/packages/ledger): A ledger that tracks balances in any currency, with a full history and checks against overspending.
+- [@openprim/metering](https://openprim.net/packages/metering): Usage metering and limits: counts what each customer uses and stops it at the plan's limit.
 - [@openprim/tax](https://openprim.net/packages/tax): VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.
 
 ### Commerce
@@ -84,10 +84,10 @@ await executeRefund(db, orderId, lines, refund, actor)
 - [@openprim/commerce-checkout](https://openprim.net/packages/commerce-checkout): Turns a cart into a paid order, and finds payments that got stuck.
 - [@openprim/commerce-checkout-react](https://openprim.net/packages/commerce-checkout-react): React hooks for starting and confirming checkout.
 - [@openprim/commerce-fulfillment](https://openprim.net/packages/commerce-fulfillment): Digital access, vouchers and shipping. Connect your own carrier.
-- [@openprim/commerce-inventory](https://openprim.net/packages/commerce-inventory): Holds stock during checkout so you don't sell the same item twice.
+- [@openprim/commerce-inventory](https://openprim.net/packages/commerce-inventory): Inventory for your store: reserves stock during checkout so you don't sell the same item twice.
 - [@openprim/commerce-marketplace](https://openprim.net/packages/commerce-marketplace): Seller sign-up, listings, commission and payouts.
 - [@openprim/commerce-marketplace-react](https://openprim.net/packages/commerce-marketplace-react): React hooks for a seller dashboard: products, orders and earnings.
-- [@openprim/commerce-orders](https://openprim.net/packages/commerce-orders): Orders, payments, returns and refunds.
+- [@openprim/commerce-orders](https://openprim.net/packages/commerce-orders): Orders with statuses, payments, returns, and full or partial refunds.
 - [@openprim/commerce-orders-react](https://openprim.net/packages/commerce-orders-react): React hooks for order lists and order pages.
 - [@openprim/commerce-promotions](https://openprim.net/packages/commerce-promotions): Discount codes: percentage, fixed amount or buy one get one, with usage limits.
 - [@openprim/commerce-reviews](https://openprim.net/packages/commerce-reviews): Ratings and reviews from people who bought the product, with moderation and seller replies.
@@ -113,7 +113,7 @@ await executeRefund(db, orderId, lines, refund, actor)
 
 ### Messages and support
 
-- [@openprim/helpdesk](https://openprim.net/packages/helpdesk): Support conversations with status history, attachments and response deadlines.
+- [@openprim/helpdesk](https://openprim.net/packages/helpdesk): Helpdesk conversations with status history, attachments and response deadlines.
 - [@openprim/mail](https://openprim.net/packages/mail): Send transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.
 - [@openprim/marketing](https://openprim.net/packages/marketing): Contact lists and campaigns that check consent and unsubscribes before anything is sent.
 - [@openprim/notifications](https://openprim.net/packages/notifications): Reach people by email, web push or in-app inbox, whichever they've chosen.
@@ -129,7 +129,7 @@ await executeRefund(db, orderId, lines, refund, actor)
 - [@openprim/realtime-react](https://openprim.net/packages/realtime-react): React hooks for live events and who's online.
 - [@openprim/record-store](https://openprim.net/packages/record-store): Append-only records you can page through, in memory, Postgres or D1.
 - [@openprim/search](https://openprim.net/packages/search): One search across everything in your app, with results grouped by type.
-- [@openprim/uploads](https://openprim.net/packages/uploads): Checks what a file really is, then stores it in Cloudflare R2 or Postgres.
+- [@openprim/uploads](https://openprim.net/packages/uploads): File uploads: checks what a file really is, then stores it in Cloudflare R2 or Postgres.
 - [@openprim/uploads-react](https://openprim.net/packages/uploads-react): Upload hooks and a media library for React.
 - [@openprim/util](https://openprim.net/packages/util): Small helpers for tokens, passwords, encryption, CSRF, logging and config.
 

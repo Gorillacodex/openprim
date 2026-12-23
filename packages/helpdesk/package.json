@@ -5,7 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Support conversations with status history, attachments and response deadlines.",
+  "description": "Helpdesk conversations with status history, attachments and response deadlines.",
   "homepage": "https://openprim.net/packages/helpdesk",
   "keywords": [
     "helpdesk",

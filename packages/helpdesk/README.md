@@ -1,6 +1,6 @@
 # @openprim/helpdesk
 
-Support conversations with status history, attachments and response deadlines.
+Helpdesk conversations with status history, attachments and response deadlines.
 
 More on the package page: [openprim.net/packages/helpdesk](https://openprim.net/packages/helpdesk)
 

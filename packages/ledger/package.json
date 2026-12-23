@@ -5,7 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Track balances in any currency, with a full history and checks against overspending.",
+  "description": "A ledger that tracks balances in any currency, with a full history and checks against overspending.",
   "homepage": "https://openprim.net/packages/ledger",
   "keywords": [
     "wallet",

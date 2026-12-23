@@ -1,6 +1,6 @@
 # @openprim/entitlements
 
-Keeps track of who's on which plan, until when, and what it includes.
+Entitlements for your plans: who's on which plan, until when, and what it includes.
 
 More on the package page: [openprim.net/packages/entitlements](https://openprim.net/packages/entitlements)
 

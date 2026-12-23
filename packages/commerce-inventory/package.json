@@ -5,7 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Holds stock during checkout so you don't sell the same item twice.",
+  "description": "Inventory for your store: reserves stock during checkout so you don't sell the same item twice.",
   "homepage": "https://openprim.net/packages/commerce-inventory",
   "keywords": [
     "oversell",

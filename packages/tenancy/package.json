@@ -5,7 +5,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Teams, members and roles for apps with many customers.",
+  "description": "Teams, members, roles and permissions for multi-tenant apps.",
   "homepage": "https://openprim.net/packages/tenancy",
   "keywords": [
     "multi-tenant",
