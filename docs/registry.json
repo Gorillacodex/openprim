@@ -1229,9 +1229,6 @@
       "deps": [
         "@openprim/util"
       ],
-      "optional_deps": [
-        "@openprim/record-store"
-      ],
       "peer": [
         "@aws-sdk/client-sesv2",
         "postmark",
@@ -1953,9 +1950,7 @@
       "version": "0.4.0",
       "directory": "packages/util",
       "description": "Small helpers for tokens, passwords, encryption, CSRF, logging and config.",
-      "deps": [
-        "parse5"
-      ],
+      "deps": [],
       "subpaths": [
         {
           "name": "."
