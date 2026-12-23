@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useQueryClient, type QueryClient, type FetchQueryOptions, type QueryKey, type DefaultError } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient, type FetchQueryOptions, type QueryFunctionContext, type QueryKey, type DefaultError } from '@tanstack/react-query'
 import { createPreloader, PreloadError, type Preloader, type PreloadTask } from '@openprim/util/preload'
 import { createPreloadIntent, type PreloadIntentOptions } from '@openprim/util/preload/browser'
 
@@ -46,14 +46,38 @@ export function usePreloadIntent(preloader: Preloader, tasks: readonly PreloadTa
   }), [intents])
 }
 
-/** Settles on either cancellation source even if the source query ignores its signal. */
-async function runScoped<T>(sources: readonly AbortSignal[], run: (signal: AbortSignal) => T | Promise<T>): Promise<T> {
+/**
+ * Runs a query function under the coordinator's signal as well as the query's own, and settles when the
+ * coordinator cancels even if the function ignores its signal.
+ *
+ * Reading `signal` on TanStack's context tells it that the request can be aborted, and it then aborts the
+ * request when the last screen using the query closes. So the context's `signal` is read only when the query
+ * function reads it: never here, and not by spreading the context.
+ */
+async function runScoped<T, TQueryKey extends QueryKey>(
+  owner: AbortSignal,
+  context: QueryFunctionContext<TQueryKey>,
+  run: (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>,
+): Promise<T> {
   const controller = new AbortController()
   const abort = () => controller.abort()
-  for (const signal of sources) {
+  const sources: AbortSignal[] = []
+  const follow = (signal: AbortSignal) => {
+    sources.push(signal)
     if (signal.aborted) controller.abort()
     else signal.addEventListener('abort', abort, { once: true })
   }
+  follow(owner)
+  const scoped = Object.defineProperties({}, {
+    ...Object.getOwnPropertyDescriptors(context),
+    signal: {
+      enumerable: true,
+      get() {
+        if (sources.length === 1 && !controller.signal.aborted) follow(context.signal)
+        return controller.signal
+      },
+    },
+  }) as QueryFunctionContext<TQueryKey>
   let removeAbort = () => undefined
   try {
     const aborted = new Promise<never>((_resolve, reject) => {
@@ -63,7 +87,7 @@ async function runScoped<T>(sources: readonly AbortSignal[], run: (signal: Abort
     })
     const work = Promise.resolve().then(() => {
       if (controller.signal.aborted) throw new PreloadError('task-failed', 'Query preparation was canceled')
-      return run(controller.signal)
+      return run(scoped)
     })
     const result = await Promise.race([aborted, work])
     if (controller.signal.aborted) throw new PreloadError('task-failed', 'Query preparation was canceled')
@@ -88,7 +112,7 @@ export function createQueryPreloadTask<TQueryFnData, TError = DefaultError, TDat
       if (signal.aborted) return Promise.reject(new PreloadError('task-failed', 'Query preparation was canceled'))
       return queryClient.fetchQuery({
         ...options,
-        queryFn: (context) => runScoped([signal, context.signal], (combined) => queryFn({ ...context, signal: combined })),
+        queryFn: (context) => runScoped(signal, context, queryFn),
       })
     },
   }
