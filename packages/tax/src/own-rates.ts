@@ -80,7 +80,7 @@ function tax(amount: bigint, { priceMode: mode, shipTo }: TaxRequest, rules: rea
     netMinor: mode === 'exclusive' ? amount : amount - taxMinor,
     taxMinor,
     evidence: rules.map((rule, index): TaxEvidence => ({
-      jurisdiction: rule.country === '*' ? shipTo.country : placeOf(rule), ruleRef: rule.ref, name: rule.name ?? null, percent: rule.percent, taxMinor: taxes[index]!, reason: rule.reason,
+      jurisdiction: rule.country === '*' ? shipTo.country : placeOf(rule), ruleRef: rule.ref, name: rule.name ?? null, percent: rule.percent, taxMinor: String(taxes[index]!), reason: rule.reason,
     })),
   }
 }
@@ -89,7 +89,7 @@ function join(parts: readonly TaxedAmount[]): TaxedAmount {
   const evidence = new Map<string, TaxEvidence>()
   for (const each of parts.flatMap((part) => part.evidence)) {
     const key = JSON.stringify([each.jurisdiction, each.ruleRef, each.name, each.percent, each.reason])
-    evidence.set(key, { ...each, taxMinor: (evidence.get(key)?.taxMinor ?? 0n) + each.taxMinor })
+    evidence.set(key, { ...each, taxMinor: String(BigInt(evidence.get(key)?.taxMinor ?? '0') + BigInt(each.taxMinor)) })
   }
   const sum = (field: 'netMinor' | 'taxMinor') => parts.reduce((total, part) => total + part[field], 0n)
   return { netMinor: sum('netMinor'), taxMinor: sum('taxMinor'), evidence: [...evidence.values()] }

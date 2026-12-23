@@ -57,7 +57,7 @@ await tax.reverse({ transactionRef, refundRef: refundId, lines: [{ id: 'cheese',
 ```
 
 It calls Stripe's Tax API directly, so it needs a Stripe account with your registrations and no other package. Save
-`calculationRef` and `transactionRef` with the order. Repeating `record` or `reverse` never counts twice.
+`calculationRef`, `transactionRef` and the evidence with the order. The evidence can go into a JSON column as it is. Repeating `record` or `reverse` never counts twice.
 
 **Where you have no registration, Stripe answers zero.** The evidence of the line then has the reason `not_collecting`. Look for
 it before you go live.
@@ -79,7 +79,8 @@ the buyer try again.
 | `TAX_CATEGORY_UNKNOWN` | No rate or tax code names this category |
 | `TAX_UNAVAILABLE` | The provider did not answer, or not in a way that adds up |
 | `TAX_PROVIDER_REJECTED` | Stripe refused, for example a wrong key or tax code |
-| `TAX_INVALID_INPUT`, `TAX_INVALID_RESULT` | The question or the answer is wrong: a mistake in the code |
+| `TAX_INVALID_INPUT` | The request is wrong |
+| `TAX_INVALID_RESULT` | The answer is wrong, or has no tax and no reason |
 
 ### Refunds
 

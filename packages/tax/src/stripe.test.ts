@@ -62,8 +62,8 @@ describe('stripeTax', () => {
     expect(result.calculationRef).toBe('taxcalc_1')
     expect(result.lines[0]).toMatchObject({ id: 'L1', netMinor: 1000n, taxMinor: 103n })
     expect(result.lines[0]!.evidence.map((each) => [each.jurisdiction, each.percent, each.taxMinor, each.reason])).toEqual([
-      ['US-WA', '6.5', 65n, null], ['US-WA KING', '0', 0n, 'not_subject_to_tax'], ['US-WA SEATTLE', '2.2', 22n, null],
-      ['US-WA REGIONAL TRANSIT AUTHORITY', '1.4', 14n, null], ['US-WA SEATTLE TRANSPORTATION BENEFIT DISTRICT', '0.15', 2n, null],
+      ['US-WA', '6.5', '65', null], ['US-WA KING', '0', '0', 'not_subject_to_tax'], ['US-WA SEATTLE', '2.2', '22', null],
+      ['US-WA REGIONAL TRANSIT AUTHORITY', '1.4', '14', null], ['US-WA SEATTLE TRANSPORTATION BENEFIT DISTRICT', '0.15', '2', null],
     ])
     expect(result.lines[0]!.evidence[0]).toMatchObject({ name: 'Retail Sales and Use Tax', ruleRef: 'taxcalc_1' })
     expect(result.shipping).toMatchObject({ netMinor: 500n, taxMinor: 0n, evidence: [{ reason: 'not_subject_to_tax' }] })
@@ -78,11 +78,21 @@ describe('stripeTax', () => {
   })
 
   it('says why Stripe collected nothing', async () => {
-    const nothing = calculation({ amount_total: 1500, line_items: { data: [{ id: 'x', amount: 1000, amount_tax: 0, reference: 'L1', tax_breakdown: notCollecting }] },
+    const nothing = (tax_breakdown: unknown) => calculation({ amount_total: 1500, tax_breakdown, line_items: { data: [{ id: 'x', amount: 1000, amount_tax: 0, reference: 'L1', tax_breakdown: notCollecting }] },
       shipping_cost: { amount: 500, amount_tax: 0, tax_breakdown: null } })
-    const result = await calculateTax(stand([nothing]).tax.calculate, seattle)
-    expect(result.lines[0]!.evidence).toMatchObject([{ jurisdiction: 'US-WA', taxMinor: 0n, reason: 'not_collecting' }])
-    expect(result.shipping!.evidence).toMatchObject([{ reason: 'no_reason_given' }])
+    // The summary of the sale has the reason when a line or the delivery has none.
+    const summary = [{ amount: 0, inclusive: false, tax_rate_details: { country: 'US', state: 'WA', percentage_decimal: '0.0', tax_type: 'sales_tax' }, taxability_reason: 'not_collecting', taxable_amount: 0 }]
+    const result = await calculateTax(stand([nothing(summary)]).tax.calculate, seattle)
+    expect(result.lines[0]!.evidence).toMatchObject([{ jurisdiction: 'US-WA', taxMinor: '0', reason: 'not_collecting' }])
+    expect(result.shipping!.evidence).toMatchObject([{ jurisdiction: 'US-WA', reason: 'not_collecting' }])
+    for (const silent of [[], undefined]) {
+      expect(await failure(calculateTax(stand([nothing(silent)]).tax.calculate, seattle))).toMatchObject({ code: 'TAX_INVALID_RESULT', retryable: false })
+    }
+  })
+
+  it('gives evidence that can be saved as JSON', async () => {
+    const { lines } = await calculateTax(stand([calculation()]).tax.calculate, seattle)
+    expect(JSON.parse(JSON.stringify(lines[0]!.evidence))).toEqual(lines[0]!.evidence)
   })
 
   it('keeps the fee that Colorado has on a delivery, also when delivery is free', async () => {

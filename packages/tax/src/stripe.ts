@@ -36,7 +36,7 @@ type Json = Record<string, unknown>
 interface StripeBreakdown {
   amount: number
   jurisdiction?: { country?: string | null; state?: string | null; display_name?: string | null; level?: string | null } | null
-  tax_rate_details?: { display_name?: string | null; percentage_decimal?: string | null; tax_type?: string | null } | null
+  tax_rate_details?: { display_name?: string | null; percentage_decimal?: string | null; tax_type?: string | null; country?: string | null; state?: string | null } | null
   taxability_reason?: string | null
 }
 interface StripeAmount { amount: number; amount_tax: number; tax_behavior?: string; tax_breakdown?: StripeBreakdown[] | null }
@@ -113,17 +113,21 @@ export function stripeTax(options: StripeTaxOptions): StripeTax {
     return code
   }
 
-  const evidenceOf = (taxed: StripeAmount, ruleRef: string, shipTo: TaxAddress): TaxEvidence[] => {
-    const found = (taxed.tax_breakdown ?? []).map((each): TaxEvidence => {
-      const { country, state, display_name: place, level } = each.jurisdiction ?? {}
+  /** `summary` is the breakdown of the whole sale, which Stripe always gives. It explains a zero that the line itself does not. */
+  const evidenceOf = (taxed: StripeAmount, summary: StripeBreakdown[], ruleRef: string, shipTo: TaxAddress): TaxEvidence[] => {
+    const nothing = taxed.amount > 0 && taxed.amount_tax === 0
+    const breakdown = taxed.tax_breakdown?.length ? taxed.tax_breakdown : nothing ? summary.filter((each) => each.amount === 0) : []
+    if (nothing && breakdown.length === 0) throw new TaxCalculationError('TAX_INVALID_RESULT', 'Stripe Tax collected nothing and did not say why', { provider: 'stripe' })
+    const found = breakdown.map((each): TaxEvidence => {
+      const { country = each.tax_rate_details?.country, state = each.tax_rate_details?.state, display_name: place, level } = each.jurisdiction ?? {}
       const reason = text(each.taxability_reason)
       return {
         jurisdiction: [[country ?? shipTo.country, state].filter(Boolean).join('-'), level === 'country' || level === 'state' ? null : place].filter(Boolean).join(' '),
         ruleRef, name: text(each.tax_rate_details?.display_name) ?? text(each.tax_rate_details?.tax_type),
-        percent: text(each.tax_rate_details?.percentage_decimal) ?? '0', taxMinor: minor(each.amount), reason: reason === 'standard_rated' ? null : reason,
+        percent: text(each.tax_rate_details?.percentage_decimal) ?? '0', taxMinor: String(minor(each.amount)), reason: reason === 'standard_rated' ? null : reason,
       }
     })
-    return found.length > 0 ? found : [{ jurisdiction: shipTo.country, ruleRef, name: null, percent: '0', taxMinor: minor(taxed.amount_tax), reason: 'no_reason_given' }]
+    return found.length > 0 ? found : [{ jurisdiction: shipTo.country, ruleRef, name: null, percent: '0', taxMinor: String(minor(taxed.amount_tax)), reason: null }]
   }
 
   const calculate = async (request: TaxRequest) => {
@@ -150,10 +154,11 @@ export function stripeTax(options: StripeTaxOptions): StripeTax {
     const answer = await call('calculations', form)
     const calculationRef = text(answer.id)
     if (calculationRef === null) throw unavailable('its answer has no ID')
+    const summary = Array.isArray(answer.tax_breakdown) ? answer.tax_breakdown as StripeBreakdown[] : []
     const taxed = (from: StripeAmount | null | undefined, amount: bigint): TaxedAmount => {
       if (!from || minor(from.amount) !== amount) throw unavailable('its answer is about other amounts')
       const taxMinor = minor(from.amount_tax)
-      return { netMinor: request.priceMode === 'inclusive' ? amount - taxMinor : amount, taxMinor, evidence: evidenceOf(from, calculationRef, request.shipTo) }
+      return { netMinor: request.priceMode === 'inclusive' ? amount - taxMinor : amount, taxMinor, evidence: evidenceOf(from, summary, calculationRef, request.shipTo) }
     }
     const items = (answer.line_items as StripeList | null | undefined)?.data ?? []
     const lines = request.lines.map((line) => ({ id: line.id, ...taxed(items.find((item) => item.reference === line.id), line.amountMinor) }))

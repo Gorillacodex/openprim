@@ -6,7 +6,7 @@ const request: TaxRequest = {
   lines: [{ id: 'mug', amountMinor: 2420n, quantity: 2 }, { id: 'free', amountMinor: 0n, quantity: 1 }], shipping: { amountMinor: 605n },
 }
 const taxed = (netMinor: bigint, taxMinor: bigint, percent = '21', reason: string | null = null): TaxedAmount =>
-  ({ netMinor, taxMinor, evidence: [{ jurisdiction: 'NL', ruleRef: 'mine', name: null, percent, taxMinor, reason }] })
+  ({ netMinor, taxMinor, evidence: [{ jurisdiction: 'NL', ruleRef: 'mine', name: null, percent, taxMinor: String(taxMinor), reason }] })
 const answer: TaxResult = { lines: [{ id: 'mug', ...taxed(2000n, 420n) }, { id: 'free', ...taxed(0n, 0n) }], shipping: taxed(500n, 105n), calculationRef: null }
 const codeOf = (work: Promise<unknown>) => work.then(() => 'fine', (error: unknown) => (isTaxCalculationError(error) ? error.code : error))
 

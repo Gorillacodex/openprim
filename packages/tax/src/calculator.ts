@@ -19,7 +19,7 @@ export interface TaxRequestLine {
 export interface TaxRequest {
   currency: string
   priceMode: 'inclusive' | 'exclusive'
-  /** The legal date of the sale, YYYY-MM-DD. */
+  /** The legal date of the sale, YYYY-MM-DD. Your own rates use it. Stripe Tax does not: it takes the moment of the calculation. */
   date: string
   shipTo: TaxAddress
   lines: readonly TaxRequestLine[]
@@ -31,7 +31,8 @@ export interface TaxEvidence extends Pick<TaxRateEvidence, 'jurisdiction' | 'rul
   name: string | null
   /** The rate as a decimal, such as "19" or "9.975". Basis points cannot hold the second one. */
   percent: string
-  taxMinor: bigint
+  /** What this tax came to in minor units, as text: `JSON.stringify` refuses a bigint, and this is made to be saved. */
+  taxMinor: string
   /** Why nothing was collected, or less than usual. Null for an ordinary rate. */
   reason: string | null
 }

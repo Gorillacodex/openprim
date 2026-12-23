@@ -41,17 +41,17 @@ describe('ownRates', () => {
   it('adds up two taxes, and keeps each with the order', async () => {
     const { lines } = await ask({ country: 'CA', state: 'QC' }, [[10000n], [10000n, 'books']])
     expect(lines[0]).toEqual({ id: '0', netMinor: 10000n, taxMinor: 1498n, evidence: [
-      { jurisdiction: 'CA-QC', ruleRef: 'CA-QC GST', name: 'GST', percent: '5', taxMinor: 500n, reason: null },
-      { jurisdiction: 'CA-QC', ruleRef: 'CA-QC QST', name: 'QST', percent: '9.975', taxMinor: 998n, reason: null },
+      { jurisdiction: 'CA-QC', ruleRef: 'CA-QC GST', name: 'GST', percent: '5', taxMinor: '500', reason: null },
+      { jurisdiction: 'CA-QC', ruleRef: 'CA-QC QST', name: 'QST', percent: '9.975', taxMinor: '998', reason: null },
     ] })
-    expect(lines[1]).toMatchObject({ taxMinor: 500n, evidence: [{ name: 'GST', taxMinor: 500n }, { name: 'QST', taxMinor: 0n, reason: 'books are exempt' }] })
+    expect(lines[1]).toMatchObject({ taxMinor: 500n, evidence: [{ name: 'GST', taxMinor: '500' }, { name: 'QST', taxMinor: '0', reason: 'books are exempt' }] })
     // Every other province has the rule of the country.
     expect(await taxes({ country: 'CA', state: 'AB' }, [[10000n]])).toEqual([500n])
   })
 
   it('shares the tax inside a price between two taxes', async () => {
     const { lines } = await ask({ country: 'CA', state: 'QC' }, [[11498n]], { priceMode: 'inclusive' })
-    expect(lines[0]).toMatchObject({ netMinor: 10000n, taxMinor: 1498n, evidence: [{ taxMinor: 500n }, { taxMinor: 998n }] })
+    expect(lines[0]).toMatchObject({ netMinor: 10000n, taxMinor: 1498n, evidence: [{ taxMinor: '500' }, { taxMinor: '998' }] })
   })
 
   it('collects nothing only where the shop said so', async () => {
@@ -92,17 +92,17 @@ describe('ownRates', () => {
   it('stops collecting from a date on', async () => {
     const list: OwnRate[] = [{ country: 'CH', percent: '8.1', name: 'VAT' }, { country: 'CH', from: '2027-01-01', collect: false, reason: 'below the limit' }]
     expect(await taxes({ country: 'CH' }, [[10000n]], {}, list)).toEqual([810n])
-    expect((await ask({ country: 'CH' }, [[10000n]], { date: '2027-01-01' }, list)).lines[0]!.evidence).toMatchObject([{ taxMinor: 0n, reason: 'below the limit' }])
+    expect((await ask({ country: 'CH' }, [[10000n]], { date: '2027-01-01' }, list)).lines[0]!.evidence).toMatchObject([{ taxMinor: '0', reason: 'below the limit' }])
     // And it starts again.
     const again = [...list, { country: 'CH', percent: '8.5', name: 'VAT', from: '2028-01-01' }]
-    expect((await ask({ country: 'CH' }, [[10000n]], { date: '2028-01-01' }, again)).lines[0]!.evidence).toMatchObject([{ percent: '8.5', taxMinor: 850n }])
+    expect((await ask({ country: 'CH' }, [[10000n]], { date: '2028-01-01' }, again)).lines[0]!.evidence).toMatchObject([{ percent: '8.5', taxMinor: '850' }])
   })
 
   describe('delivery', () => {
     it('has the rates of the goods, by their value', async () => {
       const result = await ask({ country: 'DE' }, [[3000n], [1000n, 'food']], { shipping: { amountMinor: 401n }, priceMode: 'inclusive' })
       // 3.01 of it with 19% and 1.00 with 7%.
-      expect(result.shipping).toMatchObject({ netMinor: 346n, taxMinor: 55n, evidence: [{ percent: '19', taxMinor: 48n }, { percent: '7', taxMinor: 7n }] })
+      expect(result.shipping).toMatchObject({ netMinor: 346n, taxMinor: 55n, evidence: [{ percent: '19', taxMinor: '48' }, { percent: '7', taxMinor: '7' }] })
       expect((await ask({ country: 'DE' }, [[1000n, 'food']], { shipping: { amountMinor: 400n } })).shipping).toMatchObject({ taxMinor: 28n })
     })
 
