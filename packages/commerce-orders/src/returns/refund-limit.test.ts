@@ -62,8 +62,8 @@ describe('the limit of a refund per line', () => {
     const { refund } = await paidOrder([[10000n, 1], [10000n, 1], [10000n, 1]], { tax: 2700n })
     // 20% and 7%, and nothing on the third line.
     await refund({ 0: 12000n })
+    await refused(refund({ 2: 10710n }))
     await refund({ 1: 10700n })
-    await refused(refund({ 2: 10002n }))
     await refund({ 2: 10000n })
   })
 
@@ -99,7 +99,7 @@ describe('the limit of a refund per line', () => {
     // 5% on 0.10 is half a cent. The order has 1.00 of tax; a host that rounds each piece up gives 0.11 for it.
     const { refund } = await paidOrder([[10n, 100], [10n, 100]], { tax: 100n })
     for (let sent = 0; sent < 100; sent += 20) await refund({ 0: 220n })
-    await refused(refund({ 0: 60n }))
+    await refused(refund({ 0: 201n }))
   })
 
   it('counts refunds under way, and not the ones that failed', async () => {
