@@ -29,27 +29,33 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./self-managed": {
       "types": "./dist/self-managed.d.ts",
-      "import": "./dist/self-managed.js"
+      "import": "./dist/self-managed.js",
+      "default": "./dist/self-managed.js"
     },
     "./brevo": {
       "types": "./dist/brevo.d.ts",
-      "import": "./dist/brevo.js"
+      "import": "./dist/brevo.js",
+      "default": "./dist/brevo.js"
     },
     "./segments": {
       "types": "./dist/segments.d.ts",
-      "import": "./dist/segments.js"
+      "import": "./dist/segments.js",
+      "default": "./dist/segments.js"
     },
     "./scheduling": {
       "types": "./dist/scheduling.d.ts",
-      "import": "./dist/scheduling.js"
+      "import": "./dist/scheduling.js",
+      "default": "./dist/scheduling.js"
     },
     "./automation": {
       "types": "./dist/automation.d.ts",
-      "import": "./dist/automation.js"
+      "import": "./dist/automation.js",
+      "default": "./dist/automation.js"
     }
   },
   "files": [

@@ -28,11 +28,13 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./purchase": {
       "types": "./dist/purchase.d.ts",
-      "import": "./dist/purchase.js"
+      "import": "./dist/purchase.js",
+      "default": "./dist/purchase.js"
     }
   },
   "files": [

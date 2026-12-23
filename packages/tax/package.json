@@ -29,15 +29,18 @@
   "exports": {
     "./rates-table": {
       "types": "./dist/rates-table/index.d.ts",
-      "import": "./dist/rates-table/index.js"
+      "import": "./dist/rates-table/index.js",
+      "default": "./dist/rates-table/index.js"
     },
     "./taxability": {
       "types": "./dist/taxability.d.ts",
-      "import": "./dist/taxability.js"
+      "import": "./dist/taxability.js",
+      "default": "./dist/taxability.js"
     },
     "./line-pricing": {
       "types": "./dist/line-pricing.d.ts",
-      "import": "./dist/line-pricing.js"
+      "import": "./dist/line-pricing.js",
+      "default": "./dist/line-pricing.js"
     }
   },
   "files": [

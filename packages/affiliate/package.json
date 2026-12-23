@@ -34,35 +34,43 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./schema": {
       "types": "./dist/schema.d.ts",
-      "import": "./dist/schema.js"
+      "import": "./dist/schema.js",
+      "default": "./dist/schema.js"
     },
     "./fraud": {
       "types": "./dist/fraud/index.d.ts",
-      "import": "./dist/fraud/index.js"
+      "import": "./dist/fraud/index.js",
+      "default": "./dist/fraud/index.js"
     },
     "./security": {
       "types": "./dist/security/index.d.ts",
-      "import": "./dist/security/index.js"
+      "import": "./dist/security/index.js",
+      "default": "./dist/security/index.js"
     },
     "./payouts": {
       "types": "./dist/payouts.d.ts",
-      "import": "./dist/payouts.js"
+      "import": "./dist/payouts.js",
+      "default": "./dist/payouts.js"
     },
     "./programs": {
       "types": "./dist/programs.d.ts",
-      "import": "./dist/programs.js"
+      "import": "./dist/programs.js",
+      "default": "./dist/programs.js"
     },
     "./conversions": {
       "types": "./dist/conversions.d.ts",
-      "import": "./dist/conversions.js"
+      "import": "./dist/conversions.js",
+      "default": "./dist/conversions.js"
     },
     "./welcome": {
       "types": "./dist/welcome.d.ts",
-      "import": "./dist/welcome.js"
+      "import": "./dist/welcome.js",
+      "default": "./dist/welcome.js"
     }
   },
   "scripts": {

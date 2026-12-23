@@ -30,23 +30,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./webhook": {
       "types": "./dist/webhook/index.d.ts",
-      "import": "./dist/webhook/index.js"
+      "import": "./dist/webhook/index.js",
+      "default": "./dist/webhook/index.js"
     },
     "./reconcile": {
       "types": "./dist/reconcile/index.d.ts",
-      "import": "./dist/reconcile/index.js"
+      "import": "./dist/reconcile/index.js",
+      "default": "./dist/reconcile/index.js"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js"
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
     },
     "./purchase": {
       "types": "./dist/purchase.d.ts",
-      "import": "./dist/purchase.js"
+      "import": "./dist/purchase.js",
+      "default": "./dist/purchase.js"
     }
   },
   "files": [

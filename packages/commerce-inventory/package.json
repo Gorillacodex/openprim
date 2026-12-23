@@ -30,15 +30,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./ownership": {
       "types": "./dist/ownership.d.ts",
-      "import": "./dist/ownership.js"
+      "import": "./dist/ownership.js",
+      "default": "./dist/ownership.js"
     },
     "./commitments": {
       "types": "./dist/commitments.d.ts",
-      "import": "./dist/commitments.js"
+      "import": "./dist/commitments.js",
+      "default": "./dist/commitments.js"
     }
   },
   "files": [

@@ -38,7 +38,7 @@ function parseArgs(argv) {
 /** Render the exports block text (2-space indent, deterministic, barrel first). */
 function renderExportsBlock(subpaths) {
   const line = (key, types, imported) =>
-    `    ${JSON.stringify(key)}: { "types": ${JSON.stringify(types)}, "import": ${JSON.stringify(imported)} }`
+    `    ${JSON.stringify(key)}: { "types": ${JSON.stringify(types)}, "import": ${JSON.stringify(imported)}, "default": ${JSON.stringify(imported)} }`
   const rows = [
     line('.', './dist/index.d.ts', './dist/index.js'),
     ...subpaths.map(s => line(`./${s.name}`, s.distDts, s.distJs)),

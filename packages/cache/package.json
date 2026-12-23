@@ -31,55 +31,68 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./edge": {
       "types": "./dist/edge.d.ts",
-      "import": "./dist/edge.js"
+      "import": "./dist/edge.js",
+      "default": "./dist/edge.js"
     },
     "./edge/cloudflare": {
       "types": "./dist/edge/cloudflare.d.ts",
-      "import": "./dist/edge/cloudflare.js"
+      "import": "./dist/edge/cloudflare.js",
+      "default": "./dist/edge/cloudflare.js"
     },
     "./edge/memory": {
       "types": "./dist/edge/memory.d.ts",
-      "import": "./dist/edge/memory.js"
+      "import": "./dist/edge/memory.js",
+      "default": "./dist/edge/memory.js"
     },
     "./health": {
       "types": "./dist/health.d.ts",
-      "import": "./dist/health.js"
+      "import": "./dist/health.js",
+      "default": "./dist/health.js"
     },
     "./local": {
       "types": "./dist/local.d.ts",
-      "import": "./dist/local.js"
+      "import": "./dist/local.js",
+      "default": "./dist/local.js"
     },
     "./memory": {
       "types": "./dist/memory.d.ts",
-      "import": "./dist/memory.js"
+      "import": "./dist/memory.js",
+      "default": "./dist/memory.js"
     },
     "./kv": {
       "types": "./dist/kv.d.ts",
-      "import": "./dist/kv.js"
+      "import": "./dist/kv.js",
+      "default": "./dist/kv.js"
     },
     "./redis": {
       "types": "./dist/redis.d.ts",
-      "import": "./dist/redis.js"
+      "import": "./dist/redis.js",
+      "default": "./dist/redis.js"
     },
     "./shared": {
       "types": "./dist/shared.d.ts",
-      "import": "./dist/shared.js"
+      "import": "./dist/shared.js",
+      "default": "./dist/shared.js"
     },
     "./snapshot": {
       "types": "./dist/snapshot.d.ts",
-      "import": "./dist/snapshot.js"
+      "import": "./dist/snapshot.js",
+      "default": "./dist/snapshot.js"
     },
     "./snapshot/durable-object": {
       "types": "./dist/snapshot/durable-object.d.ts",
-      "import": "./dist/snapshot/durable-object.js"
+      "import": "./dist/snapshot/durable-object.js",
+      "default": "./dist/snapshot/durable-object.js"
     },
     "./snapshot/memory": {
       "types": "./dist/snapshot/memory.d.ts",
-      "import": "./dist/snapshot/memory.js"
+      "import": "./dist/snapshot/memory.js",
+      "default": "./dist/snapshot/memory.js"
     }
   },
   "files": [

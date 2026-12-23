@@ -32,23 +32,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./vesting": {
       "types": "./dist/vesting.d.ts",
-      "import": "./dist/vesting.js"
+      "import": "./dist/vesting.js",
+      "default": "./dist/vesting.js"
     },
     "./lifetime": {
       "types": "./dist/lifetime.d.ts",
-      "import": "./dist/lifetime.js"
+      "import": "./dist/lifetime.js",
+      "default": "./dist/lifetime.js"
     },
     "./balance-after": {
       "types": "./dist/balance-after.d.ts",
-      "import": "./dist/balance-after.js"
+      "import": "./dist/balance-after.js",
+      "default": "./dist/balance-after.js"
     },
     "./accounts": {
       "types": "./dist/accounts.d.ts",
-      "import": "./dist/accounts.js"
+      "import": "./dist/accounts.js",
+      "default": "./dist/accounts.js"
     }
   },
   "files": [

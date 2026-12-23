@@ -29,23 +29,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./persist": {
       "types": "./dist/persist.d.ts",
-      "import": "./dist/persist.js"
+      "import": "./dist/persist.js",
+      "default": "./dist/persist.js"
     },
     "./prefetch": {
       "types": "./dist/prefetch.d.ts",
-      "import": "./dist/prefetch.js"
+      "import": "./dist/prefetch.js",
+      "default": "./dist/prefetch.js"
     },
     "./optimistic": {
       "types": "./dist/optimistic.d.ts",
-      "import": "./dist/optimistic.js"
+      "import": "./dist/optimistic.js",
+      "default": "./dist/optimistic.js"
     },
     "./broadcast": {
       "types": "./dist/broadcast.d.ts",
-      "import": "./dist/broadcast.js"
+      "import": "./dist/broadcast.js",
+      "default": "./dist/broadcast.js"
     }
   },
   "files": [

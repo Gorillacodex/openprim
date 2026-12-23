@@ -27,7 +27,7 @@ function createFixture(version, fields = {}) {
     type: 'module',
     sideEffects: false,
     files: ['dist'],
-    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } },
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js', default: './dist/index.js' }, './base.css': './src/base.css' },
     ...fields,
   }))
   run(root, 'git', ['init', '--quiet'])
@@ -65,6 +65,9 @@ test('packaging conformance rejects a manifest below its highest stable release 
 })
 
 for (const [problem, fields, message] of [
+  ['an export that require cannot find', { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } }, /@openprim\/billing: export \. must end with "default": "\.\/dist\/index\.js"/],
+  ['another file for require', { exports: { './stripe': { types: './dist/stripe.d.ts', import: './dist/stripe.js', default: './dist/index.js' } } }, /@openprim\/billing: export \.\/stripe must end with "default": "\.\/dist\/stripe\.js"/],
+  ['"default" before "import"', { exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js', import: './dist/index.js' } } }, /@openprim\/billing: export \. must end with "default"/],
   ['no homepage', { homepage: undefined }, /@openprim\/billing: homepage must be "https:\/\/openprim\.net\/packages\/billing"/],
   ['the homepage of another package', { homepage: 'https://openprim.net/packages/ledger' }, /@openprim\/billing: homepage must be/],
   ['no keywords', { keywords: undefined }, /@openprim\/billing: keywords must have at least 6 different words/],

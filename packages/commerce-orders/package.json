@@ -32,19 +32,23 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./returns": {
       "types": "./dist/returns.d.ts",
-      "import": "./dist/returns.js"
+      "import": "./dist/returns.js",
+      "default": "./dist/returns.js"
     },
     "./finance": {
       "types": "./dist/finance.d.ts",
-      "import": "./dist/finance.js"
+      "import": "./dist/finance.js",
+      "default": "./dist/finance.js"
     },
     "./contract": {
       "types": "./dist/contract.d.ts",
-      "import": "./dist/contract.js"
+      "import": "./dist/contract.js",
+      "default": "./dist/contract.js"
     }
   },
   "files": [

@@ -9,8 +9,8 @@
     "directory": "packages/{{name}}"
   },
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }{{#each capList}},
-    "./{{this}}": { "types": "./dist/{{this}}.d.ts", "import": "./dist/{{this}}.js" }{{/each}}
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" }{{#each capList}},
+    "./{{this}}": { "types": "./dist/{{this}}.d.ts", "import": "./dist/{{this}}.js", "default": "./dist/{{this}}.js" }{{/each}}
   },
   "files": ["dist"],
   "scripts": { "build": "tsdown", "test": "vitest run", "typecheck": "tsc --noEmit" },

@@ -121,10 +121,11 @@ describe('@openprim/ui-primitives/editor-widget public seam', () => {
   it('maps the public subpath to built JavaScript and declarations', () => {
     const packageJson = JSON.parse(
       readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
-    ) as { exports?: Record<string, { import?: string; types?: string }> }
+    ) as { exports?: Record<string, { default?: string; import?: string; types?: string }> }
     expect(packageJson.exports?.['./editor-widget']).toEqual({
       types: './dist/editor-widget/index.d.ts',
       import: './dist/editor-widget/index.js',
+      default: './dist/editor-widget/index.js',
     })
   })
 
