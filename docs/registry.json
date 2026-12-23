@@ -1229,9 +1229,6 @@
       "deps": [
         "@openprim/util"
       ],
-      "optional_deps": [
-        "@openprim/record-store"
-      ],
       "peer": [
         "@aws-sdk/client-sesv2",
         "postmark",

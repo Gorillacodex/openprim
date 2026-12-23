@@ -13,11 +13,8 @@ export default defineConfig(
       'src/capture.ts',
       'src/testing.ts',
     ],
-    neverBundle: [
-      'resend',
-      'postmark',
-      '@aws-sdk/client-sesv2',
-      '@openprim/record-store',
-    ],
+    // The build copies the in-memory store and the RecordStore type out of @openprim/record-store, a dev dependency,
+    // so installing mail does not install a database.
+    neverBundle: ['resend', 'postmark', '@aws-sdk/client-sesv2'],
   }),
 )
