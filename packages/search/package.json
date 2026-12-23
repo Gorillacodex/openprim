@@ -41,11 +41,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openprim/util": "workspace:^",
-    "@openprim/db": "workspace:^"
+    "@openprim/util": "workspace:^"
   },
   "devDependencies": {
-    "@openprim/db": "workspace:*",
     "@openprim/util": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
