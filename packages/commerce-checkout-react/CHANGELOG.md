@@ -1,5 +1,16 @@
 # @openprim/commerce-checkout-react
 
+## 0.1.5
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+  - @openprim/billing-react@0.1.3
+  - @openprim/commerce-checkout@0.2.1
+  - @openprim/commerce-orders-react@0.1.3
+  - @openprim/util@0.4.2
+
 ## 0.1.4
 
 ### Patch Changes

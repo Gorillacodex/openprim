@@ -1,5 +1,11 @@
 # @openprim/util
 
+## 0.4.2
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+
 ## 0.4.1
 
 ### Patch Changes

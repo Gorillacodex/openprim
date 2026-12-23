@@ -1,5 +1,13 @@
 # @openprim/ui-primitives
 
+## 0.2.2
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+  - @openprim/ui-tokens@0.1.2
+
 ## 0.2.1
 
 ### Patch Changes

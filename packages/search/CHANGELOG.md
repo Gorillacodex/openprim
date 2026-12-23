@@ -1,5 +1,15 @@
 # @openprim/search
 
+## 0.1.4
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- c826ae4: Rewrite the description with the words people search npm for.
+- c8558d1: Installing this package no longer installs `@openprim/db` and `drizzle-orm`. If your own code imports them, run `npm install @openprim/db drizzle-orm`.
+- Updated dependencies [3dd68e8]
+  - @openprim/util@0.4.2
+
 ## 0.1.3
 
 ### Patch Changes
