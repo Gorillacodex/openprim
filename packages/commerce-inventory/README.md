@@ -68,7 +68,7 @@ a failed nested mutation prevents the outer transaction from partially committin
 
 `uq_active_holder` allows one open hold per item and holder. Versions up to 0.1.4 left it out of the Drizzle tables, so a database
 made with Drizzle Kit does not have it. The next `drizzle-kit generate` adds it. If two open holds of one holder for one item
-exist, `drizzle-kit migrate` stops with `could not create unique index "uq_active_holder"` and changes nothing. Look for them first:
+exist, `drizzle-kit migrate` fails and changes nothing. Version 0.31 does not say why. Look for them first:
 
 ```sql
 SELECT sku_id, holder_ref, array_agg(id ORDER BY created_at) AS holds FROM stock_reservation

@@ -36,6 +36,12 @@ const CASES = [
     tables: ['inventory_item', 'stock_reservation'],
     installer: 'pushSchema',
   },
+  {
+    name: 'inventory',
+    schema: "import { inventorySchema } from '@openprim/inventory'\nexport const { stockCostLayer, stockItem, stockLocation, stockMovement, stockPosition } = inventorySchema",
+    tables: ['stock_cost_layer', 'stock_item', 'stock_location', 'stock_movement', 'stock_position'],
+    installer: 'pushSchema',
+  },
 ]
 
 const SCOPE = '@openprim/'
