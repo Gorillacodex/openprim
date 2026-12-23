@@ -1271,7 +1271,6 @@
       "directory": "packages/marketing",
       "description": "Contact lists and campaigns that check consent and unsubscribes before anything is sent.",
       "deps": [
-        "@openprim/db",
         "@openprim/mail"
       ],
       "subpaths": [
@@ -1517,7 +1516,6 @@
       "directory": "packages/search",
       "description": "One search across everything in your app. You plug in what it searches.",
       "deps": [
-        "@openprim/db",
         "@openprim/util"
       ],
       "subpaths": [
@@ -1559,9 +1557,7 @@
       "version": "0.1.3",
       "directory": "packages/tax",
       "description": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
-      "deps": [
-        "@openprim/db"
-      ],
+      "deps": [],
       "subpaths": [
         {
           "name": "line-pricing"

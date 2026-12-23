@@ -36,11 +36,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "@openprim/db": "workspace:^"
-  },
   "devDependencies": {
-    "@openprim/db": "workspace:*",
     "@tooling/tsdown-config": "workspace:*",
     "tsdown": "catalog:",
     "typescript": "catalog:",
