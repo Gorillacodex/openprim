@@ -1,5 +1,5 @@
 import React, { StrictMode } from 'react'
-import { QueryClient, QueryClientProvider, queryOptions } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryObserver, queryOptions } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPreloader } from '@openprim/util/preload'
@@ -52,6 +52,46 @@ describe('freshness-aware query preparation', () => {
     const h = p.schedule(createQueryPreloadTask(qc, { queryKey: ['private'], queryFn })); await tick()
     p.clear(); expect(signal.aborted).toBe(true); resolve('previous-user')
     await h.done; await tick(); expect(qc.getQueryData(['private'])).toBeUndefined(); p.dispose(); qc.clear()
+  })
+  it('keeps refreshing when the last screen closes, if the query function never reads its signal', async () => {
+    const qc = client(), p = createPreloader({ ready: true })
+    let resolve!: (value: string) => void
+    const queryFn = vi.fn(() => new Promise<string>((done) => { resolve = done }))
+    const options = queryOptions({ queryKey: ['handover'], queryFn })
+    qc.setQueryData(['handover'], 'old', { updatedAt: 1 })
+    const closeOld = new QueryObserver(qc, { ...options, refetchOnMount: false }).subscribe(() => undefined)
+    const h = p.schedule(createQueryPreloadTask(qc, options)); await tick()
+    closeOld()
+    const next = new QueryObserver(qc, options), closeNext = next.subscribe(() => undefined); await tick()
+    expect(queryFn).toHaveBeenCalledOnce(); resolve('new')
+    expect(await h.done).toEqual({ status: 'ready' }); expect(next.getCurrentResult().data).toBe('new')
+    expect(queryFn).toHaveBeenCalledOnce(); closeNext(); p.dispose(); qc.clear()
+  })
+  it('aborts the request when the last screen closes, once the query function has read its signal', async () => {
+    const qc = client(), p = createPreloader({ ready: true })
+    let proceed!: () => void; let signal: AbortSignal | undefined
+    const gate = new Promise<void>((done) => { proceed = done })
+    const options = queryOptions({ queryKey: ['late-read'], queryFn: async (context) => { await gate; signal = context.signal; return new Promise<string>(() => undefined) } })
+    const h = p.schedule(createQueryPreloadTask(qc, options)); await tick()
+    const close = new QueryObserver(qc, options).subscribe(() => undefined)
+    proceed(); await tick(); expect(signal?.aborted).toBe(false)
+    close(); expect(signal?.aborted).toBe(true)
+    expect((await h.done).status).toBe('failed'); p.dispose(); qc.clear()
+  })
+  it('settles when the host cancels the query, even if the query function never reads its signal', async () => {
+    const qc = client(), p = createPreloader({ ready: true })
+    let resolve!: (value: string) => void
+    const queryFn = vi.fn(() => new Promise<string>((done) => { resolve = done }))
+    const h = p.schedule(createQueryPreloadTask(qc, { queryKey: ['host-cancel'], queryFn })); await tick()
+    await qc.cancelQueries({ queryKey: ['host-cancel'] })
+    expect((await h.done).status).toBe('failed')
+    resolve('late'); await tick(); expect(qc.getQueryData(['host-cancel'])).toBeUndefined(); p.dispose(); qc.clear()
+  })
+  it('gives the query function the whole query context, also when it copies it', async () => {
+    const qc = client(), task = new AbortController(), meta = { source: 'test' }
+    let copy: Record<string, unknown> = {}
+    await createQueryPreloadTask(qc, { queryKey: ['context', 1], meta, queryFn: (context) => { copy = { ...context }; return 'x' } }).run(task.signal)
+    expect(copy).toMatchObject({ client: qc, queryKey: ['context', 1], meta }); expect(copy.signal).toBeInstanceOf(AbortSignal); qc.clear()
   })
   it('honors the actual custom query hash function', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { queryKeyHashFn: () => 'shared-hash', retry: false } } })
