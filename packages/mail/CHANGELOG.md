@@ -1,5 +1,13 @@
 # @openprim/mail
 
+## 0.2.3
+
+### Patch Changes
+
+- a154102: Installing `@openprim/mail` no longer installs `@openprim/record-store`, `@openprim/db` and `drizzle-orm`. `@openprim/mail/capture` and `@openprim/mail/testing` work as before. If your own code imports `@openprim/record-store`, run `npm install @openprim/record-store`.
+- Updated dependencies [b49a97e]
+  - @openprim/util@0.4.1
+
 ## 0.2.2
 
 ### Patch Changes

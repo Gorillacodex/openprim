@@ -1223,7 +1223,7 @@
       ]
     },
     "@openprim/mail": {
-      "version": "0.2.2",
+      "version": "0.2.3",
       "directory": "packages/mail",
       "description": "Send transactional email through Resend, Amazon SES, Postmark, Brevo or SendGrid.",
       "deps": [
@@ -1417,7 +1417,7 @@
       ]
     },
     "@openprim/query-react": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "directory": "packages/query-react",
       "description": "TanStack Query helpers for prefetching, optimistic updates and saved caches.",
       "deps": [
@@ -1947,7 +1947,7 @@
       ]
     },
     "@openprim/util": {
-      "version": "0.4.0",
+      "version": "0.4.1",
       "directory": "packages/util",
       "description": "Small helpers for tokens, passwords, encryption, CSRF, logging and config.",
       "deps": [],
