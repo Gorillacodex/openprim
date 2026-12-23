@@ -1,5 +1,7 @@
 # @openprim/cache
 
+More on the package page: [openprim.net/packages/cache](https://openprim.net/packages/cache)
+
 Read-through caching over a backend you choose. A backend stores strings; the caches on top of it handle JSON, expiry and
 concurrent loads.
 

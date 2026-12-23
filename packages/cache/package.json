@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "A typed cache for memory, Redis or Cloudflare KV.",
+  "homepage": "https://openprim.net/packages/cache",
+  "keywords": [
+    "caching",
+    "read-through-cache",
+    "stale-while-revalidate",
+    "cache-stampede",
+    "edge-cache",
+    "cache",
+    "redis",
+    "cloudflare-kv",
+    "durable-objects",
+    "cloudflare-workers",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

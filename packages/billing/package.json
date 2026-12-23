@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Take payments with Stripe, PayPal or Morning, and refund them through Stripe or PayPal.",
+  "homepage": "https://openprim.net/packages/billing",
+  "keywords": [
+    "payments",
+    "refunds",
+    "partial-refund",
+    "subscriptions",
+    "payment-webhooks",
+    "idempotency",
+    "payouts",
+    "billing",
+    "stripe",
+    "paypal",
+    "morning",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

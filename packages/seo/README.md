@@ -2,6 +2,8 @@
 
 Sitemaps, robots.txt, canonical URLs, hreflang and structured data.
 
+More on the package page: [openprim.net/packages/seo](https://openprim.net/packages/seo)
+
 ```sh
 npm install @openprim/seo
 ```

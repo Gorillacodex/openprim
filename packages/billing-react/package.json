@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Stripe's payment form for React, with hooks to confirm the payment.",
+  "homepage": "https://openprim.net/packages/billing-react",
+  "keywords": [
+    "payment-form",
+    "payment-element",
+    "stripe-elements",
+    "checkout",
+    "payments",
+    "stripe",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

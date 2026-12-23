@@ -1,5 +1,7 @@
 # Jobs
 
+More on the package page: [openprim.net/packages/jobs](https://openprim.net/packages/jobs)
+
 The root entrypoint provides a typed Standard Schema job registry. Host queue adapters live
 at `/cf-queues`, `/do-runner`, `/outbox` and `/db-poll`. Domain handlers own idempotency and
 provider interactions; this package does not turn a retried external call into exactly-once

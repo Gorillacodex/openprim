@@ -2,6 +2,8 @@
 
 Posts and pages with drafts, scheduling, revision history and feeds.
 
+More on the package page: [openprim.net/packages/content](https://openprim.net/packages/content)
+
 ```sh
 npm install @openprim/content @openprim/db drizzle-orm @electric-sql/pglite
 ```

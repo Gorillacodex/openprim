@@ -2,6 +2,8 @@
 
 Add custom fields and content blocks to any record, and filter records by field.
 
+More on the package page: [openprim.net/packages/fields](https://openprim.net/packages/fields)
+
 ```sh
 npm install @openprim/fields @openprim/db drizzle-orm @electric-sql/pglite
 ```

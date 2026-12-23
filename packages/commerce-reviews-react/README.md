@@ -2,6 +2,8 @@
 
 React hooks to show and collect reviews.
 
+More on the package page: [openprim.net/packages/commerce-reviews-react](https://openprim.net/packages/commerce-reviews-react)
+
 ```sh
 npm install @openprim/commerce-reviews-react react react-dom
 ```

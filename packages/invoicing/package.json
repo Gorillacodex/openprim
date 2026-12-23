@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Send invoices through Morning or your own provider, without issuing the same one twice.",
+  "homepage": "https://openprim.net/packages/invoicing",
+  "keywords": [
+    "invoices",
+    "duplicate-invoices",
+    "credit-notes",
+    "receipts",
+    "idempotency",
+    "invoicing",
+    "morning",
+    "green-invoice",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

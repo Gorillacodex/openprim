@@ -1,6 +1,8 @@
 # @openprim/tenancy
 
-Teams, members and roles for apps with many customers.
+Teams, members, roles and permissions for multi-tenant apps.
+
+More on the package page: [openprim.net/packages/tenancy](https://openprim.net/packages/tenancy)
 
 ```sh
 npm install @openprim/tenancy

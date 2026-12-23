@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Seller sign-up, listings, commission and payouts.",
+  "homepage": "https://openprim.net/packages/commerce-marketplace",
+  "keywords": [
+    "marketplace",
+    "multi-vendor",
+    "seller-onboarding",
+    "seller-payouts",
+    "commission",
+    "vendors",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

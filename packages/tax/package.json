@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "VAT calculations with built-in rates for Israel, Germany and France. Add your own for anywhere else.",
+  "homepage": "https://openprim.net/packages/tax",
+  "keywords": [
+    "vat",
+    "vat-calculation",
+    "vat-rates",
+    "tax-calculation",
+    "tax-inclusive-pricing",
+    "israel",
+    "germany",
+    "france",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

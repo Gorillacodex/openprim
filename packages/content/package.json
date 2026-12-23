@@ -6,6 +6,21 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Posts and pages with drafts, scheduling, revision history and feeds.",
+  "homepage": "https://openprim.net/packages/content",
+  "keywords": [
+    "cms",
+    "headless-cms",
+    "blog",
+    "drafts",
+    "scheduled-publishing",
+    "revision-history",
+    "rss",
+    "full-text-search",
+    "typescript",
+    "drizzle",
+    "postgres",
+    "d1"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

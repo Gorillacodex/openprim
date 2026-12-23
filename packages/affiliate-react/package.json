@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for a partner dashboard: links, earnings and payout requests.",
+  "homepage": "https://openprim.net/packages/affiliate-react",
+  "keywords": [
+    "affiliate-dashboard",
+    "partner-dashboard",
+    "referral-links",
+    "affiliate",
+    "commission",
+    "payouts",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

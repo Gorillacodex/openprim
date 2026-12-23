@@ -2,6 +2,8 @@
 
 Append-only records you can page through, in memory, Postgres or D1.
 
+More on the package page: [openprim.net/packages/record-store](https://openprim.net/packages/record-store)
+
 ```sh
 npm install @openprim/record-store
 ```

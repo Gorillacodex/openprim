@@ -1,5 +1,7 @@
 # @openprim/auth
 
+More on the package page: [openprim.net/packages/auth](https://openprim.net/packages/auth)
+
 Use the core contracts and the explicit adapter subpaths described by the package export
 map. Applications authorize administrator operations; native engines own credential and
 session state. Do not store or compare credentials in presentation code.

@@ -2,7 +2,7 @@
 
 ## Install from npm
 
-Install the primitives your application uses from the public npm registry. For example, add the localization package.
+Find the packages your application uses on [openprim.net](https://openprim.net/packages) and install them from the public npm registry. For example, add the [localization package](https://openprim.net/packages/i18n).
 
 ```sh
 npm install @openprim/i18n

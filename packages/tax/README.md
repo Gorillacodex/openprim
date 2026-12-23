@@ -1,5 +1,7 @@
 # Tax modules
 
+More on the package page: [openprim.net/packages/tax](https://openprim.net/packages/tax)
+
 ## Configured discounted line pricing
 
 `@openprim/tax/line-pricing` exports `priceTaxedLines`, explicit evidence/input/output

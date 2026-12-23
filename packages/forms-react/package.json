@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Show a form and its submissions in React.",
+  "homepage": "https://openprim.net/packages/forms-react",
+  "keywords": [
+    "form-renderer",
+    "form-submissions",
+    "contact-form",
+    "honeypot",
+    "forms",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

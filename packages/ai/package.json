@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "One API for generating text with different AI providers, plus structured evaluation.",
+  "homepage": "https://openprim.net/packages/ai",
+  "keywords": [
+    "llm",
+    "structured-evaluation",
+    "llm-fallback",
+    "retry",
+    "token-cost",
+    "pii-redaction",
+    "openai",
+    "anthropic",
+    "gemini",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -5,7 +5,22 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
+  "description": "Authentication: sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
+  "homepage": "https://openprim.net/packages/auth",
+  "keywords": [
+    "authentication",
+    "login",
+    "sessions",
+    "api-keys",
+    "oauth",
+    "oidc",
+    "otp",
+    "permissions",
+    "better-auth",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

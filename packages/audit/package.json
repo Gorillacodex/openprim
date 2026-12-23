@@ -5,7 +5,19 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "An append-only log of who did what.",
+  "description": "An append-only audit log of who did what.",
+  "homepage": "https://openprim.net/packages/audit",
+  "keywords": [
+    "audit-log",
+    "audit-trail",
+    "audit-logging",
+    "activity-log",
+    "append-only",
+    "saas",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

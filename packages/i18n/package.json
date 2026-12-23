@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Translations, plurals, number formats, right-to-left text and locale URLs.",
+  "homepage": "https://openprim.net/packages/i18n",
+  "keywords": [
+    "internationalization",
+    "localization",
+    "translations",
+    "pluralization",
+    "number-formatting",
+    "currency-formatting",
+    "rtl",
+    "locale-routing",
+    "i18n",
+    "zod",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

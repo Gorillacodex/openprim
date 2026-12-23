@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for starting and confirming checkout.",
+  "homepage": "https://openprim.net/packages/commerce-checkout-react",
+  "keywords": [
+    "checkout",
+    "payment-confirmation",
+    "idempotency",
+    "payments",
+    "ecommerce",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

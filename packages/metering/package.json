@@ -5,7 +5,21 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Count usage against what each plan includes, and stop it at the limit.",
+  "description": "Usage metering and limits: counts what each customer uses and stops it at the plan's limit.",
+  "homepage": "https://openprim.net/packages/metering",
+  "keywords": [
+    "usage-limits",
+    "quota",
+    "usage-metering",
+    "plan-limits",
+    "usage-based-billing",
+    "metering",
+    "idempotency",
+    "saas",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

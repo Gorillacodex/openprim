@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Reach people by email, web push or in-app inbox, whichever they've chosen.",
+  "homepage": "https://openprim.net/packages/notifications",
+  "keywords": [
+    "web-push",
+    "push-notifications",
+    "in-app-notifications",
+    "notification-inbox",
+    "notification-preferences",
+    "email-notifications",
+    "notifications",
+    "vapid",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

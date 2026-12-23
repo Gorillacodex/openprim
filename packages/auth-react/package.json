@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for sign-in, sign-up and password reset, plus role and permission checks.",
+  "homepage": "https://openprim.net/packages/auth-react",
+  "keywords": [
+    "login",
+    "sign-up",
+    "password-reset",
+    "authentication",
+    "roles",
+    "permissions",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

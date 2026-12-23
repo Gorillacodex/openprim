@@ -1,5 +1,7 @@
 # `@openprim/billing`
 
+More on the package page: [openprim.net/packages/billing](https://openprim.net/packages/billing)
+
 ## Morning
 
 Call `getProvider('morning', { apiUser, apiPass, webhookSecret, baseUrl })`; the core factory

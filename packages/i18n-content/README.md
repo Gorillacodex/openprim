@@ -2,6 +2,8 @@
 
 Translate your own records field by field, and see which translations are out of date.
 
+More on the package page: [openprim.net/packages/i18n-content](https://openprim.net/packages/i18n-content)
+
 ```sh
 npm install @openprim/i18n-content @openprim/db drizzle-orm @electric-sql/pglite
 ```

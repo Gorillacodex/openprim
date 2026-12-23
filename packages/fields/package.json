@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Add custom fields and content blocks to any record, and filter records by field.",
+  "homepage": "https://openprim.net/packages/fields",
+  "keywords": [
+    "custom-fields",
+    "dynamic-fields",
+    "content-blocks",
+    "conditional-fields",
+    "field-validation",
+    "eav",
+    "typescript",
+    "drizzle",
+    "postgres",
+    "d1"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Ratings and reviews from people who bought the product, with moderation and seller replies.",
+  "homepage": "https://openprim.net/packages/commerce-reviews",
+  "keywords": [
+    "product-reviews",
+    "ratings",
+    "star-rating",
+    "verified-purchase",
+    "review-moderation",
+    "reviews",
+    "ecommerce",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

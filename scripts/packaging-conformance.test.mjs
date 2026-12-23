@@ -14,18 +14,21 @@ function run(root, command, args, options = {}) {
   return result
 }
 
-function createFixture(version) {
+function createFixture(version, fields = {}) {
   const root = mkdtempSync(join(tmpdir(), 'packaging-conformance-'))
   const packageDir = join(root, 'packages', 'billing')
   mkdirSync(packageDir, { recursive: true })
   writeFileSync(join(packageDir, 'package.json'), JSON.stringify({
     name: '@openprim/billing',
     version,
+    homepage: 'https://openprim.net/packages/billing',
+    keywords: ['payments', 'refunds', 'subscriptions', 'webhooks', 'stripe', 'paypal'],
     publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' },
     type: 'module',
     sideEffects: false,
     files: ['dist'],
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } },
+    ...fields,
   }))
   run(root, 'git', ['init', '--quiet'])
   run(root, 'git', ['config', 'user.email', 'test@example.invalid'])
@@ -60,6 +63,26 @@ test('packaging conformance rejects a manifest below its highest stable release 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+for (const [problem, fields, message] of [
+  ['no homepage', { homepage: undefined }, /@openprim\/billing: homepage must be "https:\/\/openprim\.net\/packages\/billing"/],
+  ['the homepage of another package', { homepage: 'https://openprim.net/packages/ledger' }, /@openprim\/billing: homepage must be/],
+  ['no keywords', { keywords: undefined }, /@openprim\/billing: keywords must have at least 6 different words/],
+  ['five keywords', { keywords: ['a', 'b', 'c', 'd', 'e'] }, /@openprim\/billing: keywords must have at least 6 different words/],
+  ['a repeated and an empty keyword', { keywords: ['a', 'b', 'c', 'd', 'e', 'e', ' '] }, /@openprim\/billing: keywords must have at least 6 different words/],
+]) {
+  test(`packaging conformance rejects a package with ${problem}`, () => {
+    const root = createFixture('1.0.1', fields)
+
+    try {
+      const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8', env: cleanGitEnv })
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, message)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+}
 
 function writeVoidedReleases(root, contents) {
   mkdirSync(join(root, 'tools'), { recursive: true })

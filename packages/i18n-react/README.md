@@ -2,6 +2,8 @@
 
 Translations and text direction in your React components.
 
+More on the package page: [openprim.net/packages/i18n-react](https://openprim.net/packages/i18n-react)
+
 ```sh
 npm install @openprim/i18n-react @openprim/i18n react
 ```

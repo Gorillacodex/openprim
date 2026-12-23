@@ -2,7 +2,9 @@
 
 Run `pnpm gate` to check the workspace. Add a Changeset for changes that affect a published package. Select the affected packages and describe the change from the consumer’s perspective.
 
-Run `pnpm gen:registry` after changing package exports or dependency declarations. The package versioning command refreshes the registry when applying Changesets.
+Give every package a `homepage` of `https://openprim.net/packages/<name>` and at least 6 `keywords` that people search npm for.
+
+Run `pnpm gen:registry` after changing package descriptions, exports or dependency declarations. It also writes the package list in the README. The package versioning command refreshes the registry when applying Changesets.
 
 Use typed inputs, outputs, and errors at package boundaries. Keep application policy in the host application and provider configuration in adapters. Include tests for behavior changes, including invalid inputs and failures where applicable.
 

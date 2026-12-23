@@ -1,5 +1,7 @@
 # Commerce cart React bindings
 
+More on the package page: [openprim.net/packages/commerce-cart-react](https://openprim.net/packages/commerce-cart-react)
+
 ## Original-revision owned carts
 
 The optional `/ownership` entrypoint accepts the host's authenticated OwnedCartScope and

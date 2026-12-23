@@ -1,6 +1,8 @@
 # @openprim/search
 
-One search across everything in your app. You plug in what it searches.
+One search across everything in your app, with results grouped by type.
+
+More on the package page: [openprim.net/packages/search](https://openprim.net/packages/search)
 
 ```sh
 npm install @openprim/search

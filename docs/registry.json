@@ -114,7 +114,7 @@
     "@openprim/audit": {
       "version": "0.1.3",
       "directory": "packages/audit",
-      "description": "An append-only log of who did what.",
+      "description": "An append-only audit log of who did what.",
       "deps": [
         "@openprim/db"
       ],
@@ -133,7 +133,7 @@
     "@openprim/auth": {
       "version": "0.3.0",
       "directory": "packages/auth",
-      "description": "Sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
+      "description": "Authentication: sign-in, sessions, API keys and OAuth. Use the built-in engine or plug in Better Auth.",
       "deps": [
         "@openprim/db",
         "@openprim/mail",
@@ -536,7 +536,7 @@
     "@openprim/commerce-inventory": {
       "version": "0.1.3",
       "directory": "packages/commerce-inventory",
-      "description": "Holds stock during checkout so you don't sell the same item twice.",
+      "description": "Inventory for your store: reserves stock during checkout so you don't sell the same item twice.",
       "deps": [
         "@openprim/db"
       ],
@@ -631,7 +631,7 @@
     "@openprim/commerce-orders": {
       "version": "0.2.0",
       "directory": "packages/commerce-orders",
-      "description": "Orders, payments, returns and refunds.",
+      "description": "Orders with statuses, payments, returns, and full or partial refunds.",
       "deps": [
         "@openprim/billing",
         "@openprim/db"
@@ -872,7 +872,7 @@
     "@openprim/entitlements": {
       "version": "0.1.3",
       "directory": "packages/entitlements",
-      "description": "Keeps track of who's on which plan, until when, and what it includes.",
+      "description": "Entitlements for your plans: who's on which plan, until when, and what it includes.",
       "deps": [
         "@openprim/db"
       ],
@@ -972,7 +972,7 @@
     "@openprim/helpdesk": {
       "version": "0.1.3",
       "directory": "packages/helpdesk",
-      "description": "Support conversations with status history, attachments and response deadlines.",
+      "description": "Helpdesk conversations with status history, attachments and response deadlines.",
       "deps": [
         "@openprim/db"
       ],
@@ -1194,7 +1194,7 @@
     "@openprim/ledger": {
       "version": "0.1.5",
       "directory": "packages/ledger",
-      "description": "Track balances in any currency, with a full history and checks against overspending.",
+      "description": "A ledger that tracks balances in any currency, with a full history and checks against overspending.",
       "deps": [
         "@openprim/db"
       ],
@@ -1331,7 +1331,7 @@
     "@openprim/metering": {
       "version": "0.1.3",
       "directory": "packages/metering",
-      "description": "Count usage against what each plan includes, and stop it at the limit.",
+      "description": "Usage metering and limits: counts what each customer uses and stops it at the plan's limit.",
       "deps": [
         "@openprim/db"
       ],
@@ -1515,7 +1515,7 @@
     "@openprim/search": {
       "version": "0.1.3",
       "directory": "packages/search",
-      "description": "One search across everything in your app. You plug in what it searches.",
+      "description": "One search across everything in your app, with results grouped by type.",
       "deps": [
         "@openprim/db",
         "@openprim/util"
@@ -1577,7 +1577,7 @@
     "@openprim/tenancy": {
       "version": "0.1.5",
       "directory": "packages/tenancy",
-      "description": "Teams, members and roles for apps with many customers.",
+      "description": "Teams, members, roles and permissions for multi-tenant apps.",
       "deps": [
         "@openprim/db"
       ],
@@ -1875,7 +1875,7 @@
     "@openprim/uploads": {
       "version": "0.1.4",
       "directory": "packages/uploads",
-      "description": "Checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
+      "description": "File uploads: checks what a file really is, then stores it in Cloudflare R2 or Postgres.",
       "deps": [
         "@openprim/db"
       ],

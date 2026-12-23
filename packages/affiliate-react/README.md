@@ -1,5 +1,7 @@
 # Affiliate and referral React workspace
 
+More on the package page: [openprim.net/packages/affiliate-react](https://openprim.net/packages/affiliate-react)
+
 Headless, owner-scoped program participation over injected authenticated server methods.
 No browser earnings, account funding, destination verification or payout approval logic.
 

@@ -6,6 +6,20 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Referral links, commissions, fraud checks and payouts for a partner program.",
+  "homepage": "https://openprim.net/packages/affiliate",
+  "keywords": [
+    "affiliate-program",
+    "referral-program",
+    "referral-links",
+    "affiliate",
+    "referral",
+    "commission",
+    "payouts",
+    "fraud-detection",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

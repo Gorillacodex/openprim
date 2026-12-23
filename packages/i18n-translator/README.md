@@ -2,6 +2,8 @@
 
 Translates your content with AI and keeps track of what needs redoing.
 
+More on the package page: [openprim.net/packages/i18n-translator](https://openprim.net/packages/i18n-translator)
+
 ```sh
 npm install @openprim/i18n-translator @openprim/ai drizzle-orm
 ```

@@ -2,6 +2,8 @@
 
 Show a form and its submissions in React.
 
+More on the package page: [openprim.net/packages/forms-react](https://openprim.net/packages/forms-react)
+
 ```sh
 npm install @openprim/forms-react @openprim/forms react react-dom
 ```

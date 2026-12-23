@@ -6,6 +6,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Translate your own records field by field, and see which translations are out of date.",
+  "homepage": "https://openprim.net/packages/i18n-content",
+  "keywords": [
+    "content-translation",
+    "database-translations",
+    "outdated-translations",
+    "multilingual",
+    "localization",
+    "translations",
+    "i18n",
+    "typescript",
+    "drizzle",
+    "postgres"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

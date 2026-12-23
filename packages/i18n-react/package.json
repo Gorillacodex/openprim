@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Translations and text direction in your React components.",
+  "homepage": "https://openprim.net/packages/i18n-react",
+  "keywords": [
+    "translations",
+    "localization",
+    "internationalization",
+    "language-switcher",
+    "rtl",
+    "i18n",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

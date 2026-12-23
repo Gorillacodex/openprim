@@ -2,6 +2,8 @@
 
 Ratings and reviews from people who bought the product, with moderation and seller replies.
 
+More on the package page: [openprim.net/packages/commerce-reviews](https://openprim.net/packages/commerce-reviews)
+
 ```sh
 npm install @openprim/commerce-reviews @openprim/db drizzle-orm @electric-sql/pglite
 ```

@@ -2,6 +2,8 @@
 
 A content editor for React with autosave, plus a consent banner.
 
+More on the package page: [openprim.net/packages/content-react](https://openprim.net/packages/content-react)
+
 ```sh
 npm install @openprim/content-react react react-dom
 ```

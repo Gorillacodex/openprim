@@ -1,5 +1,7 @@
 # Mail adapters
 
+More on the package page: [openprim.net/packages/mail](https://openprim.net/packages/mail)
+
 The core validates messages and delegates delivery/retry to the selected adapter. Provider
 idempotency does not replace a durable application job or a recorded delivery receipt.
 

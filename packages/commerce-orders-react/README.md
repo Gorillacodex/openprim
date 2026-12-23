@@ -2,6 +2,8 @@
 
 React hooks for order lists and order pages.
 
+More on the package page: [openprim.net/packages/commerce-orders-react](https://openprim.net/packages/commerce-orders-react)
+
 ```sh
 npm install @openprim/commerce-orders-react react react-dom
 ```

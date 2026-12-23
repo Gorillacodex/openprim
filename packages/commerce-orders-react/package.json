@@ -6,6 +6,17 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "React hooks for order lists and order pages.",
+  "homepage": "https://openprim.net/packages/commerce-orders-react",
+  "keywords": [
+    "order-history",
+    "order-list",
+    "order-status",
+    "orders",
+    "ecommerce",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

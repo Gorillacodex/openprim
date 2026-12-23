@@ -2,6 +2,8 @@
 
 Measures Core Web Vitals in your React app.
 
+More on the package page: [openprim.net/packages/perf-react](https://openprim.net/packages/perf-react)
+
 ```sh
 npm install @openprim/perf-react web-vitals react react-dom
 ```

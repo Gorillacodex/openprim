@@ -1,5 +1,7 @@
 # Affiliate programs and reviewed payouts
 
+More on the package page: [openprim.net/packages/affiliate](https://openprim.net/packages/affiliate)
+
 This package provides attribution, commission/accrual and fraud capabilities over [`@openprim/ledger`](https://www.npmjs.com/package/@openprim/ledger). The optional `@openprim/affiliate/payouts` entrypoint also supplies the shared reviewed outgoing-payout lifecycle. A seller account is a real monetary account, not a fabricated affiliate enrollment.
 
 ## Membership, program links and visitor attribution

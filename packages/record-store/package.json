@@ -6,6 +6,18 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Append-only records you can page through, in memory, Postgres or D1.",
+  "homepage": "https://openprim.net/packages/record-store",
+  "keywords": [
+    "append-only",
+    "append-only-log",
+    "event-log",
+    "cursor-pagination",
+    "in-memory",
+    "typescript",
+    "drizzle",
+    "postgres",
+    "d1"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

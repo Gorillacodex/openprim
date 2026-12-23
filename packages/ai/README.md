@@ -1,5 +1,7 @@
 # @openprim/ai
 
+More on the package page: [openprim.net/packages/ai](https://openprim.net/packages/ai)
+
 Provider-normalized generation and opt-in structured evaluation.
 
 ## Generation and evaluation are different operations

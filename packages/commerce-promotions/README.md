@@ -1,5 +1,7 @@
 # Commerce promotions
 
+More on the package page: [openprim.net/packages/commerce-promotions](https://openprim.net/packages/commerce-promotions)
+
 Exact discount calculation and quota enforcement, with opt-in recipient-bound management and durable checkout promises.
 
 ## Pure computation
