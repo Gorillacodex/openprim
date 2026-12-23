@@ -1,5 +1,14 @@
 # @openprim/content-react
 
+## 0.1.4
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+  - @openprim/content@0.3.1
+  - @openprim/ui-editor@0.1.2
+
 ## 0.1.3
 
 ### Patch Changes

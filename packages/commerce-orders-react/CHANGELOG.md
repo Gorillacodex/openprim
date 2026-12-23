@@ -1,5 +1,14 @@
 # @openprim/commerce-orders-react
 
+## 0.1.3
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+- Updated dependencies [c826ae4]
+  - @openprim/commerce-orders@0.2.1
+
 ## 0.1.2
 
 ### Patch Changes

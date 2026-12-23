@@ -1,5 +1,15 @@
 # @openprim/commerce-orders
 
+## 0.2.1
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- c826ae4: Rewrite the description with the words people search npm for.
+- Updated dependencies [3dd68e8]
+  - @openprim/billing@0.2.1
+  - @openprim/db@0.3.2
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,14 @@
 # @openprim/forms
 
+## 0.2.4
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+  - @openprim/db@0.3.2
+  - @openprim/util@0.4.2
+
 ## 0.2.3
 
 ### Patch Changes

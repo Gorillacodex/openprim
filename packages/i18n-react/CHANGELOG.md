@@ -1,5 +1,13 @@
 # @openprim/i18n-react
 
+## 0.1.3
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- Updated dependencies [3dd68e8]
+  - @openprim/i18n@0.2.3
+
 ## 0.1.2
 
 ### Patch Changes

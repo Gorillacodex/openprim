@@ -1,5 +1,14 @@
 # @openprim/marketing
 
+## 0.1.4
+
+### Patch Changes
+
+- 3dd68e8: Add a homepage and keywords, so the package is easier to find on npm, and link the README to its page on openprim.net.
+- c8558d1: Installing this package no longer installs `@openprim/db` and `drizzle-orm`. If your own code imports them, run `npm install @openprim/db drizzle-orm`.
+- Updated dependencies [3dd68e8]
+  - @openprim/mail@0.2.4
+
 ## 0.1.3
 
 ### Patch Changes
