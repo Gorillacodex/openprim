@@ -277,6 +277,25 @@ export function Island({ children }: { children: ReactNode }) {
 
 `useDirection` reads the current direction in a component.
 
+## On Preact
+
+The components also run on [Preact](https://preactjs.com) 11. Install it under the names of React. Nothing else changes, and there is one copy for all packages:
+
+```sh
+npm install @openprim/ui-primitives preact react@npm:@preact/compat react-dom@npm:@preact/compat
+```
+
+If you would rather set it in your bundler, one setting is enough. In Vite:
+
+```ts
+resolve: { alias: { react: 'preact/compat', 'react-dom': 'preact/compat' }, dedupe: ['preact'] }
+```
+
+Two things differ, and they come from Preact:
+
+- An `Input` shows every letter, also one that your `onValueChange` did not take over. React puts the old text back.
+- A press inside a dialog does not reach an `onClick` of the component around the `Dialog`, because the dialog stands elsewhere in the page.
+
 ## Next to it
 
 - [`@openprim/ui-editor`](https://www.npmjs.com/package/@openprim/ui-editor) has the text editors.

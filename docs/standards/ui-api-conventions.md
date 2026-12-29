@@ -11,7 +11,7 @@ Every primitive file MUST fit one family. Mixing families in one file is a smell
 | Family | Shape | When to use | Exemplar files |
 |---|---|---|---|
 | **Leaf primitive** | Single exported component; native or selected-engine prop surface; optional `className`; `forwardRef` when the consumer may need DOM focus/measurement | buttons, inputs, toggles, triggers | `packages/ui-primitives/src/Button.tsx`, `Input.tsx`, `Textarea.tsx`, `Checkbox.tsx`, `Switch.tsx` |
-| **Compound wrapper** | Re-export upstream root pieces plus a small styled subset | engine primitives where consumers compose the tree | `Dialog.tsx`, `DropdownMenu.tsx`, `Select.tsx`, `Tabs.tsx` |
+| **Compound wrapper** | Re-export upstream root pieces plus a small styled subset | engine primitives where consumers compose the tree | `Dialog.tsx`, `Tabs.tsx`, and `DropdownMenu.tsx` without an engine (§5) |
 | **Opinionated composite** | Narrow typed props; semantic markup; no broad prop spreading; usually no ref | layout, status, navigation, pickers, shells | `Breadcrumbs.tsx`, `DashboardShell.tsx`, `ErrorState.tsx`, `PalettePicker.tsx` |
 | **State owner** | Provider + hook or root + attached subcomponents; internal state machine is part of the API | toast system, table namespace | `Toast.tsx`, `Table.tsx` |
 
@@ -63,6 +63,7 @@ Every primitive file MUST fit one family. Mixing families in one file is a smell
 
 - There is one way to import: the main path of `@openprim/ui-primitives`. Radix, the calendar and the list library are normal dependencies, and their types stay inside.
 - A control says what somebody wants to do: `<Select label options value onValueChange />`. The Radix parts underneath are not exported when one component covers them. Use cases that need the parts, such as menus and dialogs with content of their own, keep them.
+- `DropdownMenu` and `Tooltip` stand on the browser's `popover` instead of Radix, with the names and props of Radix. The browser has the top layer now, and the Radix parts failed on Preact. Components use only the plain hooks of React, so an app can put Preact in its place. `tests/consumer/tests/popovers.spec.ts` checks both in three browsers.
 - `@openprim/ui-astryx` passes on Astryx under its own names. Wrap one of its parts only when a concrete problem proves the need.
 - Keep opinionated composites explicit. Do not retrofit broad DOM passthrough props onto shell/status/navigation components just for symmetry.
 - When adding a new platform-authored form control, match the `Input` / `Textarea` / `Checkbox` / `Switch` pattern first: native props, `forwardRef`, `Field` context, ARIA escape hatches.
