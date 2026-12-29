@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { createRef } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { axe } from 'vitest-axe'
 import {
@@ -90,5 +91,65 @@ describe('DropdownMenu', () => {
     )
     expect(screen.getByRole('menu').className).toContain('shadow-[var(--openprim-shadow-md)]')
     await expect(axe(container)).resolves.toHaveNoViolations()
+  })
+
+  it('stays open when a handler prevents the closing', () => {
+    const prevent = vi.fn((event: Event) => event.preventDefault())
+    const inside = vi.fn()
+    render(
+      <>
+        <DropdownMenu defaultOpen modal={false}>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent onEscapeKeyDown={prevent} onInteractOutside={prevent}>
+            <DropdownMenuItem onSelect={prevent} onClick={inside}>Edit</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button">Outside</button>
+      </>,
+    )
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }))
+    fireEvent.click(screen.getByRole('menuitem'))
+    expect(prevent).toHaveBeenCalledTimes(3)
+    expect(inside).toHaveBeenCalledOnce()
+    expect(screen.getByRole('menu')).toBeTruthy()
+  })
+
+  it('leaves `open` and the focus afterwards to you', () => {
+    const onOpenChange = vi.fn()
+    const menu = (open: boolean) => (
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent onCloseAutoFocus={(event) => event.preventDefault()}><DropdownMenuItem>Edit</DropdownMenuItem></DropdownMenuContent>
+      </DropdownMenu>
+    )
+    const { rerender } = render(menu(true))
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(onOpenChange.mock.calls).toEqual([[false]])
+    expect(screen.getByRole('menu')).toBeTruthy()
+    rerender(menu(false))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByText('Open menu')).not.toHaveFocus()
+  })
+
+  it('gives refs, ids and looks to a child', () => {
+    const trigger = createRef<HTMLButtonElement>()
+    const content = createRef<HTMLDivElement>()
+    const item = createRef<HTMLDivElement>()
+    render(
+      <DropdownMenu defaultOpen>
+        <DropdownMenuTrigger ref={trigger} id="mine">Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent ref={content}><DropdownMenuItem ref={item} asChild className="own"><a href="#there">Go</a></DropdownMenuItem></DropdownMenuContent>
+      </DropdownMenu>,
+    )
+    expect(trigger.current).toBe(screen.getByText('Open menu'))
+    expect(content.current).toBe(screen.getByRole('menu', { name: 'Open menu' }))
+    expect(item.current).toBe(screen.getByText('Go'))
+    expect(item.current).toHaveAttribute('role', 'menuitem')
+    expect(item.current).toHaveClass('own', 'rounded-sm')
+  })
+
+  it('says where a part belongs', () => {
+    expect(() => render(<DropdownMenuTrigger>Open menu</DropdownMenuTrigger>)).toThrow('`DropdownMenuTrigger` must be used within `DropdownMenu`')
   })
 })

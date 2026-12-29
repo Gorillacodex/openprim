@@ -82,7 +82,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @openprim/consumer-tests exec playwright install --with-deps chromium
+      - run: pnpm --filter @openprim/consumer-tests exec playwright install --with-deps chromium firefox webkit
       - run: node scripts/measure-ci.mjs gate -- pnpm gate
 
   pack:

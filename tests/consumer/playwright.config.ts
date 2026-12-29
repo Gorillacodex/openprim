@@ -6,6 +6,18 @@ export default defineConfig({
   workers: 2,
   // Match browser specs and leave `.test.ts` files to Vitest.
   testMatch: '**/*.spec.ts',
+  projects: [
+    { testIgnore: '**/popovers.spec.ts' },
+    // The same pages and tests on both libraries, in the three browser engines.
+    ...['react', 'preact'].flatMap((library) =>
+      (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({
+        name: `${library}-${browserName}`,
+        testMatch: '**/popovers.spec.ts',
+        metadata: { library },
+        use: { browserName },
+      })),
+    ),
+  ],
   use: {
     baseURL: 'http://127.0.0.1:4329',
   },
