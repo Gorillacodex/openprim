@@ -1,7 +1,19 @@
-import { hydrateRoot } from 'react-dom/client'
+import { hydrateRoot, type Root } from 'react-dom/client'
 import '../styles/palette-picker.css'
-import { Cases, said } from './Cases'
+import { Cases, said, type PageName } from './Cases'
 
-const root = document.getElementById('root')!
-hydrateRoot(root, <Cases open={root.dataset.open === 'true'} />)
-Object.assign(window, { said })
+const element = document.getElementById('root')!
+const html = element.innerHTML
+let root: Root | undefined
+
+/** Begins again as after loading the page, only faster: with the HTML of the server, and with nothing that a test before has left. */
+function start() {
+  root?.unmount()
+  element.innerHTML = html
+  history.replaceState(null, '', location.pathname)
+  scrollTo(0, 0)
+  said.length = 0
+  root = hydrateRoot(element, <Cases page={element.dataset.page as PageName} />)
+}
+start()
+Object.assign(window, { said, start })

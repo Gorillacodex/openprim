@@ -1,4 +1,4 @@
-// The pages for tests/popovers.spec.ts, once with React and once with Preact: dist/popovers/<library>/index.html and open.html, drawn on the server first.
+// The pages for tests/popovers.spec.ts, once with React and once with Preact: dist/popovers/<library>/index.html, open.html and others.html, drawn on the server first.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,7 +33,7 @@ for (const [library, alias] of Object.entries(ALIAS)) {
   await build({ ...shared, ssr: { noExternal: true }, build: { outDir: server, minify: false, ssr: path.join(root, 'src/popovers/server.tsx'), rolldownOptions: { output: { entryFileNames: 'server.mjs' } } } });
   const { html } = await import(pathToFileURL(path.join(server, 'server.mjs')).href);
   mkdirSync(out, { recursive: true });
-  for (const [name, open] of [['index', false], ['open', true]]) {
+  for (const name of ['index', 'open', 'others']) {
     writeFileSync(path.join(out, `${name}.html`), `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -44,7 +44,7 @@ for (const [library, alias] of Object.entries(ALIAS)) {
   @keyframes fade { to { opacity: 0 } }
   .closing-slowly[data-state='closed'] { animation: fade 200ms }
 </style>
-<div id="root" data-open="${open}">${html(open)}</div>
+<div id="root" data-page="${name}">${html(name)}</div>
 <script type="module" src="page.js"></script>
 </html>
 `);

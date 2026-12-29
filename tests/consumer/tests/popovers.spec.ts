@@ -1,21 +1,36 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import { expect, test as base, type ConsoleMessage, type Locator, type Page } from '@playwright/test'
 
 // DropdownMenu and Tooltip with real keys and a real pointer. playwright.config.ts runs this on React and on Preact, in three browsers.
-const test = base.extend<{ open: (name?: string) => Promise<void> }>({
+// One page for all tests of a worker, because loading it takes longer than most tests.
+const test = base.extend<{ open: (name?: string) => Promise<void> }, { only: Page }>({
+  only: [async ({ browser }, use, info) => {
+    const context = await browser.newContext({ baseURL: info.project.use.baseURL })
+    await use(await context.newPage())
+    await context.close()
+  }, { scope: 'worker' }],
+  page: ({ only }, use) => use(only),
   open: async ({ page }, use, info) => {
     const trouble: string[] = []
-    page.on('pageerror', (error) => trouble.push(error.message))
-    page.on('console', (message) => { if (message.type() === 'error') trouble.push(message.text()) })
+    const onError = (error: Error) => { trouble.push(error.message) }
+    const onMessage = (message: ConsoleMessage) => { if (message.type() === 'error') trouble.push(message.text()) }
+    page.on('pageerror', onError).on('console', onMessage)
     await use(async (name = 'index') => {
-      await page.goto(`/popovers/${info.project.metadata.library}/${name}.html`)
-      await page.waitForFunction(() => 'said' in window)
+      const path = `/popovers/${info.project.metadata.library}/${name}.html`
+      await page.mouse.move(0, 0)
+      if (new URL(page.url()).pathname === path) await page.evaluate(() => (window as unknown as { start(): void }).start())
+      else {
+        await page.goto(path)
+        await page.waitForFunction(() => 'said' in window)
+      }
     })
+    page.off('pageerror', onError).off('console', onMessage)
     expect(trouble).toEqual([])
   },
 })
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+// An open menu hides the rest of the page from a screen reader, and so from `getByRole`.
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true, includeHidden: true })
 const item = (page: Page, name: string) => page.getByRole('menu').getByText(name, { exact: true })
 const menu = (page: Page) => page.getByRole('menu')
 const tooltip = (page: Page) => page.getByRole('tooltip')
@@ -127,6 +142,12 @@ test('a press outside only closes a menu', async ({ page, open }) => {
   const file = button(page, 'File')
   await file.click()
   const after = await middle(button(page, 'After'))
+  await expect(page.getByRole('button')).toHaveCount(0)
+  // Neither the wheel nor the pointer gets through.
+  await page.mouse.move(...after)
+  await page.mouse.wheel(0, 200)
+  await page.waitForTimeout(100)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
   await page.mouse.click(...after)
   await expect(menu(page)).toHaveCount(0)
   await expect(file).toBeFocused()
@@ -182,6 +203,64 @@ test('a menu goes away with the row that it deletes', async ({ page, open }) => 
   expect(await said(page)).toEqual(['after'])
 })
 
+test('what stands around a menu does not get its presses', async ({ page, open }) => {
+  await open()
+  await button(page, 'Filled').click()
+  await item(page, 'Bare').click()
+  await expect(menu(page)).toHaveCount(0)
+  expect(await said(page)).toEqual(['Bare'])
+  await expect(page.getByRole('checkbox', { name: 'Around' })).not.toBeChecked()
+
+  await button(page, 'Filled').press('Enter')
+  await item(page, 'Go on there').click()
+  await expect(page.getByLabel('Elsewhere')).toBeFocused()
+})
+
+test('a field, a select and a menu work in a menu', async ({ page, open }) => {
+  await open()
+  await button(page, 'Filled').click()
+  const filter = page.getByLabel('Filter')
+  await filter.click()
+  await page.keyboard.type('go b')
+  await page.keyboard.press('Enter')
+  await expect(filter).toHaveValue('go b')
+  await expect(filter).toBeFocused()
+
+  const unit = page.getByRole('combobox', { name: 'Unit' })
+  await unit.click()
+  const foot = page.getByRole('option', { name: 'Foot' })
+  expect(await isOnTop(foot)).toBe(true)
+  await foot.click()
+  await expect(unit).toHaveText('Foot')
+
+  await button(page, 'Deeper').press('Enter')
+  await expect(item(page, 'Deep')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(1)
+  await button(page, 'Deeper').press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+  expect(await said(page)).toEqual(['Deep'])
+})
+
+test('a menu that is taller than the window scrolls', async ({ page, open }) => {
+  await open()
+  const long = button(page, 'Long')
+  await long.click()
+  const { y, height } = await box(menu(page))
+  expect(y + height).toBeLessThanOrEqual(page.viewportSize()!.height)
+  await item(page, 'Row 1').hover()
+  await page.mouse.wheel(0, 5000)
+  await expect.poll(() => isOnTop(item(page, 'Row 59'))).toBe(true)
+  await item(page, 'Row 59').click()
+  await expect(menu(page)).toHaveCount(0)
+  // The press gives the focus back to the button, and that is no reason for its tooltip.
+  await expect(long).toBeFocused()
+  await expect(tooltip(page)).toHaveCount(0)
+})
+
 test('Escape and a press close what is in a dialog, and then the dialog', async ({ page, open }) => {
   await open()
   await button(page, 'Settings').click()
@@ -213,7 +292,10 @@ test('a dialog can be opened out of a menu', async ({ page, open }) => {
   const more = button(page, 'More')
   await more.click()
   await item(page, 'Rename').click()
-  await page.getByLabel('Name').fill('New')
+  const name = page.getByLabel('Name')
+  // On Preact, the dialog hears its keys a picture later than it is seen, together with this focus.
+  await expect(name).toBeFocused()
+  await name.fill('New')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
@@ -222,7 +304,7 @@ test('a dialog can be opened out of a menu', async ({ page, open }) => {
   await page.keyboard.type('sh')
   await page.keyboard.press('Enter')
   const field = page.getByLabel('With')
-  await field.click()
+  await expect(field).toBeFocused()
   await page.keyboard.type('Rae')
   await expect(field).toHaveValue('Rae')
   await page.keyboard.press('Escape')
@@ -292,7 +374,7 @@ test('a tooltip comes with the keyboard and with the pointer', async ({ page, op
   expect(it.y + it.height).toBeCloseTo(at.y, 0)
   // The pointer may go onto it, and stay.
   await page.mouse.move(it.x + 8, it.y + 4, { steps: 4 })
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(200)
   await expect(tooltip(page)).toBeVisible()
   await page.mouse.move(it.x - 30, it.y - 60, { steps: 4 })
   await expect(tooltip(page)).toHaveCount(0)
@@ -313,8 +395,13 @@ test('a tooltip comes with the keyboard and with the pointer', async ({ page, op
     fly('pointerout', true)
     fly('pointerleave', false)
   })
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(200)
   await expect(tooltip(page)).toHaveCount(0, { timeout: 100 })
+
+  // The button keeps the description that it has.
+  const described = button(page, 'Described')
+  await described.hover()
+  await expect(described).toHaveAccessibleDescription('Own words More of it')
 
   // No room above it.
   await save.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 4))
@@ -323,48 +410,102 @@ test('a tooltip comes with the keyboard and with the pointer', async ({ page, op
   await expect(tooltip(page)).toHaveAttribute('data-side', 'bottom')
 })
 
-test('nothing listens and nothing waits while they are closed', async ({ page, open }) => {
+test('nothing listens, waits or hides while they are closed', async ({ context, open: _open }, info) => {
+  const page = await context.newPage()
   await page.addInitScript(() => {
-    const listening = new Set<string>()
-    Object.assign(window, { listening })
+    const live = new Map<number, string>()
     let count = 0
-    for (const target of [Window.prototype, Document.prototype]) {
-      const add = EventTarget.prototype.addEventListener
-      target.addEventListener = function (this: EventTarget, type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions) {
-        const name = `${type} ${count++}`
-        listening.add(name)
-        options?.signal?.addEventListener('abort', () => listening.delete(name))
-        add.call(this, type, listener, options)
-      } as typeof target.addEventListener
+    const begin = (name: string) => {
+      live.set(++count, name)
+      return count
     }
-    const Observer = window.ResizeObserver
-    window.ResizeObserver = class extends Observer {
-      observe(element: Element) { listening.add('sizes'); super.observe(element) }
-      disconnect() { listening.delete('sizes'); super.disconnect() }
+    Object.assign(window, { live })
+
+    const listeners: { target: EventTarget; type: string; listener: unknown; id: number }[] = []
+    const { addEventListener, removeEventListener } = EventTarget.prototype
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      const target = this ?? window
+      if (target === window || target === document || target === window.visualViewport) {
+        const id = begin(type)
+        listeners.push({ target, type, listener, id })
+        if (typeof options === 'object') options.signal?.addEventListener('abort', () => live.delete(id))
+      }
+      addEventListener.call(target, type, listener, options)
+    }
+    EventTarget.prototype.removeEventListener = function (type, listener, options) {
+      const target = this ?? window
+      for (const one of listeners) if (one.target === target && one.type === type && one.listener === listener) live.delete(one.id)
+      removeEventListener.call(target, type, listener, options)
+    }
+
+    const observing = new WeakMap<object, number>()
+    for (const name of ['ResizeObserver', 'IntersectionObserver', 'MutationObserver'] as const) {
+      const { observe, disconnect } = window[name].prototype
+      window[name].prototype.observe = function (this: object, ...args: unknown[]) {
+        if (!observing.has(this)) observing.set(this, begin(name))
+        ;(observe as (...args: unknown[]) => void).apply(this, args)
+      }
+      window[name].prototype.disconnect = function (this: object) {
+        live.delete(observing.get(this)!)
+        observing.delete(this)
+        ;(disconnect as () => void).call(this)
+      }
+    }
+    for (const [start, stop] of [['setTimeout', 'clearTimeout'], ['requestAnimationFrame', 'cancelAnimationFrame']] as const) {
+      const begun = window[start] as (run: (...args: unknown[]) => void, ...args: unknown[]) => number
+      const stopped = window[stop]
+      const ids = new Map<number | undefined, number>()
+      Object.assign(window, {
+        [start]: (run: (...args: unknown[]) => void, ...args: unknown[]) => {
+          const id = begin(start)
+          const handle = begun((...given) => {
+            live.delete(id)
+            run(...given)
+          }, ...args)
+          ids.set(handle, id)
+          return handle
+        },
+        [stop]: (handle: number) => {
+          live.delete(ids.get(handle)!)
+          stopped(handle)
+        },
+      })
     }
   })
-  await open()
-  const listening = () => page.evaluate(() => [...(window as unknown as { listening: Set<string> }).listening])
-  const before = await listening()
+  await page.goto(`/popovers/${info.project.metadata.library}/index.html`)
+  await page.waitForFunction(() => 'said' in window)
+  const state = () => page.evaluate(() => [
+    ...[...(window as unknown as { live: Map<number, string> }).live.values()].sort(),
+    `${document.querySelectorAll('[aria-hidden]').length} hidden, ${document.querySelectorAll('[popover]').length} popovers`,
+  ])
+  await page.waitForTimeout(100)
+  const before = await state()
+
   await button(page, 'File').click()
-  expect((await listening()).length).toBeGreaterThan(before.length)
+  expect(await state()).toEqual(expect.arrayContaining(['pointerdown', 'ResizeObserver', 'IntersectionObserver', 'MutationObserver']))
+  // Its press waits a moment for its click.
   await page.mouse.click(...(await middle(button(page, 'After'))))
   await expect(menu(page)).toHaveCount(0)
   await button(page, 'Save').hover()
   await expect(tooltip(page)).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(tooltip(page)).toHaveCount(0)
-  expect(await listening()).toEqual(before)
+  await expect.poll(state, { intervals: [50] }).toEqual(before)
+
+  // Taken away while it is open.
+  await button(page, 'Row').click()
+  await expect(menu(page)).toBeVisible()
+  await page.evaluate(() => (window as unknown as { removeRow(): void }).removeRow())
+  await expect.poll(state, { intervals: [50] }).toEqual(before)
 })
 
 test('axe finds nothing in an open menu', async ({ page, open }) => {
   await open()
   await button(page, 'File').click()
-  expect((await new AxeBuilder({ page }).include('[role="menu"]').analyze()).violations).toEqual([])
+  expect((await new AxeBuilder({ page }).setLegacyMode().include('[role="menu"]').analyze()).violations).toEqual([])
 })
 
 test('the parts with a state of their own work, too', async ({ page, open }) => {
-  await open()
+  await open('others')
   await page.getByRole('combobox', { name: 'Fruit' }).press('Enter')
   await expect(page.getByRole('option', { name: 'Apple' })).toBeFocused()
   await page.keyboard.press('ArrowDown')

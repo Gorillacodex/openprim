@@ -149,6 +149,26 @@ describe('DropdownMenu', () => {
     expect(item.current).toHaveClass('own', 'rounded-sm')
   })
 
+  it('opens with a press and a click of a test, and with a click alone', () => {
+    render(<DropdownMenu><DropdownMenuTrigger>Open menu</DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem>Edit</DropdownMenuItem></DropdownMenuContent></DropdownMenu>)
+    const trigger = screen.getByText('Open menu')
+    fireEvent.pointerDown(trigger, { button: 0 })
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menu')).toBeTruthy()
+  })
+
+  it('hides the rest of the page while it is open, and only then', () => {
+    const page = (there: boolean) => <><p>Beside</p>{there && <DropdownMenu defaultOpen><DropdownMenuTrigger>Open menu</DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem>Edit</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}</>
+    const { rerender, container } = render(page(true))
+    expect(container).toHaveAttribute('aria-hidden', 'true')
+    rerender(page(false))
+    expect(container).not.toHaveAttribute('aria-hidden')
+  })
+
   it('says where a part belongs', () => {
     expect(() => render(<DropdownMenuTrigger>Open menu</DropdownMenuTrigger>)).toThrow('`DropdownMenuTrigger` must be used within `DropdownMenu`')
   })

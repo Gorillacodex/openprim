@@ -157,6 +157,9 @@ function tell<T>(target: EventTarget, type: string, detail: T, ...listeners: (((
   return target.dispatchEvent(event)
 }
 
+/** After a press has ended, its click comes within this time. */
+const TIME_TO_CLICK_MS = 500
+
 /** The press that closes the menu does nothing else: not at what lies behind, and not in a dialog around the menu. */
 function swallow(press: PointerEvent, view: Window) {
   const stop = (event: Event) => {
@@ -164,10 +167,11 @@ function swallow(press: PointerEvent, view: Window) {
     event.stopPropagation()
   }
   stop(press)
-  // Its click is still to come, unless the pointer moves away. So the next press ends the waiting, too.
+  // Its click is still to come, after a finger a little later. It does not come when the pointer has moved away.
   const over = new AbortController()
   const options = { capture: true, signal: over.signal }
   view.addEventListener('pointerdown', () => over.abort(), options)
+  for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, () => view.setTimeout(() => over.abort(), TIME_TO_CLICK_MS), options)
   view.addEventListener('click', (event) => {
     // A key and a script click with 0.
     if (event.detail === 0) return
@@ -200,6 +204,8 @@ function Content({
   const home = useHome(menu.trigger)
   const refs = useBothRefs(own, outerRef)
   const typed = React.useRef({ text: '', at: 0 }).current
+  /** What had the focus last in here. */
+  const last = React.useRef<HTMLElement | null>(null)
   const pressed = React.useRef<Element | null>(null)
   const Comp = asChild ? Slot : 'div'
 
@@ -249,7 +255,10 @@ function Content({
       const content = own.current
       if (!content || !menu.open || isBelow()) return
       const focused = focusedBeside(content)
-      if (!content.contains(focused) && (menu.modal || !focused || focused === content.ownerDocument.body)) content.focus({ preventScroll: true })
+      if (content.contains(focused) || (!menu.modal && focused && focused !== content.ownerDocument.body)) return
+      last.current?.focus({ preventScroll: true })
+      // It is not there anymore.
+      if (!content.contains(focusedBeside(content))) content.focus({ preventScroll: true })
     },
     close: () => menu.setOpen(false),
   }
@@ -400,6 +409,7 @@ function Content({
         if (!isOwn(event)) return
         // It is back from a dialog.
         if (isSunk.current) rise()
+        last.current = event.target
         if (event.target.matches(ITEM)) event.target.setAttribute('data-highlighted', '')
       }}
       onBlur={(event) => {

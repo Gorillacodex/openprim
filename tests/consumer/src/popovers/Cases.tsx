@@ -1,4 +1,4 @@
-import { StrictMode, useState, type ComponentProps } from 'react'
+import { StrictMode, useEffect, useState, type ComponentProps } from 'react'
 import {
   Button,
   Calendar,
@@ -79,6 +79,7 @@ function Edit() {
 /** The menu goes away together with what it deletes. */
 function Row() {
   const [there, setThere] = useState(true)
+  useEffect(() => { Object.assign(window, { removeRow: () => setThere(false) }) }, [])
   if (!there) return <p>Deleted</p>
   return (
     <DropdownMenu>
@@ -144,6 +145,41 @@ function Places() {
   )
 }
 
+/** What a menu stands in, and what stands in a menu. */
+function Around() {
+  const [unit, setUnit] = useState<string | number>('m')
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); said.push('sent') }}>
+      <label>
+        <input type="checkbox" aria-label="Around" />
+        <DropdownMenu>
+          <DropdownMenuTrigger>Filled</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem asChild onSelect={say('Bare')}><button>Bare</button></DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => document.getElementById('elsewhere')!.focus()}>Go on there</DropdownMenuItem>
+            <input aria-label="Filter" />
+            <Select label="Unit" value={unit} onValueChange={setUnit} options={[{ value: 'm', label: 'Metre' }, { value: 'f', label: 'Foot' }]} />
+            <DropdownMenu>
+              <DropdownMenuTrigger>Deeper</DropdownMenuTrigger>
+              <DropdownMenuContent side="right"><DropdownMenuItem onSelect={say('Deep')}>Deep</DropdownMenuItem></DropdownMenuContent>
+            </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </label>
+      <input id="elsewhere" aria-label="Elsewhere" />
+    </form>
+  )
+}
+
+function Long() {
+  return (
+    <DropdownMenu>
+      <Tooltip content="Many of them"><DropdownMenuTrigger>Long</DropdownMenuTrigger></Tooltip>
+      <DropdownMenuContent>{Array.from({ length: 60 }, (_, row) => <DropdownMenuItem key={row}>{`Row ${row}`}</DropdownMenuItem>)}</DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** The other parts that keep a state of their own. */
 function Others() {
   const [fruit, setFruit] = useState<string | number>('apple')
@@ -166,10 +202,14 @@ function Others() {
   )
 }
 
-export function Cases({ open }: { open: boolean }) {
+export type PageName = 'index' | 'open' | 'others'
+
+export function Cases({ page }: { page: PageName }) {
   return (
     <StrictMode>
-      {open ? <DropdownMenu defaultOpen><DropdownMenuTrigger>Open</DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem>There at once</DropdownMenuItem></DropdownMenuContent></DropdownMenu> : (
+      {page === 'open' && <DropdownMenu defaultOpen><DropdownMenuTrigger>Open</DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem>There at once</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
+      {page === 'others' && <main><Dialogs /><Others /></main>}
+      {page === 'index' && (
         <main style={{ display: 'grid', gap: 12, justifyItems: 'start', padding: '60px 40px 1000px' }}>
           <div style={{ display: 'flex', gap: 60 }}>
             <File />
@@ -177,15 +217,18 @@ export function Cases({ open }: { open: boolean }) {
             <button type="button" onClick={say('after')}>After</button>
             <Row />
             <Dialogs />
+            <Around />
+            <Long />
           </div>
           <div style={{ height: 420 }} />
           <div style={{ display: 'flex', gap: 60 }}>
             <button type="button">First</button>
             <Tooltip content="Saved by itself, also offline"><button type="button" onClick={say('save')}>Save</button></Tooltip>
             <Tooltip content="Sent to all" side="bottom"><button type="button">Send</button></Tooltip>
+            <Tooltip content="More of it"><button type="button" aria-describedby="own">Described</button></Tooltip>
+            <span id="own">Own words</span>
           </div>
           <Places />
-          <Others />
         </main>
       )}
     </StrictMode>

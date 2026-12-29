@@ -2,15 +2,16 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
-  // Match the two-core CI budget rather than deriving browser workers from the host.
-  workers: 2,
+  // Match the CI budget, which leaves three of four cores to the gate, rather than deriving browser workers from the host.
+  workers: 3,
   // Match browser specs and leave `.test.ts` files to Vitest.
   testMatch: '**/*.spec.ts',
   projects: [
     { testIgnore: '**/popovers.spec.ts' },
     // The same pages and tests on both libraries, in the three browser engines.
-    ...['react', 'preact'].flatMap((library) =>
-      (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({
+    // The slowest engine comes first, so that no worker is alone at the end.
+    ...(['firefox', 'webkit', 'chromium'] as const).flatMap((browserName) =>
+      ['react', 'preact'].map((library) => ({
         name: `${library}-${browserName}`,
         testMatch: '**/popovers.spec.ts',
         metadata: { library },

@@ -1,4 +1,4 @@
 import { renderToString } from 'react-dom/server'
-import { Cases } from './Cases'
+import { Cases, type PageName } from './Cases'
 
-export const html = (open: boolean) => renderToString(<Cases open={open} />)
+export const html = (page: PageName) => renderToString(<Cases page={page} />)
