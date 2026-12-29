@@ -4,7 +4,7 @@ import { Slot } from '@radix-ui/react-slot'
 import { cn } from './cva'
 import { useDirection } from './direction'
 import {
-  afterClosing, closeOnEscape, focusedBeside, follow, holdPage, isTopMenu, place, show, useBothRefs, useHome, useLayoutEffect, useShown, windowOf, type Placement,
+  afterClosing, closeOnEscape, focusAfterPress, focusedBeside, follow, holdPage, isTopMenu, place, show, useBothRefs, useHome, useLayoutEffect, useShown, windowOf, type Placement,
 } from './popover'
 
 interface Menu {
@@ -92,9 +92,10 @@ export const DropdownMenuTrigger = React.forwardRef<HTMLButtonElement, PartProps
         }}
         onClick={(event) => {
           onClick?.(event)
-          // A script or a screen reader clicks with 0, and no press was before it.
+          // A script or a screen reader clicks with 0, and mostly without a press before.
           const byPointer = event.detail !== 0
-          if (!event.defaultPrevented && !disabled && !(byPointer && pressed.current)) toggle(byPointer ? 'menu' : 'first')
+          const isDone = pressed.current && (byPointer || menu.open)
+          if (!event.defaultPrevented && !disabled && !isDone) toggle(byPointer ? 'menu' : 'first')
           pressed.current = false
         }}
         onKeyDown={(event) => {
@@ -194,6 +195,8 @@ function Content({
   const behind = React.useRef<HTMLDivElement>(null)
   const isUp = React.useRef(false)
   const isSunk = React.useRef(false)
+  /** Whether somebody used the pointer last, and not a key. */
+  const byPointer = React.useRef(false)
   const home = useHome(menu.trigger)
   const refs = useBothRefs(own, outerRef)
   const typed = React.useRef({ text: '', at: 0 }).current
@@ -261,7 +264,10 @@ function Content({
       const mayGoBack = tell(content, 'menu.closeAutoFocus', undefined, onCloseAutoFocus)
       const focused = focusedBeside(content)
       // Not when somebody is already somewhere else.
-      if (mayGoBack && (!focused || focused === content.ownerDocument.body || content.contains(focused))) trigger?.focus()
+      if (mayGoBack && (!focused || focused === content.ownerDocument.body || content.contains(focused)) && trigger) {
+        if (byPointer.current) focusAfterPress(trigger)
+        else trigger.focus()
+      }
       return afterClosing(content, gone)
     }
     rise()
@@ -270,6 +276,7 @@ function Content({
     // The button can have an id of its own.
     if (trigger && !props['aria-labelledby']) content.setAttribute('aria-labelledby', trigger.id)
     const start = menu.start.current ?? (focusedBeside(content)?.matches(':focus-visible') ? 'first' : 'menu')
+    byPointer.current = menu.start.current === 'menu'
     const over = new AbortController()
     const { signal } = over
     const view = windowOf(content)
@@ -278,7 +285,11 @@ function Content({
     if (start === 'last') content.scrollTop = content.scrollHeight
     if (start === 'menu' || !focusFirst(start === 'last' ? items.reverse() : items, { preventScroll: true })) content.focus({ preventScroll: true })
 
-    view.addEventListener('pointerdown', (event) => now.current.press(event), { capture: true, signal })
+    view.addEventListener('pointerdown', (event) => {
+      byPointer.current = true
+      now.current.press(event)
+    }, { capture: true, signal })
+    view.addEventListener('keydown', () => { byPointer.current = false }, { capture: true, signal })
     // A press in a frame, or somebody goes to another window.
     view.addEventListener('blur', () => now.current.close(), { signal })
     if (behind.current) holdPage(content, behind.current, signal)

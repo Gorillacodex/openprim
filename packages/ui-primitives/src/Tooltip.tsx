@@ -2,7 +2,7 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Slot } from '@radix-ui/react-slot'
 import { cn } from './cva'
-import { afterClosing, closeOnEscape, focusedBeside, follow, place, show, useHome, useLayoutEffect, useShown, windowOf } from './popover'
+import { afterClosing, closeOnEscape, focusedBeside, follow, isFocusAfterPress, place, show, useHome, useLayoutEffect, useShown, windowOf } from './popover'
 
 export interface TooltipProps {
   content: React.ReactNode
@@ -70,7 +70,7 @@ export function Tooltip({ content, children, side = 'top', className }: TooltipP
           const isBack = pointer.windowLeft && !event.relatedTarget
           pointer.windowLeft = false
           // Not by a press, and not when somebody only comes back to this window.
-          if (event.defaultPrevented || pointer.down || isBack) return
+          if (event.defaultPrevented || pointer.down || isBack || isFocusAfterPress()) return
           // Nor when a script moves the focus after a press, for example into a dialog that opens.
           if (focusedBeside(target) === target && !target.matches(':focus-visible')) return
           opening('instant-open')

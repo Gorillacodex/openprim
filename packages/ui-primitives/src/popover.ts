@@ -69,6 +69,15 @@ export function show(content: HTMLElement) {
   content.togglePopover(true)
 }
 
+let isGoingBack = false
+/** Gives the focus back to the button after a press. No tooltip opens for that, as it would for a key. */
+export function focusAfterPress(button: HTMLElement) {
+  isGoingBack = true
+  button.focus()
+  isGoingBack = false
+}
+export const isFocusAfterPress = () => isGoingBack
+
 /** Everything that is open, the last one on top. */
 const layers: HTMLElement[] = []
 /** Whether no other menu was opened out of this one. */
