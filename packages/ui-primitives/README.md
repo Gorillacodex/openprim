@@ -294,7 +294,7 @@ resolve: { alias: { react: 'preact/compat', 'react-dom': 'preact/compat' }, dedu
 Two things differ, and they come from Preact:
 
 - An `Input` shows every letter, also one that your `onValueChange` did not take over. React puts the old text back.
-- A press inside a dialog does not reach an `onClick` of the component around the `Dialog`, because the dialog stands elsewhere in the page.
+- A press inside a dialog or a menu does not reach an `onClick` of the component around the `Dialog` or the `DropdownMenu`, because both stand elsewhere in the page.
 
 ## Next to it
 

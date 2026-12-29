@@ -11,7 +11,7 @@ Every primitive file MUST fit one family. Mixing families in one file is a smell
 | Family | Shape | When to use | Exemplar files |
 |---|---|---|---|
 | **Leaf primitive** | Single exported component; native or selected-engine prop surface; optional `className`; `forwardRef` when the consumer may need DOM focus/measurement | buttons, inputs, toggles, triggers | `packages/ui-primitives/src/Button.tsx`, `Input.tsx`, `Textarea.tsx`, `Checkbox.tsx`, `Switch.tsx` |
-| **Compound wrapper** | Re-export upstream root pieces plus a small styled subset | engine primitives where consumers compose the tree | `Dialog.tsx`, `Tabs.tsx`, and `DropdownMenu.tsx` without an engine (§5) |
+| **Compound wrapper** | Re-export upstream root pieces plus a small styled subset | engine primitives where consumers compose the tree | `Dialog.tsx`, `Select.tsx`, `Tabs.tsx`, and `DropdownMenu.tsx` without an engine (§5) |
 | **Opinionated composite** | Narrow typed props; semantic markup; no broad prop spreading; usually no ref | layout, status, navigation, pickers, shells | `Breadcrumbs.tsx`, `DashboardShell.tsx`, `ErrorState.tsx`, `PalettePicker.tsx` |
 | **State owner** | Provider + hook or root + attached subcomponents; internal state machine is part of the API | toast system, table namespace | `Toast.tsx`, `Table.tsx` |
 
