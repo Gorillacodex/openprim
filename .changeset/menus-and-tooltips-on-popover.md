@@ -12,7 +12,7 @@ Names, props, refs, classes, `data-state`, `data-side`, `data-align`, `data-high
 - A finger opens a menu when it lets go, so that scrolling a list opens none. A tap outside only closes the menu.
 - A menu that is taller than the window scrolls. A text field in a menu keeps its keys, and typing finds checked items by their text.
 - A menu and a tooltip lie above everything in the page, whatever its `z-index` is.
-- A tooltip closes 150 ms after the pointer has left, so that somebody can reach it. It goes along when the page scrolls, there is only one at a time, and a screen reader hears it once. It does not come when a menu closes after a press, and the button keeps its own `aria-describedby`.
+- A tooltip closes 150 ms after the pointer has left, so that somebody can reach it. It goes along when the page scrolls, there is only one at a time, and a screen reader hears it once. It does not come when a menu closes after a press, nor when a script moves the focus to its button after a press, and the button keeps its own `aria-describedby`.
 - With forced colors, the item with the focus has an outline.
 
 `arrowPadding` and `forceMount` of `DropdownMenuContent` still do nothing, and are now marked as deprecated.
