@@ -1,8 +1,11 @@
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { Slot } from '@radix-ui/react-slot'
 import { cn } from './cva'
 import { useDirection } from './direction'
-import { afterClosing, follow, place, show, type Placement } from './popover'
+import {
+  afterClosing, closeOnEscape, focusedBeside, follow, holdPage, isTopMenu, place, show, useBothRefs, useHome, useLayoutEffect, useShown, windowOf, type Placement,
+} from './popover'
 
 interface Menu {
   open: boolean
@@ -28,7 +31,7 @@ export interface DropdownMenuProps {
   open?: boolean
   defaultOpen?: boolean
   onOpenChange?(open: boolean): void
-  /** Whether a press outside only closes the menu, and does not reach what is there. */
+  /** While it is open, nothing else in the page can be pressed or scrolled: a press outside only closes the menu. */
   modal?: boolean
   dir?: 'ltr' | 'rtl'
 }
@@ -59,7 +62,7 @@ export const DropdownMenuTrigger = React.forwardRef<HTMLButtonElement, PartProps
     const menu = useMenu('DropdownMenuTrigger')
     const pressed = React.useRef(false)
     const Comp = asChild ? Slot : 'button'
-    React.useImperativeHandle(ref, () => menu.trigger.current as HTMLButtonElement)
+    const refs = useBothRefs(menu.trigger, ref)
 
     function toggle(start: Menu['start']['current']) {
       menu.start.current = start
@@ -77,11 +80,11 @@ export const DropdownMenuTrigger = React.forwardRef<HTMLButtonElement, PartProps
         data-disabled={disabled ? '' : undefined}
         disabled={disabled}
         {...props}
-        ref={menu.trigger}
+        ref={refs}
         onPointerDown={(event) => {
           onPointerDown?.(event)
           // A mouse opens it at the press, and can go on to an item without letting go. A finger opens it at the click, because it may want to scroll.
-          pressed.current = event.button === 0 && event.pointerType !== 'touch'
+          pressed.current = event.button === 0 && (event.defaultPrevented || event.pointerType !== 'touch')
           if (event.defaultPrevented || disabled || !pressed.current || event.ctrlKey) return
           // The focus goes into the menu, and the press would take it back to the button.
           if (!menu.open) event.preventDefault()
@@ -113,6 +116,12 @@ type FocusOutsideEvent = CustomEvent<{ originalEvent: FocusEvent }>
 export interface DropdownMenuContentProps extends PartProps<'div'>, Partial<Placement> {
   /** The arrow keys go from the last item to the first, and back. */
   loop?: boolean
+  /** With 'always', the menu follows a button that a CSS animation moves. */
+  updatePositionStrategy?: 'optimized' | 'always'
+  /** @deprecated Does nothing: there is no arrow. */
+  arrowPadding?: number
+  /** @deprecated Does nothing: a closed menu is not in the page. */
+  forceMount?: true
   /** The focus is about to go back to the button. `preventDefault()` leaves it to you. */
   onCloseAutoFocus?(event: Event): void
   /** With `preventDefault()`, the menu stays open. The same goes for the next three. */
@@ -124,17 +133,18 @@ export interface DropdownMenuContentProps extends PartProps<'div'>, Partial<Plac
 
 export const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContentProps>((props, ref) => {
   const menu = useMenu('DropdownMenuContent')
-  // A CSS animation may still close it.
-  const [shown, setShown] = React.useState(menu.open)
-  if (menu.open && !shown) setShown(true)
-  return menu.open || shown ? <Content {...props} menu={menu} outerRef={ref} gone={() => setShown(false)} /> : null
+  const [shown, gone] = useShown(menu.open)
+  return shown ? <Content {...props} menu={menu} outerRef={ref} gone={gone} /> : null
 })
 DropdownMenuContent.displayName = 'DropdownMenuContent'
 
 const ITEM = '[role^="menuitem"]'
-/** What has the focus, also in a shadow tree. */
-const focusedBeside = (content: HTMLElement) => (content.getRootNode() as Document | ShadowRoot).activeElement
 const itemsOf = (content: HTMLElement) => Array.from(content.querySelectorAll<HTMLElement>(`${ITEM}:not([data-disabled])`))
+/** Gives the focus to the first one that takes it. One that your CSS hides does not. */
+const focusFirst = (items: HTMLElement[], options?: FocusOptions) => items.some((item) => {
+  item.focus(options)
+  return focusedBeside(item) === item
+})
 
 /** After this long, a letter begins a new word. */
 const TIME_TO_TYPE_ON_MS = 1000
@@ -147,7 +157,7 @@ function tell<T>(target: EventTarget, type: string, detail: T, ...listeners: (((
 }
 
 /** The press that closes the menu does nothing else: not at what lies behind, and not in a dialog around the menu. */
-function swallow(press: PointerEvent) {
+function swallow(press: PointerEvent, view: Window) {
   const stop = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -156,8 +166,8 @@ function swallow(press: PointerEvent) {
   // Its click is still to come, unless the pointer moves away. So the next press ends the waiting, too.
   const over = new AbortController()
   const options = { capture: true, signal: over.signal }
-  window.addEventListener('pointerdown', () => over.abort(), options)
-  window.addEventListener('click', (event) => {
+  view.addEventListener('pointerdown', () => over.abort(), options)
+  view.addEventListener('click', (event) => {
     // A key and a script click with 0.
     if (event.detail === 0) return
     stop(event)
@@ -171,39 +181,53 @@ interface ContentProps extends DropdownMenuContentProps {
   gone(): void
 }
 
-// React 18 says on the server that a layout effect does nothing there. A menu can be open in the first HTML.
-const useLayoutEffect = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect
-
 function Content({
   menu, outerRef, gone, asChild, className, loop,
-  side = 'bottom', align = 'center', sideOffset = 4, alignOffset, avoidCollisions, collisionPadding,
+  side = 'bottom', align = 'center', sideOffset = 4, alignOffset, avoidCollisions, collisionBoundary, collisionPadding, sticky, hideWhenDetached,
+  updatePositionStrategy, arrowPadding: _arrowPadding, forceMount: _forceMount,
   onCloseAutoFocus, onEscapeKeyDown, onPointerDownOutside, onFocusOutside, onInteractOutside,
   onKeyDown, onPointerDown, onPointerUp, onPointerMove, onPointerLeave, onFocus, onBlur,
   style, ...props
 }: ContentProps) {
   const own = React.useRef<HTMLDivElement>(null)
+  /** Covers the page while the menu is open: nothing there reacts to the pointer, and a frame does not get the press that closes the menu. */
+  const behind = React.useRef<HTMLDivElement>(null)
+  const isUp = React.useRef(false)
+  const isSunk = React.useRef(false)
+  const home = useHome(menu.trigger)
+  const refs = useBothRefs(own, outerRef)
   const typed = React.useRef({ text: '', at: 0 }).current
   const pressed = React.useRef<Element | null>(null)
   const Comp = asChild ? Slot : 'div'
-  React.useImperativeHandle(outerRef, () => own.current as HTMLDivElement)
 
-  /** A dialog that was opened out of the menu has the keys and the presses, until it closes. */
+  /** Something that was opened out of the menu has the keys and the presses until it closes: a dialog, the list of a `Select`, or another menu. */
   function isBelow(focused = own.current && focusedBeside(own.current)) {
-    const dialog = focused?.closest('dialog, [role="dialog"], [role="alertdialog"]')
-    return Boolean(dialog && !dialog.contains(own.current))
+    const above = focused?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]')
+    return Boolean(own.current && (!isTopMenu(own.current) || (above && !above.contains(own.current))))
+  }
+  function rise() {
+    if (behind.current) show(behind.current)
+    if (own.current) show(own.current)
+    isSunk.current = false
+  }
+  /** A dialog stands in the page, and what the browser shows as a popover would lie above it. */
+  function sink() {
+    for (const element of [behind.current, own.current]) element?.removeAttribute('popover')
+    isSunk.current = true
   }
 
   // What happens while it is open meets the props of the last render.
-  const now = React.useRef({} as { place(): void; key(event: KeyboardEvent): void; press(event: PointerEvent): void; close(): void })
+  const now = React.useRef({} as { place(): void; key(event: KeyboardEvent): void; press(event: PointerEvent): void; stay(): void; close(): void })
   now.current = {
     place() {
       if (own.current && menu.trigger.current) {
-        place(own.current, menu.trigger.current, '--radix-dropdown-menu', { side, align, sideOffset, alignOffset, avoidCollisions, collisionPadding })
+        place(own.current, menu.trigger.current, '--radix-dropdown-menu', {
+          side, align, sideOffset, alignOffset, avoidCollisions, collisionBoundary, collisionPadding, sticky, hideWhenDetached,
+        })
       }
     },
-    // Before a dialog around the menu hears of the key, and closes too.
     key(event) {
-      if (event.key !== 'Escape' || event.defaultPrevented || isBelow()) return
+      if (isBelow()) return
       onEscapeKeyDown?.(event)
       if (event.defaultPrevented) return
       event.preventDefault()
@@ -212,13 +236,21 @@ function Content({
     press(event) {
       const path = event.composedPath()
       if (path.includes(own.current!) || isBelow()) return
-      if (menu.modal) swallow(event)
+      if (menu.modal) swallow(event, windowOf(own.current!))
       else if (path.includes(menu.trigger.current!)) return
       const detail = { originalEvent: event }
       if (tell(path[0]!, 'menu.pointerDownOutside', detail, onPointerDownOutside, onInteractOutside)) menu.setOpen(false)
     },
+    /** The keys belong to an open menu, also when its item with the focus is taken away, or when a script moves the focus out. */
+    stay() {
+      const content = own.current
+      if (!content || !menu.open || isBelow()) return
+      const focused = focusedBeside(content)
+      if (!content.contains(focused) && (menu.modal || !focused || focused === content.ownerDocument.body)) content.focus({ preventScroll: true })
+    },
     close: () => menu.setOpen(false),
   }
+  useLayoutEffect(() => { if (isUp.current) now.current.place() })
 
   useLayoutEffect(() => {
     const content = own.current
@@ -229,33 +261,45 @@ function Content({
       const mayGoBack = tell(content, 'menu.closeAutoFocus', undefined, onCloseAutoFocus)
       const focused = focusedBeside(content)
       // Not when somebody is already somewhere else.
-      if (mayGoBack && (!focused || focused === document.body || content.contains(focused))) trigger?.focus()
+      if (mayGoBack && (!focused || focused === content.ownerDocument.body || content.contains(focused))) trigger?.focus()
       return afterClosing(content, gone)
     }
-    show(content)
+    rise()
+    now.current.place()
+    isUp.current = true
     // The button can have an id of its own.
     if (trigger && !props['aria-labelledby']) content.setAttribute('aria-labelledby', trigger.id)
     const start = menu.start.current ?? (focusedBeside(content)?.matches(':focus-visible') ? 'first' : 'menu')
-    const items = itemsOf(content)
-    const first = start === 'first' ? items[0] : start === 'last' ? items.at(-1) : undefined
-    ;(first ?? content).focus({ preventScroll: true })
-
     const over = new AbortController()
-    const options = { capture: true, signal: over.signal }
-    window.addEventListener('keydown', (event) => now.current.key(event), options)
-    window.addEventListener('pointerdown', (event) => now.current.press(event), options)
-    // A press in a frame.
-    window.addEventListener('blur', (event) => { if (event.target === window) now.current.close() }, options)
-    if (trigger) follow(content, trigger, () => now.current.place(), over.signal)
-    return () => over.abort()
-  }, [menu.open])
-  useLayoutEffect(() => { if (menu.open) now.current.place() })
+    const { signal } = over
+    const view = windowOf(content)
+    closeOnEscape(content, (event) => now.current.key(event), signal)
+    const items = itemsOf(content)
+    if (start === 'last') content.scrollTop = content.scrollHeight
+    if (start === 'menu' || !focusFirst(start === 'last' ? items.reverse() : items, { preventScroll: true })) content.focus({ preventScroll: true })
+
+    view.addEventListener('pointerdown', (event) => now.current.press(event), { capture: true, signal })
+    // A press in a frame, or somebody goes to another window.
+    view.addEventListener('blur', () => now.current.close(), { signal })
+    if (behind.current) holdPage(content, behind.current, signal)
+    if (trigger) follow(content, trigger, () => now.current.place(), updatePositionStrategy === 'always', signal)
+    const taken = new MutationObserver(() => now.current.stay())
+    taken.observe(content, { childList: true, subtree: true })
+    return () => {
+      over.abort()
+      taken.disconnect()
+      isUp.current = false
+    }
+  }, [menu.open, home])
 
   function leaveItem(content: HTMLElement) {
     if (focusedBeside(content)?.matches(ITEM)) content.focus({ preventScroll: true })
   }
+  /** React also brings what happens in a dialog or a menu that is a child of this one, and stands somewhere else in the page. */
+  const isOwn = (event: React.SyntheticEvent) => event.currentTarget.contains(event.target as Node)
 
-  return (
+  if (!home) return null
+  const content = (
     <Comp
       role="menu"
       id={`${menu.id}content`}
@@ -266,14 +310,14 @@ function Content({
       dir={menu.dir}
       tabIndex={-1}
       {...props}
-      ref={own}
+      ref={refs}
       // Not "auto": the browser would close a menu that opened at the press again when the button is let go, a press outside would also reach
       // what lies there, and a dialog around it would hear of Escape first.
       popover="manual"
       style={{ outline: 'none', ...style }}
       className={cn(
         'z-50 min-w-32 rounded-md border border-border bg-surface p-1 text-fg shadow-[var(--openprim-shadow-md)]',
-        'ui:w-max ui:max-w-[var(--radix-dropdown-menu-content-available-width)] ui:max-h-[var(--radix-dropdown-menu-content-available-height)] ui:overflow-auto ui:text-start ui:font-normal ui:tracking-normal ui:whitespace-normal ui:normal-case',
+        'ui:w-max ui:max-w-[var(--radix-dropdown-menu-content-available-width)] ui:max-h-[var(--radix-dropdown-menu-content-available-height)] ui:overflow-x-visible ui:overflow-y-[var(--radix-dropdown-menu-content-overflow)] ui:overscroll-contain ui:text-start ui:font-normal ui:tracking-normal ui:whitespace-normal ui:normal-case',
         className,
       )}
       onKeyDown={(event) => {
@@ -281,7 +325,7 @@ function Content({
         const content = event.currentTarget
         const target = event.target as HTMLElement
         const { key } = event
-        if (event.defaultPrevented || !content.contains(target)) return
+        if (event.defaultPrevented || !isOwn(event) || isBelow()) return
         if (key === 'Tab') {
           // The browser goes on from the button.
           menu.trigger.current?.focus()
@@ -297,13 +341,15 @@ function Content({
         }
 
         const items = itemsOf(content)
-        const at = items.indexOf(target)
-        const last = items.length - 1
-        const next = { ArrowDown: at + 1, ArrowUp: at < 0 ? last : at - 1, Home: 0, PageUp: 0, End: last, PageDown: last }[key]
-        if (next !== undefined) {
+        const isBack = ['ArrowUp', 'End', 'PageDown'].includes(key)
+        if (isBack || ['ArrowDown', 'Home', 'PageUp'].includes(key)) {
           event.preventDefault()
-          return items[loop ? (next + items.length) % items.length : next]?.focus()
+          const line = isBack ? items.reverse() : items
+          const at = key.startsWith('Arrow') ? line.indexOf(target) : -1
+          focusFirst([...line.slice(at + 1), ...(loop && at > 0 ? line.slice(0, at) : [])])
+          return
         }
+        const at = items.indexOf(target)
         if (key.length !== 1) return
         if (key === ' ') event.preventDefault()
         typed.text = (typing ? typed.text : '') + key.toLowerCase()
@@ -316,10 +362,11 @@ function Content({
       }}
       onPointerDown={(event) => {
         onPointerDown?.(event)
-        pressed.current = (event.target as Element).closest(ITEM)
+        if (isOwn(event)) pressed.current = (event.target as Element).closest(ITEM)
       }}
       onPointerUp={(event) => {
         onPointerUp?.(event)
+        if (!isOwn(event)) return
         // Pressed at the button or at another item, and let go here. An item that was pressed itself gets a click from the browser.
         const item = (event.target as Element).closest<HTMLElement>(ITEM)
         if (!event.defaultPrevented && item !== pressed.current) item?.click()
@@ -327,29 +374,53 @@ function Content({
       }}
       onPointerMove={(event) => {
         onPointerMove?.(event)
-        if (event.defaultPrevented || event.pointerType !== 'mouse' || !menu.open) return
+        if (event.defaultPrevented || event.pointerType !== 'mouse' || !menu.open || !isOwn(event) || isBelow()) return
         const item = (event.target as Element).closest<HTMLElement>(ITEM)
         if (!item || item.hasAttribute('data-disabled')) leaveItem(event.currentTarget)
         else if (item !== focusedBeside(item)) item.focus({ preventScroll: true })
       }}
       onPointerLeave={(event) => {
         onPointerLeave?.(event)
-        if (event.pointerType === 'mouse' && menu.open) leaveItem(event.currentTarget)
+        if (event.pointerType === 'mouse' && menu.open && !isBelow()) leaveItem(event.currentTarget)
       }}
       // An attribute and not a state: nothing is drawn again when the pointer goes over the items.
       onFocus={(event) => {
         onFocus?.(event)
+        if (!isOwn(event)) return
+        // It is back from a dialog.
+        if (isSunk.current) rise()
         if (event.target.matches(ITEM)) event.target.setAttribute('data-highlighted', '')
       }}
       onBlur={(event) => {
         onBlur?.(event)
+        if (!isOwn(event)) return
         event.target.removeAttribute('data-highlighted')
         const to = event.relatedTarget
-        if (!to || !menu.open || event.currentTarget.contains(to) || to === menu.trigger.current || isBelow(to)) return
-        const stay = !tell(to, 'menu.focusOutside', { originalEvent: event.nativeEvent ?? event }, onFocusOutside, onInteractOutside)
-        if (!menu.modal && !stay) menu.setOpen(false)
+        if (!to || !menu.open || event.currentTarget.contains(to) || to === menu.trigger.current) return
+        if (isBelow(to)) {
+          if (isTopMenu(event.currentTarget)) sink()
+          return
+        }
+        const mayClose = tell(to, 'menu.focusOutside', { originalEvent: event.nativeEvent ?? event }, onFocusOutside, onInteractOutside)
+        // Later, because an item can close the menu and send the focus somewhere itself.
+        if (menu.modal) setTimeout(() => now.current.stay())
+        else if (mayClose) menu.setOpen(false)
       }}
     />
+  )
+  return createPortal(
+    <>
+      {menu.modal && (
+        <div
+          ref={behind}
+          popover="manual"
+          aria-hidden
+          className={cn('ui:fixed ui:inset-0 ui:z-50 ui:m-0 ui:size-full ui:border-0 ui:bg-transparent ui:p-0', !menu.open && 'ui:pointer-events-none')}
+        />
+      )}
+      {content}
+    </>,
+    home,
   )
 }
 
@@ -386,7 +457,8 @@ const Item = React.forwardRef<HTMLDivElement, DropdownMenuItemProps>(({ asChild,
   return (
     <Comp
       role="menuitem"
-      tabIndex={-1}
+      // A press at one that is off gives it no focus.
+      tabIndex={disabled ? undefined : -1}
       data-orientation="vertical"
       aria-disabled={disabled || undefined}
       data-disabled={disabled ? '' : undefined}
@@ -407,7 +479,7 @@ export const DropdownMenuItem = React.forwardRef<HTMLDivElement, DropdownMenuIte
   <Item
     ref={ref}
     className={cn(
-      'flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
+      'flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] forced-colors:focus:outline-2 forced-colors:focus:outline-solid forced-colors:focus:-outline-offset-2 active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
       className,
     )}
     {...props}
@@ -430,7 +502,7 @@ const CheckedItem = React.forwardRef<HTMLDivElement, CheckedItemProps>(({ checke
       ref={ref}
       aria-checked={checked === 'indeterminate' ? 'mixed' : checked}
       className={cn(
-        'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 ps-8 pe-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
+        'relative flex min-h-[var(--openprim-touch-min)] cursor-default select-none items-center rounded-sm py-1.5 ps-8 pe-2 text-sm text-[var(--openprim-accent-11)] outline-none focus:bg-[var(--openprim-accent-4)] forced-colors:focus:outline-2 forced-colors:focus:outline-solid forced-colors:focus:-outline-offset-2 active:bg-[var(--openprim-accent-5)] data-[disabled]:opacity-[var(--openprim-opacity-disabled)]',
         className,
       )}
       {...props}

@@ -41,6 +41,8 @@ function SelectControl<V extends string | number>({
 
   // Radix would go back to a position too, and the list can be another one by then.
   const inside = React.useRef<HTMLSpanElement>(null)
+  // The browser shows a menu above everything in the page. So the list of a select in a menu stands in the menu.
+  const [menu, setMenu] = React.useState<Element | null>(null)
   const start = React.useRef(current)
   const resetting = React.useRef(false)
   const restart = React.useRef(() => {})
@@ -71,6 +73,7 @@ function SelectControl<V extends string | number>({
         // Nobody can choose the empty text. In a form, Radix says it when the list comes later than the value.
         if (next !== '' && !resetting.current) change(options[Number(next)]?.value)
       }}
+      onOpenChange={(open) => { if (open) setMenu(inside.current?.closest('[role="menu"]') ?? null) }}
       disabled={disabled}
     >
       <RSelect.Trigger
@@ -94,7 +97,7 @@ function SelectControl<V extends string | number>({
         </RSelect.Icon>
       </RSelect.Trigger>
       {field?.name ? <input type="hidden" name={field.name} value={options[position]?.value ?? ''} disabled={disabled} /> : null}
-      <RSelect.Portal>
+      <RSelect.Portal container={menu}>
         <RSelect.Content
           position="popper"
           className={cn(

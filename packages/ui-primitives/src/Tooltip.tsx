@@ -1,7 +1,8 @@
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { Slot } from '@radix-ui/react-slot'
 import { cn } from './cva'
-import { afterClosing, follow, place, show } from './popover'
+import { afterClosing, closeOnEscape, focusedBeside, follow, place, show, useHome, useLayoutEffect, useShown, windowOf } from './popover'
 
 export interface TooltipProps {
   content: React.ReactNode
@@ -21,13 +22,12 @@ export function Tooltip({ content, children, side = 'top', className }: TooltipP
   const trigger = React.useRef<HTMLElement>(null)
   // The names are for your CSS: opened by the pointer, or by the keyboard.
   const [state, setState] = React.useState<'closed' | 'delayed-open' | 'instant-open'>('closed')
-  const [shown, setShown] = React.useState(false)
-  const pointer = React.useRef({ inside: false, down: false, leaving: 0 }).current
   const open = state !== 'closed'
+  const [shown, gone] = useShown(open)
+  const pointer = React.useRef({ inside: false, down: false, leaving: 0, windowLeft: false }).current
 
   function opening(next: 'delayed-open' | 'instant-open') {
     stay()
-    setShown(true)
     setState((now) => (now === 'closed' ? next : now))
   }
   function close() {
@@ -42,7 +42,9 @@ export function Tooltip({ content, children, side = 'top', className }: TooltipP
     // Also when `open` still says no: a quick pointer is gone before the tooltip is drawn.
     pointer.leaving = window.setTimeout(close, TIME_TO_REACH_IT_MS)
   }
+  React.useEffect(() => stay, [])
 
+  const describedBy = (children.props as { 'aria-describedby'?: string })['aria-describedby']
   return (
     <>
       <Slot
@@ -51,7 +53,7 @@ export function Tooltip({ content, children, side = 'top', className }: TooltipP
         data-state={state}
         // A move, because an element that scrolls under a resting pointer is entered, too.
         onPointerMove={(event) => {
-          if (event.pointerType === 'touch' || pointer.inside) return
+          if (event.defaultPrevented || event.pointerType === 'touch' || pointer.inside) return
           pointer.inside = true
           opening('delayed-open')
         }}
@@ -59,21 +61,48 @@ export function Tooltip({ content, children, side = 'top', className }: TooltipP
           pointer.inside = pointer.down = false
           leave()
         }}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
           pointer.down = true
+          if (!event.defaultPrevented) close()
+        }}
+        onFocus={(event) => {
+          const { target } = event
+          const isBack = pointer.windowLeft && !event.relatedTarget
+          pointer.windowLeft = false
+          // Not by a press, and not when somebody only comes back to this window.
+          if (event.defaultPrevented || pointer.down || isBack) return
+          // Nor when a script moves the focus after a press, for example into a dialog that opens.
+          if (focusedBeside(target) === target && !target.matches(':focus-visible')) return
+          opening('instant-open')
+        }}
+        onBlur={({ target }) => {
+          // It keeps the focus of the page, so it is the window that has lost it.
+          pointer.windowLeft = focusedBeside(target) === target
           close()
         }}
-        onFocus={() => { if (!pointer.down) opening('instant-open') }}
-        onBlur={close}
-        onClick={() => {
+        onClick={(event) => {
           pointer.down = false
-          close()
+          if (!event.defaultPrevented) close()
         }}
       >
-        {children}
+        {open && describedBy ? React.cloneElement(children, { 'aria-describedby': `${describedBy} ${id}` } as object) : children}
       </Slot>
       {shown && (
-        <Bubble id={id} state={state} side={side} className={className} trigger={trigger} close={close} gone={() => setShown(false)} onPointerEnter={stay} onPointerLeave={leave}>
+        <Bubble
+          id={id}
+          state={state}
+          side={side}
+          className={className}
+          trigger={trigger}
+          close={close}
+          gone={gone}
+          onWindowLeft={() => {
+            pointer.inside = false
+            close()
+          }}
+          onPointerEnter={stay}
+          onPointerLeave={leave}
+        >
           {content}
         </Bubble>
       )}
@@ -87,15 +116,19 @@ interface BubbleProps extends React.HTMLAttributes<HTMLDivElement> {
   trigger: React.RefObject<HTMLElement | null>
   close(): void
   gone(): void
+  onWindowLeft(): void
 }
 
-function Bubble({ state, side, trigger, close, gone, className, ...props }: BubbleProps) {
+function Bubble({ state, side, trigger, close, gone, onWindowLeft, className, ...props }: BubbleProps) {
   const own = React.useRef<HTMLDivElement>(null)
+  const home = useHome(trigger)
   const open = state !== 'closed'
   const again = React.useRef(() => {})
-  again.current = () => { if (own.current && trigger.current) place(own.current, trigger.current, '--radix-tooltip', { side, align: 'center' }) }
+  again.current = () => {
+    if (own.current && trigger.current) place(own.current, trigger.current, '--radix-tooltip', { side, align: 'center', hideWhenDetached: true })
+  }
 
-  React.useLayoutEffect(() => {
+  useLayoutEffect(() => {
     const bubble = own.current
     if (!bubble || !trigger.current) return
     if (!open) return afterClosing(bubble, gone)
@@ -103,21 +136,22 @@ function Bubble({ state, side, trigger, close, gone, className, ...props }: Bubb
     closeOpen?.()
     closeOpen = close
     const over = new AbortController()
-    follow(bubble, trigger.current, () => again.current(), over.signal)
-    // Before a dialog around it hears of the key, and closes too.
-    window.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+    follow(bubble, trigger.current, () => again.current(), false, over.signal)
+    closeOnEscape(bubble, (event) => {
       event.preventDefault()
       close()
-    }, { capture: true, signal: over.signal })
+    }, over.signal)
+    // Another window can come over the pointer, and nothing says that it has left.
+    windowOf(bubble).addEventListener('blur', onWindowLeft, { signal: over.signal })
     return () => {
       over.abort()
       if (closeOpen === close) closeOpen = undefined
     }
-  }, [open])
-  React.useLayoutEffect(() => { if (open) again.current() })
+  }, [open, home])
+  useLayoutEffect(() => { if (open) again.current() })
 
-  return (
+  if (!home) return null
+  return createPortal(
     <div
       {...props}
       ref={own}
@@ -126,9 +160,10 @@ function Bubble({ state, side, trigger, close, gone, className, ...props }: Bubb
       data-state={state}
       className={cn(
         'z-50 rounded-md border border-border bg-[var(--openprim-neutral-3)] px-2 py-1 text-xs text-[var(--openprim-neutral-11)] shadow-[var(--openprim-shadow-sm)]',
-        'ui:w-max ui:max-w-[var(--radix-tooltip-content-available-width)] ui:overflow-visible ui:text-start ui:font-normal ui:tracking-normal ui:whitespace-normal ui:normal-case',
+        'ui:w-max ui:max-w-[var(--radix-tooltip-content-available-width)] ui:overflow-visible',
         className,
       )}
-    />
+    />,
+    home,
   )
 }
