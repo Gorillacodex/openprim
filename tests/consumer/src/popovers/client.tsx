@@ -3,13 +3,13 @@ import '../styles/palette-picker.css'
 import { Cases, said, type PageName } from './Cases'
 
 const element = document.getElementById('root')!
-const html = element.innerHTML
+const served = element.cloneNode(true)
 let root: Root | undefined
 
 /** Begins again as after loading the page, only faster: with the HTML of the server, and with nothing that a test before has left. */
 function start() {
   root?.unmount()
-  element.innerHTML = html
+  element.replaceChildren(...served.cloneNode(true).childNodes)
   history.replaceState(null, '', location.pathname)
   scrollTo(0, 0)
   said.length = 0
