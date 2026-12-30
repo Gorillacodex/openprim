@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import type { ButtonProps, TableProps } from './components.js'
 import { SubmissionsTable } from './SubmissionsTable.js'
 import type { SubmissionClient, StoredSubmission } from './seams.js'
 
@@ -39,5 +40,21 @@ describe('SubmissionsTable', () => {
     const more = await screen.findByRole('button', { name: /load more/i })
     fireEvent.click(more)
     await waitFor(() => expect(screen.queryByRole('button', { name: /load more/i })).toBeNull())
+  })
+  it('shows the rows in the table of the app, and deletes with its button', async () => {
+    const Table = ({ caption, columns, rows }: TableProps) => (
+      <ul aria-label={caption}>{rows.map(({ id, cells }) => <li key={id}>{cells.map((cell, index) => <p key={index}>{columns[index]}: {cell}</p>)}</li>)}</ul>
+    )
+    const Button = (props: ButtonProps) => <button data-own="" {...props} />
+    const client: SubmissionClient = { list: vi.fn(async () => ({ items: [sub('a'), sub('b', true)], nextCursor: 'c1' })), delete: vi.fn(async () => {}) }
+    render(<SubmissionsTable client={client} formId="f1" formatDate={() => 'today'} components={{ Table, Button }} />)
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2))
+    expect(screen.getByRole('list', { name: 'Form submissions' })).toBeTruthy()
+    expect(screen.getAllByRole('listitem')[1]!.textContent).toBe('Created: todayData: b@x.ioStatus: SpamActions: Delete')
+    const more = screen.getByRole('button', { name: 'Load more' })
+    expect([more.hasAttribute('data-own'), more.className]).toEqual([true, ''])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]!)
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    expect(client.delete).toHaveBeenCalledWith('f1', 'a')
   })
 })

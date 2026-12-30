@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { HttpError } from '@openprim/util/calls/browser'
+import type { ButtonProps, FormComponents } from './components.js'
 import { FormRenderer } from './FormRenderer.js'
 import type { FormDef } from '@openprim/forms'
 import type { SubmitFn } from './seams.js'
@@ -104,5 +106,77 @@ describe('FormRenderer', () => {
     render(<FormRenderer form={form} submit={async () => { throw new HttpError('That was too often.', 'RATE_LIMITED', 429) }} />)
     fireEvent.click(screen.getByRole('button', { name: /submit/i }))
     expect(await screen.findByText('That was too often.')).toBeTruthy()
+  })
+
+  it('shows the fields of the app with their label, value and error, and ours for the rest', async () => {
+    const TextField: FormComponents['TextField'] = ({ id, name, label, type, required, invalid, error, describedBy, defaultValue }) => (
+      <p className="own">
+        <label htmlFor={id}>{label}</label>
+        <input id={id} name={name} type={type} required={required} defaultValue={defaultValue} aria-invalid={invalid} aria-describedby={describedBy} />
+        {error ? <em id={describedBy}>{error}</em> : null}
+      </p>
+    )
+    const submit = vi.fn<SubmitFn>(async () => ({ ok: false, errors: [{ field: 'email', code: 'type', message: 'We know this one.' }] }))
+    const { container } = render(<FormRenderer form={form} submit={submit} components={{ TextField }} />)
+    expect(container.querySelectorAll('.own')).toHaveLength(2)
+    expect([...container.querySelectorAll('.own input')].map((input) => input.getAttribute('type'))).toEqual(['email', 'number'])
+    expect(screen.getByLabelText('Message').tagName).toBe('TEXTAREA')
+
+    const email = screen.getByLabelText<HTMLInputElement>('Email')
+    expect([email.required, email.getAttribute('aria-invalid'), email.getAttribute('aria-describedby')]).toEqual([true, 'false', null])
+    fireEvent.change(email, { target: { value: 'ann@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    const error = await screen.findByText('We know this one.')
+    expect([email.value, email.getAttribute('aria-invalid'), email.getAttribute('aria-describedby')]).toEqual(['ann@example.com', 'true', error.id])
+    expect(submit).toHaveBeenCalledWith('contact', expect.objectContaining({ email: 'ann@example.com', age: '' }))
+    fireEvent.change(email, { target: { value: 'other@example.com' } })
+    expect(screen.queryByText('We know this one.')).toBeNull()
+  })
+
+  it('gives each kind of field its choices and what was chosen', () => {
+    const got: Record<string, unknown> = {}
+    const note = ({ name, options, defaultValue, defaultChecked }: { name: string; options?: unknown; defaultValue?: unknown; defaultChecked?: boolean }) => {
+      got[name] = [options, defaultValue ?? defaultChecked]
+      return null
+    }
+    const values = { msg: 'Hello', topic: 'b', tags: ['x', 'y'], pick: 'q', agree: 'on' }
+    const components = { Textarea: note, Select: note, RadioGroup: note, CheckboxGroup: note, Checkbox: note }
+    render(<FormRenderer form={form} submit={vi.fn<SubmitFn>()} back={{ errors: [], values }} components={components} />)
+    const [, , topic, tags, pick] = form.fields
+    expect(got).toEqual({
+      msg: [undefined, 'Hello'], topic: [topic!.options, 'b'], tags: [tags!.options, ['x', 'y']], pick: [pick!.options, 'q'], agree: [undefined, true],
+    })
+  })
+
+  it('sends a control that fires no event, and takes its error away when it says so', async () => {
+    const Select: FormComponents['Select'] = ({ name, label, error, clearError }) => {
+      const [value, setValue] = useState('')
+      return (
+        <div>
+          <input type="hidden" name={name} value={value} />
+          <button type="button" onClick={() => { setValue('b'); clearError() }}>{label}</button>
+          {error}
+        </div>
+      )
+    }
+    const submit = vi.fn<SubmitFn>(async () => ({ ok: false, errors: [{ field: 'topic', code: 'required', message: 'Choose one.' }] }))
+    render(<FormRenderer form={form} submit={submit} components={{ Select }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    await screen.findByText('Choose one.')
+    fireEvent.click(screen.getByRole('button', { name: 'Topic' }))
+    expect(screen.queryByText('Choose one.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(submit).toHaveBeenLastCalledWith('contact', expect.objectContaining({ topic: 'b' })))
+  })
+
+  it('sends with the button of the app, which gets none of our classes', async () => {
+    const Button = (props: ButtonProps) => <button data-own="" {...props} />
+    const submit = vi.fn<SubmitFn>(() => new Promise(() => {}))
+    render(<FormRenderer form={form} submit={submit} components={{ Button }} />)
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Submit' })
+    expect([button.hasAttribute('data-own'), button.type, button.className]).toEqual([true, 'submit', ''])
+    fireEvent.click(button)
+    await waitFor(() => expect(submit).toHaveBeenCalled())
+    expect([button.disabled, button.textContent]).toEqual([true, 'Submitting…'])
   })
 })

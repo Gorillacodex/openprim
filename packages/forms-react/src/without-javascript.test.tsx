@@ -8,6 +8,7 @@ import { limitVisitors } from '@openprim/util/rate-limit'
 import { startD1 } from '@tooling/vitest-config/d1'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import type { FormComponents } from './components.js'
 import { FormRenderer } from './FormRenderer.js'
 
 const SITE = 'https://app.example.com', secret = 'a secret for the tests'
@@ -29,10 +30,19 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(() => stop?.())
 
+const ownParts: FormComponents = {
+  TextField: ({ name, label, type, error, defaultValue }) => <label>{label}<input name={name} type={type} defaultValue={defaultValue} />{error}</label>,
+  RadioGroup: ({ name, options, defaultValue }) => (
+    <>{options.map(({ value, label }) => <label key={value}><input type="radio" name={name} value={value} defaultChecked={value === defaultValue} />{label}</label>)}</>
+  ),
+  Checkbox: ({ name, label, defaultChecked }) => <label><input type="checkbox" name={name} defaultChecked={defaultChecked} />{label}</label>,
+  Button: (props) => <button {...props} />,
+}
+
 /** The page as the server renders it, for a browser that brings this cookie. */
-async function page(cookie = '') {
+async function page(components: FormComponents | undefined, cookie = '') {
   const back = readBack(new Request(`${SITE}/contact`, { headers: { cookie } }))
-  return renderToStaticMarkup(<FormRenderer form={contact} submit={async () => { throw new Error('no JavaScript here') }} token={await formToken(contact, secret)} action="/api/forms" back={back} />)
+  return renderToStaticMarkup(<FormRenderer form={contact} submit={async () => { throw new Error('no JavaScript here') }} token={await formToken(contact, secret)} action="/api/forms" back={back} components={components} />)
 }
 /** Does what a browser does with this page: what is in its inputs goes to the address of the form. */
 function send(html: string, typed: Record<string, string>) {
@@ -40,7 +50,8 @@ function send(html: string, typed: Record<string, string>) {
   for (const [, input = ''] of html.matchAll(/<input ([^>]*)>/g)) {
     const of = (attribute: string) => new RegExp(`(?:^| )${attribute}="([^"]*)"`).exec(input)?.[1]
     const name = of('name')!
-    if (!/checkbox|radio/.test(of('type')!) || / checked/.test(input)) body.append(name, typed[name] ?? of('value') ?? '')
+    const box = /checkbox|radio/.test(of('type')!)
+    if (!box || / checked/.test(input)) body.append(name, typed[name] ?? of('value') ?? (box ? 'on' : ''))
   }
   const address = new URL(/<form [^>]*action="([^"]*)"/.exec(html)![1]!, SITE)
   return handleForms(new Request(address, { method: 'POST', body, headers: { origin: SITE, referer: `${SITE}/contact` } }), {
@@ -49,11 +60,12 @@ function send(html: string, typed: Record<string, string>) {
   })
 }
 
-it('is sent by the browser, comes back with what was wrong, and is saved once', async () => {
-  const first = await send(await page(), { email: 'nobody' })
+it.each([['ours', undefined], ['of the app', ownParts]])('is sent by the browser, comes back with what was wrong, and is saved once, with parts that are %s', async (_, components) => {
+  messages.length = 0
+  const first = await send(await page(components), { email: 'nobody' })
   expect([first.status, first.headers.get('location')]).toEqual([303, '/contact'])
 
-  const again = await page(first.headers.getSetCookie()[0]!.split(';')[0])
+  const again = await page(components, first.headers.getSetCookie()[0]!.split(';')[0])
   expect(again).toMatch(/<input [^>]*name="email"[^>]*value="nobody"|<input [^>]*value="nobody"[^>]*name="email"/)
   expect(again).toContain('email must be a valid email')
   expect(again).toContain('Please check one field.')

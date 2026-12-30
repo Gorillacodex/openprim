@@ -33,8 +33,39 @@ export function Contact(props: { token: Record<string, string>; back?: ReturnTyp
 - `back` is what `readBack(request)` gave on your server: what a visitor without JavaScript typed, and what was wrong. With several forms on a page, give it to each of them. Send its `clearCookie` as a `Set-Cookie` header, so that it shows once.
 - A captcha goes between the tags of `FormRenderer`. Name its input in `antispam.challengeField` of the form, and check it on the server with `antispam.challenge`.
 
-An error of the server shows at its field. For a form of your own design, `useFormSubmit(forms.submit)` gives you `submit`, `pending`, `fieldErrors` and `error`.
+An error of the server shows at its field.
+
+## Your own fields
+
+To use the fields of another UI library, or your own, give them as `components`. What you leave out stays ours.
+
+```tsx
+import { Field } from '@base-ui/react/field'
+import { FormRenderer, type FormComponents } from '@openprim/forms-react'
+
+const components: FormComponents = {
+  TextField: ({ name, label, type, required, invalid, error, defaultValue }) => (
+    <Field.Root name={name} invalid={invalid}>
+      <Field.Label>{label}</Field.Label>
+      <Field.Control type={type} required={required} defaultValue={defaultValue} />
+      {error && <Field.Error match>{error}</Field.Error>}
+    </Field.Root>
+  ),
+}
+
+<FormRenderer form={contact} submit={forms.submit} components={components} />
+```
+
+- The parts are `TextField` (also for email, number, date and so on), `Textarea`, `Select`, `RadioGroup`, `CheckboxGroup` (for `multiselect`), `Checkbox` and `Button`. A field shows its label, its control and its error.
+- Make `components` once, outside your components. Otherwise a field can lose what somebody typed.
+- The form sends the inputs that are in the HTML, so a control needs one with the `name` and the default value. Then it also works without JavaScript.
+- For plain elements there are `id`, and `describedBy` as the `id` of your error and the `aria-describedby` of your input.
+- An error goes away when somebody changes the field. Some controls don't fire the `change` event of the browser, such as a select made of buttons. Call `clearError()` in those.
+
+For a form that is all your own, `useFormSubmit(forms.submit)` gives you `submit`, `pending`, `fieldErrors` and `error`.
+
+## The messages
 
 `SubmissionsTable` lists what came in, for your admin page. Give it `forms` as its `client`. The route behind `/api/forms` is `handleForms` of [`@openprim/forms`](https://www.npmjs.com/package/@openprim/forms), which validates the form and checks for spam. For routes of your own, write a `SubmitFn` and a `SubmissionClient` instead of `httpForms`.
 
-For a list of your own design, `useSubmissions(forms, 'contact', { includeSpam })` gives you `items`, `loading`, `error`, `hasMore`, `loadMore`, `reload` and `remove`.
+`SubmissionsTable` takes `components` too: a `Table`, which gets `caption`, `columns` and `rows` with their `cells`, and a `Button`. For a list that is all your own, `useSubmissions(forms, 'contact', { includeSpam })` gives you `items`, `loading`, `error`, `hasMore`, `loadMore`, `reload` and `remove`.

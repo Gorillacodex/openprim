@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
-import { NotificationList } from './NotificationList.js'
+import { NotificationList, type ButtonProps, type ListProps } from './NotificationList.js'
 import type { NotificationClient } from './client.js'
 import type { NotificationRecord } from '@openprim/notifications/inbox'
 
@@ -67,6 +67,31 @@ describe('NotificationList', () => {
     expect(screen.getByText('title-a')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Mark read: title-a' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('shows the list and the buttons of the app, inside the live region', async () => {
+    const List = ({ items, onMarkRead }: ListProps) => (
+      <ul>{items.map(({ id, title, readAt }) => <li key={id}>{title}{readAt ? ' (read)' : <button type="button" onClick={() => onMarkRead(id)}>Done</button>}</li>)}</ul>
+    )
+    const Button = (props: ButtonProps) => <button data-own="" {...props} />
+    const list = vi.fn<NotificationClient['list']>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [rec('a')], nextCursor: 'c1' })
+    const client: NotificationClient = { list, unreadCount: vi.fn(async () => 1), markRead: vi.fn(async () => {}) }
+    render(<NotificationList client={client} components={{ List, Button }} />)
+    const tryAgain = await screen.findByRole('button', { name: 'Try again' })
+    expect(tryAgain.hasAttribute('data-own')).toBe(true)
+    fireEvent.click(tryAgain)
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
+    expect(client.markRead).toHaveBeenCalledWith(['a'])
+    expect((await screen.findByText('title-a (read)')).closest('[aria-live="polite"]')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Load more' }).hasAttribute('data-own')).toBe(true)
+  })
+
+  it('keeps our list around the button of the app', async () => {
+    const Button = (props: ButtonProps) => <button data-own="" {...props} />
+    const client: NotificationClient = { list: vi.fn(async () => ({ items: [rec('a')], nextCursor: null })), unreadCount: vi.fn(async () => 1), markRead: vi.fn(async () => {}) }
+    render(<NotificationList client={client} components={{ Button }} />)
+    const button = await screen.findByRole('button', { name: 'Mark read: title-a' })
+    expect([button.hasAttribute('data-own'), button.closest('dl') !== null]).toEqual([true, true])
   })
 
   it('has a polite (not assertive) live region', async () => {

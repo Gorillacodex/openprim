@@ -2,5 +2,8 @@ export type { SubmitFn, SubmitResult, SubmissionClient, SubmissionPage, FieldErr
 export { httpForms } from './http.js'
 export { useFormSubmit, type FieldErrors } from './useFormSubmit.js'
 export { FormRenderer, type FormRendererProps } from './FormRenderer.js'
+export type {
+  ButtonProps, CheckboxProps, ChoiceProps, ChoicesProps, FormComponents, FormFieldProps, SubmissionsTableComponents, TableProps, TextareaProps, TextFieldProps,
+} from './components.js'
 export { useSubmissions, type UseSubmissionsOptions } from './useSubmissions.js'
 export { SubmissionsTable, type SubmissionsTableProps } from './SubmissionsTable.js'

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Table } from '@openprim/ui-primitives'
+import { Table as OurTable } from '@openprim/ui-primitives'
+import { Action, type SubmissionsTableComponents, type TableProps } from './components.js'
 import { useSubmissions } from './useSubmissions.js'
 import type { SubmissionClient } from './seams.js'
 
@@ -13,6 +14,8 @@ export interface SubmissionsTableProps {
    * runtime locale via `toLocaleString` (never a raw ISO string).
    */
   formatDate?: (iso: string) => string
+  /** Your own table and buttons, such as those of another UI library. */
+  components?: SubmissionsTableComponents
 }
 
 function defaultFormatDate(iso: string): string {
@@ -30,7 +33,20 @@ function previewData(data: Record<string, unknown>): string {
   return typeof first === 'string' ? first : '—'
 }
 
-export function SubmissionsTable({ client, formId, formatDate = defaultFormatDate }: SubmissionsTableProps) {
+function PlainTable({ caption, columns, rows }: TableProps) {
+  return (
+    <OurTable caption={caption}>
+      <OurTable.Head>
+        <OurTable.Row>{columns.map((column) => <OurTable.Th key={column} scope="col">{column}</OurTable.Th>)}</OurTable.Row>
+      </OurTable.Head>
+      <OurTable.Body>
+        {rows.map(({ id, cells }) => <OurTable.Row key={id}>{cells.map((cell, index) => <OurTable.Td key={index}>{cell}</OurTable.Td>)}</OurTable.Row>)}
+      </OurTable.Body>
+    </OurTable>
+  )
+}
+
+export function SubmissionsTable({ client, formId, formatDate = defaultFormatDate, components: { Table = PlainTable, Button } = {} }: SubmissionsTableProps) {
   const [includeSpam, setIncludeSpam] = useState(false)
   const { items, loading, error, hasMore, loadMore, remove } = useSubmissions(client, formId, { includeSpam })
 
@@ -54,35 +70,24 @@ export function SubmissionsTable({ client, formId, formatDate = defaultFormatDat
 
       {loading && items.length === 0 ? <p>Loading…</p> : null}
 
-      <Table caption="Form submissions">
-        <Table.Head>
-          <Table.Row>
-            <Table.Th scope="col">Created</Table.Th>
-            <Table.Th scope="col">Data</Table.Th>
-            <Table.Th scope="col">Status</Table.Th>
-            <Table.Th scope="col">Actions</Table.Th>
-          </Table.Row>
-        </Table.Head>
-        <Table.Body>
-          {items.map((row) => (
-            <Table.Row key={row.id}>
-              <Table.Td>{formatDate(row.createdAt)}</Table.Td>
-              <Table.Td>{previewData(row.data)}</Table.Td>
-              <Table.Td>{row.spam ? <span>Spam</span> : <span>OK</span>}</Table.Td>
-              <Table.Td>
-                <button type="button" onClick={() => void remove(row.id)}>
-                  Delete
-                </button>
-              </Table.Td>
-            </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
+      <Table
+        caption="Form submissions"
+        columns={['Created', 'Data', 'Status', 'Actions']}
+        rows={items.map((row) => ({
+          id: row.id,
+          cells: [
+            formatDate(row.createdAt),
+            previewData(row.data),
+            <span>{row.spam ? 'Spam' : 'OK'}</span>,
+            <Action own={Button} type="button" onClick={() => void remove(row.id)}>Delete</Action>,
+          ],
+        }))}
+      />
 
       {hasMore ? (
-        <button type="button" onClick={() => void loadMore()} className="mt-4">
+        <Action own={Button} type="button" onClick={() => void loadMore()} className="mt-4">
           Load more
-        </button>
+        </Action>
       ) : null}
     </div>
   )

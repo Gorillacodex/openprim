@@ -1,5 +1,6 @@
 import type { FieldError, FormDef } from '@openprim/forms'
 import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { Action, type FormComponents } from './components.js'
 import { Control } from './controls.js'
 import type { SubmitFn } from './seams.js'
 import { useFormSubmit } from './useFormSubmit.js'
@@ -16,6 +17,8 @@ export interface FormRendererProps {
   back?: { form?: string; errors: readonly FieldError[]; values: Readonly<Record<string, string | string[]>> } | null
   /** Comes above the button and is sent with the form, such as a captcha. Its input is `challengeField` in the `antispam` of the form. */
   children?: ReactNode
+  /** Your own fields and button, such as those of another UI library. */
+  components?: FormComponents
   onSuccess?(id: string): void
 }
 
@@ -32,7 +35,7 @@ function read(form: FormDef, sent: FormData): Record<string, unknown> {
 }
 
 /** A form with its labels and errors. It also works before JavaScript is there, and without it when you give it `action`. */
-export function FormRenderer({ form, submit, token = {}, action, back: given, children, onSuccess }: FormRendererProps) {
+export function FormRenderer({ form, submit, token = {}, action, back: given, children, components, onSuccess }: FormRendererProps) {
   // A page can have several forms, and only one of them came back.
   const back = given?.form === undefined || given.form === form.id ? given : null
   const { submit: send, pending, error, fieldErrors } = useFormSubmit(submit)
@@ -40,6 +43,7 @@ export function FormRenderer({ form, submit, token = {}, action, back: given, ch
   /** Fields that somebody changed since then, so what was said about them is over. */
   const [changed, setChanged] = useState<readonly string[]>([])
   const summary = useRef<HTMLDivElement>(null)
+  const change = (name: string) => setChanged((before) => (before.includes(name) ? before : [...before, name]))
 
   const errors = sent ? fieldErrors : (back?.errors ?? [])
   const visible = form.fields.filter(({ type }) => type !== 'hidden').map(({ name }) => name)
@@ -65,10 +69,7 @@ export function FormRenderer({ form, submit, token = {}, action, back: given, ch
       method="post"
       noValidate
       onSubmit={(event) => void onSubmit(event)}
-      onChange={(event) => {
-        const { name } = event.target as unknown as HTMLInputElement
-        setChanged((before) => (before.includes(name) ? before : [...before, name]))
-      }}
+      onChange={(event) => change((event.target as unknown as HTMLInputElement).name)}
       className="flex flex-col gap-4"
     >
       <input type="hidden" name="_form" value={form.id} />
@@ -76,12 +77,19 @@ export function FormRenderer({ form, submit, token = {}, action, back: given, ch
       {form.antispam?.honeypot ? <input type="text" name={form.antispam.honeypot} aria-hidden="true" tabIndex={-1} autoComplete="off" style={outOfSight} /> : null}
 
       {form.fields.map((field) => (
-        <Control key={field.name} field={field} value={back ? back.values[field.name] : field.default} error={wrong.find((each) => each.field === field.name)?.message} />
+        <Control
+          key={field.name}
+          field={field}
+          value={back ? back.values[field.name] : field.default}
+          error={wrong.find((each) => each.field === field.name)?.message}
+          components={components}
+          clearError={() => change(field.name)}
+        />
       ))}
       {children}
 
       {message ? <div ref={summary} role="alert" tabIndex={-1} className="text-sm text-danger">{message}</div> : null}
-      <button type="submit" disabled={pending} className="self-start rounded border px-4 py-2">{pending ? 'Submitting…' : 'Submit'}</button>
+      <Action own={components?.Button} type="submit" disabled={pending} className="self-start rounded border px-4 py-2">{pending ? 'Submitting…' : 'Submit'}</Action>
     </form>
   )
 }
