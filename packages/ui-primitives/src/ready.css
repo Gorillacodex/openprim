@@ -1,0 +1,27 @@
+/* The styles for an app without Tailwind. The build makes `dist/ready.css` from this file. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '../styles.css';
+
+/* The components are drawn on Tailwind's reset, but the rest of the page belongs to the app. So this resets only elements
+   with the classes of the components, and it has no weight. */
+@layer base {
+  :where([class*='--openprim-'], [class*='text-fg'], [class*='bg-surface'], [class*='border-border'], [class*='outline-accent'], [class*='ui:'], [class*='@container'], .min-h-screen, .flex-col-reverse, dl.grid) {
+    &, &::before, &::after {
+      box-sizing: border-box;
+      margin: 0;
+      border: 0 solid;
+      padding: 0;
+    }
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    list-style: none;
+    text-decoration: none;
+    &::placeholder { color: color-mix(in oklab, currentcolor 50%, transparent); }
+    &:is([role='checkbox'], [role='combobox']) svg { display: block; }
+    &[hidden] { display: none !important; }
+  }
+}

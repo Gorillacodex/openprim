@@ -15,6 +15,10 @@ The styles are for [Tailwind](https://tailwindcss.com) 4. Add one line to the CS
 @import '@openprim/ui-primitives/styles.css';
 ```
 
+Without Tailwind, import `@openprim/ui-primitives/ready.css` in your CSS file instead. It holds the finished styles of all components, and the page gets their background, text color and font. Your headings, lists and buttons keep their looks.
+All your own rules win over it, also rules for plain elements. So put a reset such as `* { padding: 0 }` into `@layer base`, or it takes the padding of the components, too.
+The file also has classes with short names, such as `.flex` and `.hidden`. If your app uses the same names, check how they look.
+
 Everything comes from the main path, and your bundler takes only what you use:
 
 ```tsx
